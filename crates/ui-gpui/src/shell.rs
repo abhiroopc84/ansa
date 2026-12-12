@@ -2295,7 +2295,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             }
             #[cfg(not(windows))]
             if !fixture_run {
-                native_host::install_summon(cx, handle);
+                cx.update(|cx| native_host::install_summon(cx, handle));
             }
 
             // Windows clipboard updates also wake an immediate poll. This is
@@ -2384,11 +2384,11 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         cx.update(|cx| cx.activate(true));
         #[cfg(target_os = "macos")]
         if fixture_run {
-            cx.activate(true);
+            cx.update(|cx| cx.activate(true));
         }
         #[cfg(not(windows))]
         if !fixture_run {
-            native_host::open_from_desktop(cx, handle);
+            cx.update(|cx| native_host::open_from_desktop(cx, handle));
         }
         #[cfg(debug_assertions)]
         if interaction_smoke {
