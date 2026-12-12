@@ -68,7 +68,7 @@ practice; macOS and Linux currently use the copy-only fallback.
 
 ## Build and run from a clean profile
 
-Prerequisites: Windows 10/11, Rust 1.99.1, a local Cargo cache (the commands use
+Prerequisites: Windows 10/11, Rust 1.100.1, a local Cargo cache (the commands use
 `--offline`).
 
 ```powershell

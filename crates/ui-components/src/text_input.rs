@@ -1092,7 +1092,7 @@ impl Render for TextInput {
                     let Some(ActionData::Value(value)) = data else {
                         return;
                     };
-                    let value: &str = &**value;
+                    let value: &str = value;
                     if value_input
                         .update(cx, |input, cx| {
                             input.apply_a11y_set_value(value, window, cx);
@@ -1108,7 +1108,7 @@ impl Render for TextInput {
                         let Some(ActionData::Value(value)) = data else {
                             return;
                         };
-                        let value: &str = &**value;
+                        let value: &str = value;
                         if replace_input
                             .update(cx, |input, cx| {
                                 input.apply_a11y_replace_selected(value, window, cx);
@@ -1145,7 +1145,7 @@ impl Render for TextInput {
                 .on_action(cx.listener(Self::move_down))
                 .on_action(cx.listener(Self::select_up))
                 .on_action(cx.listener(Self::select_down))
-                .on_scroll_wheel(cx.listener(Self::scroll_document))
+                .on_scroll(cx.listener(Self::scroll_document))
                 .child(document::DocumentElement(cx.entity()))
         } else {
             root.child(TextElement { input: cx.entity() })

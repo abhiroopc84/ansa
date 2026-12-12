@@ -5087,7 +5087,7 @@ impl crate::Launcher {
     pub(crate) fn drain_script_events(&mut self) -> bool {
         let mut processed = false;
         let output = &self.script_output_scroll;
-        let follow_output = output.max_offset().height + output.offset().y <= gpui::px(20.);
+        let follow_output = output.max_offset().y + output.offset().y <= gpui::px(20.);
         let mut last_line = None;
         while let Some(event) = self.local.runner.try_recv() {
             processed = true;

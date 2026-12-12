@@ -1626,7 +1626,7 @@ impl Render for Launcher {
                             }
                         };
                         let message_node = setup_message.map(|message| {
-                            let node = div().text_color(theme.accent).child(message);
+                            let node = div().id("setup-result").text_color(theme.accent).child(message);
                             #[cfg(feature = "upstream-candidate")]
                             let node = node.role(Role::Alert).aria_label("Setup result");
                             node
@@ -1637,6 +1637,7 @@ impl Render for Launcher {
                         }
                         let warning_node = (!warning_nodes.is_empty()).then(|| {
                             let node = div()
+                                .id("setup-warnings")
                                 .text_color(theme.danger)
                                 .child(format!("Warnings: {}", warning_nodes.join(" · ")));
                             #[cfg(feature = "upstream-candidate")]
@@ -2039,7 +2040,6 @@ impl Render for Launcher {
 }
 
 /// Run the launcher with the platform application built by this crate.
-#[cfg(not(feature = "upstream-candidate"))]
 pub fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Wayland" {
@@ -2054,24 +2054,16 @@ pub fn run() -> Result<(), String> {
             format!("ANSA cannot start the GPUI Wayland renderer: {reason}.{alternative}")
         })?;
     }
-    run_with_application(Application::new())
-}
-
-/// The upstream candidate has no `Application::new`; a platform factory owns
-/// startup. It must be launched through [`run_with_application`].
-#[cfg(feature = "upstream-candidate")]
-pub fn run() -> Result<(), String> {
-    Err("This build uses the upstream accessibility candidate: start it with run_with_application(gpui_platform::application()).".to_string())
+    run_with_application(gpui_platform::application())
 }
 
 pub(crate) const LAUNCHER_APP_ID: &str = "dev.ansa.launcher";
 
 /// Run the launcher inside an already constructed GPUI application.
 ///
-/// The default entry point builds the crates.io 0.2.2 application itself. The
-/// isolated upstream candidate experiment supplies `gpui_platform::application()`
-/// here so the real launcher shell can run without adding an unpublished
-/// platform dependency to this manifest.
+/// `run` builds the platform application via `gpui_platform::application()`;
+/// callers with their own platform factory can supply a constructed
+/// `Application` through this entry point instead.
 pub fn run_with_application(application: Application) -> Result<(), String> {
     let startup_error = std::rc::Rc::new(std::cell::RefCell::new(None));
     let error_for_app = startup_error.clone();
@@ -2159,7 +2151,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         let appearance = InitialAppearance::for_linux(glass, linux_wayland());
         #[cfg(not(target_os = "linux"))]
         let appearance = InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
-        let Ok(handle) = cx.open_window(WindowOptions {
+        let window_task = cx.open_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(600.), px(360.))),
             titlebar: None,
@@ -2176,7 +2168,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             window_background: appearance.background,
             app_id: Some(LAUNCHER_APP_ID.into()),
             ..Default::default()
-        }, |window, cx| {
+        }, move |window, cx| {
             cx.new(|cx| {
                 Launcher::new(
                     window,
@@ -2188,9 +2180,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                     interaction_smoke,
                 )
             })
-        }) else {
+        });
+        // GPUI 0.3 creates windows from a spawned task; the remaining
+        // startup (frameless fixup, glass, hotkey, service timers) runs
+        // once the window handle is available.
+        cx.spawn(async move |cx| {
+        let Ok(handle) = window_task.await else {
             *error_for_app.borrow_mut() = Some("Ansa could not create a GPUI window. Check your GPU driver and native dependencies.".to_string());
-            cx.quit(); return;
+            cx.update(|cx| cx.quit()); return;
         };
         if startup_smoke {
             eprintln!("Ansa native startup smoke: GPUI window created.");
@@ -2201,7 +2198,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             ansa_platform_windows::make_launcher_frameless(hwnd)
         }).map_err(|error| error.to_string()).and_then(|result| result) {
             *error_for_app.borrow_mut() = Some(error);
-            cx.quit();
+            cx.update(|cx| cx.quit());
             return;
         }
         #[cfg(target_os = "windows")]
@@ -2384,7 +2381,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         #[cfg(not(windows))]
         let _ = handle.update(cx, |_, window, _| window.set_window_title("Ansa"));
         #[cfg(windows)]
-        cx.activate(true);
+        cx.update(|cx| cx.activate(true));
         #[cfg(target_os = "macos")]
         if fixture_run {
             cx.activate(true);
@@ -2417,6 +2414,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         if (startup_smoke || interaction_smoke) && gpui::guess_compositor() == "X11" {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
         }
+        }).detach();
     });
     let error = startup_error.borrow_mut().take();
     error.map_or(Ok(()), Err)

@@ -1,5 +1,11 @@
 # Linux compatibility pin: libc 0.2.189 / xattr 0.2.3
 
+> **Superseded 2026-12-12:** the GPUI 0.3 migration retired this pin.
+> `zed-async-tar` and `xattr` left `Cargo.lock` entirely; see
+> [Retired: GPUI 0.3 migration](#retired-gpui-03-migration-2026-12-12)
+> at the end of this record. The sections below are the historical
+> evidence for the original bounded fix.
+
 This record explains the bounded, lockfile-only change addressing the observed
 Linux Clippy compilation failure. It is a compatibility constraint, not a license or security review,
 and it does not claim that the Linux matrix has run locally. The run that proved
@@ -243,3 +249,36 @@ Procedure:
 Do not silently add `[patch.crates-io]`, a vendored `xattr`, a forked `libc`, or
 edit `target/` to bypass this guard. A different resolution needs explicit
 review, corresponding source/notice inventory and updated regression tests.
+
+## Retired: GPUI 0.3 migration (2026-12-12)
+
+Reopen condition 3 above has been met deliberately: the workspace GPUI pin
+moved from `0.2.2` to `0.3.0` (`gpui = "=0.3.0"` in `Cargo.toml`).
+In the resulting `Cargo.lock`:
+
+- `gpui_http_client 0.3.0` remains in the graph but no longer depends on
+  `zed-async-tar`;
+- `zed-async-tar` and `xattr` are absent from `Cargo.lock` entirely
+  (no package entries or dependency edges), so nothing references
+  `::libc::ENOATTR` any more;
+- `libc` therefore resolves naturally to `0.2.191` and the `0.2.189`
+  lockfile pin is retired. The original failing run
+  [44072419286](https://github.com/ansahq/ansa/actions/runs/44072419286)
+  and the `0.2.190` removal analysis above remain the historical record.
+
+Following the reopen procedure: the chain absence was confirmed in the
+checked-in lock, all packages were fetched with the new toolchain
+(`cargo +1.100.1 fetch --locked`), and the dependency inventory was
+regenerated (`649` packages) with
+`python scripts/dependencies/inventory.py --toolchain 1.100.1` and verified
+with `--check`. `test_linux_compat.py` was updated in the same change to
+guard the new invariant (chain absent, single crates.io `libc`) instead of
+the retired pin. The migration also required the Rust pin bump to
+`1.100.1` (see `docs/build/toolchain.md`): `gpui-macros 0.3.0` uses
+`str::trim_prefix`, unstable on `1.99.1`.
+
+Linux proof remains the remote `ubuntu-latest` Clippy job; it was not
+executed locally on this Windows host. The hazard is removed by
+construction (the `xattr 0.2` chain no longer exists in the graph), subject
+to that hosted confirmation.
+

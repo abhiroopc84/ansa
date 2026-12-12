@@ -32,7 +32,7 @@ stdlib parser (a two-space-indented trigger map with optional four-space
 
 ### Format and locked inventory (Ubuntu)
 
-- Exact Rust `1.99.1` plus `rustfmt` and `clippy`.
+- Exact Rust `1.100.1` plus `rustfmt` and `clippy`.
 - `cargo fmt --all -- --check`.
 - `cargo fetch --locked` (all target-specific packages, once per job).
 - `python -m unittest discover -s scripts/dependencies/tests -v`.

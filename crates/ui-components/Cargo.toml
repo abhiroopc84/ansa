@@ -11,7 +11,10 @@ name = "ansa_ui_components"
 path = "src/lib.rs"
 
 [features]
-# Only the isolated, immutable-revision experiment enables this API adapter.
+default = ["upstream-candidate"]
+# GPUI 0.3 API adapter; required for the gpui 0.3 pin. The compatible code
+# paths are retained temporarily behind this feature and are unreachable by
+# default.
 upstream-candidate = []
 
 [dependencies]

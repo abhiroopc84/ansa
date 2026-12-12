@@ -33,8 +33,18 @@ atomic edit rejection, action search/invocation, stable identities across pinnin
 calculator errors. The small fixture also verifies actual polite live-region events and end/start
 realization of the 10k list. Both backends pass the shell's 26-stage synthetic smoke. These bounded
 checks do not establish NVDA/Narrator, real IME, RTL/mixed-DPI or cross-platform acceptance; the
-main pin remains unchanged and the framework release gate remains open.
+main pin moved to GPUI 0.3.0 on 2026-12-12 (see the
+[migration validation](validation-2026-12-12.md)) and the framework release gate remains open.
 
-## Other pinned-build maintenance finding
+## Other pinned-build maintenance finding (resolved)
 
-`cargo report future-incompatibilities --id 1` identifies `proc-macro-error2 2.0.1` re-exporting a private `extern crate proc_macro` (future error E0365, Rust issue [127909](https://github.com/rust-lang/rust/issues/127909)). `cargo tree -p ansa-desktop -i proc-macro-error2 --locked --offline` resolves the chain as GPUI → `stacksafe 0.1.4` → `stacksafe-macro 0.1.4` → `proc-macro-error2 2.0.1`. Current Rust 1.99.1 builds pass; this is not a claim of indefinite future compiler compatibility. No cached dependency was patched or silently vendored.
+Under GPUI 0.2.2, `cargo report future-incompatibilities --id 1` identified
+`proc-macro-error2 2.0.1` re-exporting a private `extern crate proc_macro`
+(future error E0365, Rust issue
+[127909](https://github.com/rust-lang/rust/issues/127909)) via the chain
+GPUI → `stacksafe 0.1.4` → `stacksafe-macro 0.1.4` → `proc-macro-error2`.
+The GPUI 0.3 migration (2026-12-12) removed that chain from `Cargo.lock`
+entirely — neither `stacksafe` nor `proc-macro-error2` resolves any more —
+and `cargo report future-incompatibilities --locked --offline` on Rust
+1.100.1 reports no available reports. No cached dependency was patched or
+silently vendored.

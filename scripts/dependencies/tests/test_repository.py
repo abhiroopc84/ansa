@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-RUST_VERSION = "1.99.1"
+RUST_VERSION = "1.100.1"
 
 _TRIGGER_KEY = re.compile(r"(?P<name>[A-Za-z_][A-Za-z0-9_-]*):$")
 _BRANCHES_FLOW = re.compile(r"branches:\s*(?P<sequence>\[[^\]]*\])$")

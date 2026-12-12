@@ -19,10 +19,11 @@ default-members = [
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-rust-version = "1.99"
+rust-version = "1.100"
 
 [workspace.dependencies]
-gpui = "=0.2.2"
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
 unicode-segmentation = "=1.13.3"
 
 [profile.dev]
