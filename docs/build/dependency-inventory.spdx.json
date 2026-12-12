@@ -39,6 +39,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "name": "accesskit_atspi_common",
+      "versionInfo": "0.19.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/accesskit_atspi_common/0.19.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "023da0e5097f46df7092d5280b02efb9bbf8d93298daeced42652463e357d636"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/accesskit_atspi_common@0.19.1"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-accesskit-consumer-0.38.0-7d9344c0d6",
       "name": "accesskit_consumer",
       "versionInfo": "0.38.0",
@@ -48,7 +74,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -87,6 +113,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/accesskit_macos@0.26.3"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "name": "accesskit_unix",
+      "versionInfo": "0.22.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/accesskit_unix/0.22.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "03e156ed3802e35eefe894ef2671bc6c889303d8a7e110b5e1b48f504b91362f"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/accesskit_unix@0.22.1"
         }
       ]
     },
@@ -221,6 +273,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "name": "ahash",
+      "versionInfo": "0.8.17",
+      "downloadLocation": "https://crates.io/api/v1/crates/ahash/0.8.17/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/ahash@0.8.17"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-aho-corasick-1.1.5-ff5b64c466",
       "name": "aho-corasick",
       "versionInfo": "1.1.5",
@@ -308,7 +386,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -927,6 +1005,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-as-raw-xcb-connection-1.0.1-dc7e1c6072",
+      "name": "as-raw-xcb-connection",
+      "versionInfo": "1.0.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/as-raw-xcb-connection/1.0.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/as-raw-xcb-connection@1.0.1"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-as-slice-0.2.1-0c82de496d",
       "name": "as-slice",
       "versionInfo": "0.2.1",
@@ -962,8 +1066,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -975,6 +1079,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/ash@0.38.0%2B1.3.281"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "name": "ashpd",
+      "versionInfo": "0.13.13",
+      "downloadLocation": "https://crates.io/api/v1/crates/ashpd/0.13.13/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/ashpd@0.13.13"
         }
       ]
     },
@@ -1343,6 +1473,84 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-atspi-0.29.0-0d293e528c",
+      "name": "atspi",
+      "versionInfo": "0.29.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/atspi/0.29.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c77886257be21c9cd89a4ae7e64860c6f0eefca799bb79127913052bd0eefb3d"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/atspi@0.29.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "name": "atspi-common",
+      "versionInfo": "0.13.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/atspi-common/0.13.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "20c5617155740c98003016429ad13fe43ce7a77b007479350a9f8bf95a29f63d"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/atspi-common@0.13.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-atspi-proxies-0.13.0-deacb3b12c",
+      "name": "atspi-proxies",
+      "versionInfo": "0.13.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/atspi-proxies/0.13.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2230e48787ed3eb4088996eab66a32ca20c0b67bbd4fd6cdfe79f04f1f04c9fc"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/atspi-proxies@0.13.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-autocfg-1.5.1-10604fdcf8",
       "name": "autocfg",
       "versionInfo": "1.5.1",
@@ -1534,8 +1742,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -1560,8 +1768,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -2045,6 +2253,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18",
+      "name": "calloop-wayland-source",
+      "versionInfo": "0.4.2",
+      "downloadLocation": "https://crates.io/api/v1/crates/calloop-wayland-source/0.4.2/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7a880c6498e560cfad23e5a13ef48fcbc3a30839df17a421c5d265c4d9458e26"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/calloop-wayland-source@0.4.2"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-cbc-0.2.1-c3fa271663",
       "name": "cbc",
       "versionInfo": "0.2.1",
@@ -2158,8 +2392,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -2314,8 +2548,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -2431,6 +2665,58 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/const-oid@0.10.3"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-const-random-0.1.20-76759e4b26",
+      "name": "const-random",
+      "versionInfo": "0.1.20",
+      "downloadLocation": "https://crates.io/api/v1/crates/const-random/0.1.20/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d38d4bb3e79c716fd0330d8da84171b0135e59e01076e99f22b75a64c56e952c"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/const-random@0.1.20"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-const-random-macro-0.1.18-8faa2c99b5",
+      "name": "const-random-macro",
+      "versionInfo": "0.1.18",
+      "downloadLocation": "https://crates.io/api/v1/crates/const-random-macro/0.1.18/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d66bb491e9fc48cb3fed9d57df886880a751d540d645ebc86b6d9d35b8fa8457"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/const-random-macro@0.1.18"
         }
       ]
     },
@@ -2591,6 +2877,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-core-detect-1.0.0-16a5414224",
+      "name": "core_detect",
+      "versionInfo": "1.0.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/core_detect/1.0.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/core_detect@1.0.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-core-maths-0.1.1-daa82715ba",
       "name": "core_maths",
       "versionInfo": "0.1.1",
@@ -2626,8 +2938,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -2834,8 +3146,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -3120,7 +3432,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -3146,7 +3458,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -3250,8 +3562,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -3419,6 +3731,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/embed-resource@3.0.12"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "name": "encoding_rs",
+      "versionInfo": "0.8.44",
+      "downloadLocation": "https://crates.io/api/v1/crates/encoding_rs/0.8.44/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: (Apache-2.0 OR MIT) AND BSD-3-Clause",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/encoding_rs@0.8.44"
         }
       ]
     },
@@ -3891,6 +4229,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-filedescriptor-0.8.3-40ca569c47",
+      "name": "filedescriptor",
+      "versionInfo": "0.8.3",
+      "downloadLocation": "https://crates.io/api/v1/crates/filedescriptor/0.8.3/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e40758ed24c9b2eeb76c35fb0aebc66c626084edd827e07e1552279814c6682d"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/filedescriptor@0.8.3"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-find-msvc-tools-0.1.15-e93e5dfde3",
       "name": "find-msvc-tools",
       "versionInfo": "0.1.15",
@@ -3978,7 +4342,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT / Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT / Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -4082,8 +4446,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -4160,8 +4524,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -4316,8 +4680,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -4810,8 +5174,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0 OR Zlib",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0 OR Zlib",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0 OR Zlib",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -4862,8 +5226,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -5226,8 +5590,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -5408,8 +5772,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -5451,6 +5815,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-hashbrown-0.14.5-fd44b10ecb",
+      "name": "hashbrown",
+      "versionInfo": "0.14.5",
+      "downloadLocation": "https://crates.io/api/v1/crates/hashbrown/0.14.5/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/hashbrown@0.14.5"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-hashbrown-0.15.5-392943534a",
       "name": "hashbrown",
       "versionInfo": "0.15.5",
@@ -5486,7 +5876,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -6387,6 +6777,58 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-is-docker-0.2.0-aa0b662039",
+      "name": "is-docker",
+      "versionInfo": "0.2.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/is-docker/0.2.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "928bae27f42bc99b60d9ac7334e3a21d10ad8f1835a4e12ec3ec0464765ed1b3"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/is-docker@0.2.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-is-wsl-0.4.0-ec8f8fcd31",
+      "name": "is-wsl",
+      "versionInfo": "0.4.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/is-wsl/0.4.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "173609498df190136aa7dea1a91db051746d339e18476eed5ca40521f02d7aa5"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/is-wsl@0.4.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-itertools-0.14.0-4ebf62d19d",
       "name": "itertools",
       "versionInfo": "0.14.0",
@@ -6708,8 +7150,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -6786,7 +7228,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -6994,8 +7436,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -7124,8 +7566,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -7332,8 +7774,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT OR Zlib",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT OR Zlib",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT OR Zlib",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -7358,8 +7800,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT OR Zlib",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT OR Zlib",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT OR Zlib",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -7661,6 +8103,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-multiversion-no-op-1.0.0-623813d79c",
+      "name": "multiversion_no_op",
+      "versionInfo": "1.0.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/multiversion_no_op/1.0.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0 OR MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/multiversion_no_op@1.0.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-naga-31.0.1-8c6ed206f7",
       "name": "naga",
       "versionInfo": "31.0.1",
@@ -7670,8 +8138,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -7696,8 +8164,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -8883,6 +9351,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-open-5.4.5-284bfe4403",
+      "name": "open",
+      "versionInfo": "5.4.5",
+      "downloadLocation": "https://crates.io/api/v1/crates/open/5.4.5/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8d8c8b8e725ad26404d6896eb2f064294a0a7b4f1d9120210d85544684c4ca95"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/open@5.4.5"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-option-ext-0.2.0-19abcd5593",
       "name": "option-ext",
       "versionInfo": "0.2.0",
@@ -8892,7 +9386,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MPL-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MPL-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MPL-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -8918,8 +9412,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -9100,8 +9594,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -9126,7 +9620,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -9152,7 +9646,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -9217,6 +9711,110 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/percent-encoding@2.3.2"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-phf-0.13.1-da837e438b",
+      "name": "phf",
+      "versionInfo": "0.13.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/phf/0.13.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/phf@0.13.1"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-phf-generator-0.13.1-78a199a6fb",
+      "name": "phf_generator",
+      "versionInfo": "0.13.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/phf_generator/0.13.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "135ace3a761e564ec88c03a77317a7c6b80bb7f7135ef2544dbe054243b89737"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/phf_generator@0.13.1"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025",
+      "name": "phf_macros",
+      "versionInfo": "0.13.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/phf_macros/0.13.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "812f032b54b1e759ccd5f8b6677695d5268c588701effba24601f6932f8269ef"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/phf_macros@0.13.1"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-phf-shared-0.13.1-bab4e2046f",
+      "name": "phf_shared",
+      "versionInfo": "0.13.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/phf_shared/0.13.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/phf_shared@0.13.1"
         }
       ]
     },
@@ -9672,8 +10270,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -10192,8 +10790,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -10374,8 +10972,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -10608,8 +11206,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -10790,8 +11388,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0/MIT; Declared string was not emitted as an SPDX expression; no normalisation performed.",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0/MIT; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -10946,7 +11544,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Unlicense/MIT; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Unlicense/MIT; Declared string was not emitted as an SPDX expression; no normalisation performed.",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -11011,6 +11609,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/schemars_derive@1.2.3"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-scoped-tls-1.0.1-7834336683",
+      "name": "scoped-tls",
+      "versionInfo": "1.0.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/scoped-tls/1.0.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT/Apache-2.0; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/scoped-tls@1.0.1"
         }
       ]
     },
@@ -11128,8 +11752,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR GPL-2.0-only",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR GPL-2.0-only",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR GPL-2.0-only",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -11613,6 +12237,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-simdutf8-0.1.5-674e5f1812",
+      "name": "simdutf8",
+      "versionInfo": "0.1.5",
+      "downloadLocation": "https://crates.io/api/v1/crates/simdutf8/0.1.5/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/simdutf8@0.1.5"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-simplecss-0.2.2-35f2f357bd",
       "name": "simplecss",
       "versionInfo": "0.2.2",
@@ -11674,8 +12324,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -11934,8 +12584,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -11986,7 +12636,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -12168,8 +12818,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -12272,8 +12922,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -12428,8 +13078,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Unlicense OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Unlicense OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Unlicense OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -12441,6 +13091,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/termcolor@1.4.1"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-thiserror-1.0.69-00cdcb0a44",
+      "name": "thiserror",
+      "versionInfo": "1.0.69",
+      "downloadLocation": "https://crates.io/api/v1/crates/thiserror/1.0.69/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/thiserror@1.0.69"
         }
       ]
     },
@@ -12467,6 +13143,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/thiserror@2.0.21"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-thiserror-impl-1.0.69-8d99e4238a",
+      "name": "thiserror-impl",
+      "versionInfo": "1.0.69",
+      "downloadLocation": "https://crates.io/api/v1/crates/thiserror-impl/1.0.69/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/thiserror-impl@1.0.69"
         }
       ]
     },
@@ -12597,6 +13299,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/time-macros@0.2.32"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-tiny-keccak-2.0.2-3e4a7fc4cd",
+      "name": "tiny-keccak",
+      "versionInfo": "2.0.2",
+      "downloadLocation": "https://crates.io/api/v1/crates/tiny-keccak/2.0.2/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "CC0-1.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: CC0-1.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2c9d3793400a45f954c52e73d068316d76b6f4e36977e3fcebb13a2721e80237"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/tiny-keccak@2.0.2"
         }
       ]
     },
@@ -13182,8 +13910,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -13312,8 +14040,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -13650,7 +14378,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "NOASSERTION",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Unlicense/MIT; Declared string was not emitted as an SPDX expression; no normalisation performed.",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Unlicense/MIT; Declared string was not emitted as an SPDX expression; no normalisation performed.",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -13927,6 +14655,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-wayland-cursor-0.31.14-825251d436",
+      "name": "wayland-cursor",
+      "versionInfo": "0.31.14",
+      "downloadLocation": "https://crates.io/api/v1/crates/wayland-cursor/0.31.14/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "4a52d18780be9b1314328a3de5f930b73d2200112e3849ca6cb11822793fb34d"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/wayland-cursor@0.31.14"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55",
       "name": "wayland-protocols",
       "versionInfo": "0.32.13",
@@ -13949,6 +14703,32 @@
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
           "referenceLocator": "pkg:cargo/wayland-protocols@0.32.13"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94",
+      "name": "wayland-protocols-plasma",
+      "versionInfo": "0.3.12",
+      "downloadLocation": "https://crates.io/api/v1/crates/wayland-protocols-plasma/0.3.12/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/wayland-protocols-plasma@0.3.12"
         }
       ]
     },
@@ -14118,8 +14898,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -14144,8 +14924,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -14222,8 +15002,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -14300,8 +15080,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -14326,8 +15106,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -14352,8 +15132,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -14378,8 +15158,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -15773,6 +16553,84 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-xcursor-0.3.12-25dde7a7ed",
+      "name": "xcursor",
+      "versionInfo": "0.3.12",
+      "downloadLocation": "https://crates.io/api/v1/crates/xcursor/0.3.12/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/xcursor@0.3.12"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87",
+      "name": "xkbcommon",
+      "versionInfo": "0.8.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/xkbcommon/0.8.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "8d66ca9352cbd4eecbbc40871d8a11b4ac8107cfc528a6e14d7c19c69d0e1ac9"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/xkbcommon@0.8.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-xkeysym-0.2.1-95ef3cea04",
+      "name": "xkeysym",
+      "versionInfo": "0.2.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/xkeysym/0.2.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT OR Apache-2.0 OR Zlib",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0 OR Zlib",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/xkeysym@0.2.1"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-xml-rs-0.8.29-b09187c1af",
       "name": "xml-rs",
       "versionInfo": "0.8.29",
@@ -15860,8 +16718,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -15886,8 +16744,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -16007,6 +16865,58 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-zbus-lockstep-0.5.2-d3a88659a9",
+      "name": "zbus-lockstep",
+      "versionInfo": "0.5.2",
+      "downloadLocation": "https://crates.io/api/v1/crates/zbus-lockstep/0.5.2/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "6998de05217a084b7578728a9443d04ea4cd80f2a0839b8d78770b76ccd45863"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/zbus-lockstep@0.5.2"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "name": "zbus-lockstep-macros",
+      "versionInfo": "0.5.2",
+      "downloadLocation": "https://crates.io/api/v1/crates/zbus-lockstep-macros/0.5.2/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "10da05367f3a7b7553c8cdf8fa91aee6b64afebe32b51c95177957efc47ca3a0"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/zbus-lockstep-macros@0.5.2"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-zbus-macros-5.19.0-89cb2777dd",
       "name": "zbus_macros",
       "versionInfo": "5.19.0",
@@ -16111,6 +17021,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38",
+      "name": "zbus_xml",
+      "versionInfo": "5.2.1",
+      "downloadLocation": "https://crates.io/api/v1/crates/zbus_xml/5.2.1/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "d1586c021a01ca0a9216dcd874e546382e156a5cbab5fab6cb5f10087e22682a"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/zbus_xml@5.2.1"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-zcheapstr-1.2.0-f1b7c7d656",
       "name": "zcheapstr",
       "versionInfo": "1.2.0",
@@ -16146,7 +17082,7 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "MIT OR Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos, linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT OR Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
@@ -16189,6 +17125,84 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "name": "zed-xim",
+      "versionInfo": "0.3.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/zed-xim/0.3.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "3dc92e83160e7754e56e465c4859734da70b01b4f47f33339ada5fa2f27af0cf"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/zed-xim@0.3.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-zed-xim-ctext-0.3.0-149e4766fa",
+      "name": "zed-xim-ctext",
+      "versionInfo": "0.3.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/zed-xim-ctext/0.3.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "b072c7a07c47f1c1867d654ae92de34089343f8f59627c083a8e9313fdebeb93"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/zed-xim-ctext@0.3.0"
+        }
+      ]
+    },
+    {
+      "SPDXID": "SPDXRef-Package-zed-xim-parser-0.3.0-38a83e8414",
+      "name": "zed-xim-parser",
+      "versionInfo": "0.3.0",
+      "downloadLocation": "https://crates.io/api/v1/crates/zed-xim-parser/0.3.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "7b566e80ae6f9f91310138a094e57664ad37915c165f8bff497dbd30cb22539d"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/zed-xim-parser@0.3.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-zeno-0.3.3-739396484e",
       "name": "zeno",
       "versionInfo": "0.3.3",
@@ -16198,8 +17212,8 @@
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0 OR MIT",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: locked-but-not-in-declared-ci-target; Platforms: none; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
-      "comment": "Review status: unreviewed; platform scope: locked-but-not-in-declared-ci-target",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: linux; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0 OR MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
       "checksums": [
         {
           "algorithm": "SHA256",
@@ -16770,12 +17784,22 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-accesskit-consumer-0.38.0-7d9344c0d6"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-accesskit-macos-0.26.3-cd6d8b9188"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -16801,6 +17825,11 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-aes-0.9.4-d0b014a519"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-ahash-0.8.17-3cebd35b30"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -16965,12 +17994,22 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-as-raw-xcb-connection-1.0.1-dc7e1c6072"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-as-slice-0.2.1-0c82de496d"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-ash-0.38.0-1.3.281-150ef681b0"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-ashpd-0.13.13-867a85b17a"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -17041,6 +18080,21 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-atomic-waker-1.1.2-93273df0fb"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-0.29.0-0d293e528c"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-proxies-0.13.0-deacb3b12c"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -17180,6 +18234,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-cbc-0.2.1-c3fa271663"
     },
     {
@@ -17255,6 +18314,16 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-const-random-0.1.20-76759e4b26"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-const-random-macro-0.1.18-8faa2c99b5"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-convert-case-0.10.0-66db060a30"
     },
     {
@@ -17281,6 +18350,11 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-core-text-21.0.0-b5a176a743"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-core-detect-1.0.0-16a5414224"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -17445,6 +18519,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-endi-1.1.1-7456c1fe67"
     },
     {
@@ -17531,6 +18610,11 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-fdeflate-0.3.7-f70357d549"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-filedescriptor-0.8.3-40ca569c47"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -17835,6 +18919,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-hashbrown-0.14.5-fd44b10ecb"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-hashbrown-0.15.5-392943534a"
     },
     {
@@ -18011,6 +19100,16 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-inventory-0.3.25-c3d61edc37"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-is-docker-0.2.0-aa0b662039"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-is-wsl-0.4.0-ec8f8fcd31"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -18260,6 +19359,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-multiversion-no-op-1.0.0-623813d79c"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-naga-31.0.1-8c6ed206f7"
     },
     {
@@ -18495,6 +19599,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-open-5.4.5-284bfe4403"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-option-ext-0.2.0-19abcd5593"
     },
     {
@@ -18556,6 +19665,26 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-percent-encoding-2.3.2-ad751af308"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-phf-0.13.1-da837e438b"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-phf-generator-0.13.1-78a199a6fb"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-phf-shared-0.13.1-bab4e2046f"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -18905,6 +20034,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-scoped-tls-1.0.1-7834336683"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-scopeguard-1.2.0-bb41bf68b7"
     },
     {
@@ -19016,6 +20150,11 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-simd-helpers-0.1.0-d80e182620"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-simdutf8-0.1.5-674e5f1812"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -19180,7 +20319,17 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-thiserror-1.0.69-00cdcb0a44"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-thiserror-2.0.21-44c2c895d4"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-thiserror-impl-1.0.69-8d99e4238a"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -19206,6 +20355,11 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-time-macros-0.2.32-bc56005c6d"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-tiny-keccak-2.0.2-3e4a7fc4cd"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -19465,7 +20619,17 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-cursor-0.31.14-825251d436"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -19820,6 +20984,21 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-xcursor-0.3.12-25dde7a7ed"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-xkeysym-0.2.1-95ef3cea04"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-xml-rs-0.8.29-b09187c1af"
     },
     {
@@ -19865,6 +21044,16 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-lockstep-0.5.2-d3a88659a9"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-zbus-macros-5.19.0-89cb2777dd"
     },
     {
@@ -19885,6 +21074,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-zcheapstr-1.2.0-f1b7c7d656"
     },
     {
@@ -19896,6 +21090,21 @@
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-zed-scap-0.3.0-66f7f440e6"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-zed-xim-ctext-0.3.0-149e4766fa"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-zed-xim-parser-0.3.0-38a83e8414"
     },
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
@@ -20018,6 +21227,36 @@
       "relatedSpdxElement": "SPDXRef-Package-uuid-1.29.2-8e41907f69"
     },
     {
+      "spdxElementId": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-0.24.1-a917687ae5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-consumer-0.38.0-7d9344c0d6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-phf-0.13.1-da837e438b"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zvariant-5.15.1-08145251b6"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-accesskit-consumer-0.38.0-7d9344c0d6",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-accesskit-0.24.1-a917687ae5"
@@ -20056,6 +21295,56 @@
       "spdxElementId": "SPDXRef-Package-accesskit-macos-0.26.3-cd6d8b9188",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-objc2-foundation-0.2.2-6395554431"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-0.24.1-a917687ae5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-atspi-common-0.19.1-45f25c5ef2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-async-channel-2.5.0-c782431403"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-async-executor-1.14.1-f624b2e6e4"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-async-task-4.8.0-d06ee486db"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-0.29.0-0d293e528c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-futures-lite-2.6.1-c8677f8dda"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-futures-util-0.3.34-73dd629bd9"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-5.19.0-15b60b7e47"
     },
     {
       "spdxElementId": "SPDXRef-Package-accesskit-windows-0.34.0-03ebb5e271",
@@ -20121,6 +21410,41 @@
       "spdxElementId": "SPDXRef-Package-aes-0.9.4-d0b014a519",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-zeroize-1.9.1-b32e8e5da2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-cfg-if-1.0.5-736df012c8"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-const-random-0.1.20-76759e4b26"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-getrandom-0.4.3-98938cad7c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-once-cell-1.21.4-57d1597076"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-version-check-0.9.5-ee0227940e"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ahash-0.8.17-3cebd35b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zerocopy-0.8.63-db0d93559b"
     },
     {
       "spdxElementId": "SPDXRef-Package-aho-corasick-1.1.5-ff5b64c466",
@@ -20868,6 +22192,56 @@
       "relatedSpdxElement": "SPDXRef-Package-libloading-0.8.9-4d160f32a5"
     },
     {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-enumflags2-0.7.12-eb3de7025b"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-futures-channel-0.3.34-b54af6d967"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-futures-util-0.3.34-73dd629bd9"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-getrandom-0.4.3-98938cad7c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-repr-0.1.21-6e6fff1e39"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-client-0.31.15-34dba2eb1a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ashpd-0.13.13-867a85b17a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-5.19.0-15b60b7e47"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-ashpd-0.14.3-63a9808b89",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-bitflags-2.13.2-7d2573190d"
@@ -21188,6 +22562,71 @@
       "relatedSpdxElement": "SPDXRef-Package-syn-3.0.10-a8925050b7"
     },
     {
+      "spdxElementId": "SPDXRef-Package-atspi-0.29.0-0d293e528c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-0.29.0-0d293e528c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-proxies-0.13.0-deacb3b12c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-enumflags2-0.7.12-eb3de7025b"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-static-assertions-1.1.0-b389157c60"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-5.19.0-15b60b7e47"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-lockstep-0.5.2-d3a88659a9"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-names-4.3.5-f62aef0e82"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zvariant-5.15.1-08145251b6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-proxies-0.13.0-deacb3b12c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-atspi-common-0.13.0-cf7fda7305"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-proxies-0.13.0-deacb3b12c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-atspi-proxies-0.13.0-deacb3b12c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-5.19.0-15b60b7e47"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-av-scenechange-0.14.1-6a0588832d",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-aligned-0.4.3-89e154e70c"
@@ -21428,6 +22867,26 @@
       "relatedSpdxElement": "SPDXRef-Package-tracing-0.1.44-dfd87988eb"
     },
     {
+      "spdxElementId": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-calloop-0.14.5-788596875c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-rustix-1.1.6-7eb5c9f283"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-client-0.31.15-34dba2eb1a"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-cbc-0.2.1-c3fa271663",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-cipher-0.5.2-cdd6760716"
@@ -21606,6 +23065,21 @@
       "spdxElementId": "SPDXRef-Package-console-error-panic-hook-0.1.7-1977e444e3",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-wasm-bindgen-0.2.130-18153459ad"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-const-random-0.1.20-76759e4b26",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-const-random-macro-0.1.18-8faa2c99b5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-const-random-macro-0.1.18-8faa2c99b5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-getrandom-0.4.3-98938cad7c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-const-random-macro-0.1.18-8faa2c99b5",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-tiny-keccak-2.0.2-3e4a7fc4cd"
     },
     {
       "spdxElementId": "SPDXRef-Package-convert-case-0.10.0-66db060a30",
@@ -22013,6 +23487,36 @@
       "relatedSpdxElement": "SPDXRef-Package-winreg-0.56.0-9370dc707e"
     },
     {
+      "spdxElementId": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-cfg-if-1.0.5-736df012c8"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-core-detect-1.0.0-16a5414224"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-multiversion-no-op-1.0.0-623813d79c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-rustversion-1.0.23-6923804808"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-scopeguard-1.2.0-bb41bf68b7"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-simdutf8-0.1.5-674e5f1812"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-enumflags2-0.7.12-eb3de7025b",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-enumflags2-derive-0.7.12-4969749c17"
@@ -22161,6 +23665,21 @@
       "spdxElementId": "SPDXRef-Package-fdeflate-0.3.7-f70357d549",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-simd-adler32-0.3.10-7ffb21c499"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-filedescriptor-0.8.3-40ca569c47",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-libc-0.2.191-016860a851"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-filedescriptor-0.8.3-40ca569c47",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-thiserror-1.0.69-00cdcb0a44"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-filedescriptor-0.8.3-40ca569c47",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-winapi-0.3.9-1eed5ee505"
     },
     {
       "spdxElementId": "SPDXRef-Package-flate2-1.1.11-25d2492028",
@@ -22525,12 +24044,22 @@
     {
       "spdxElementId": "SPDXRef-Package-getrandom-0.4.3-98938cad7c",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-js-sys-0.3.107-6198a4ead8"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-getrandom-0.4.3-98938cad7c",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-libc-0.2.191-016860a851"
     },
     {
       "spdxElementId": "SPDXRef-Package-getrandom-0.4.3-98938cad7c",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-r-efi-6.0.0-78d04c9f64"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-getrandom-0.4.3-98938cad7c",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wasm-bindgen-0.2.130-18153459ad"
     },
     {
       "spdxElementId": "SPDXRef-Package-gif-0.14.2-92b362508e",
@@ -23265,7 +24794,22 @@
     {
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-accesskit-unix-0.22.1-6141148026"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-anyhow-1.0.104-799d24a279"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-as-raw-xcb-connection-1.0.1-dc7e1c6072"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ashpd-0.13.13-867a85b17a"
     },
     {
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
@@ -23276,6 +24820,16 @@
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-calloop-0.14.5-788596875c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-calloop-wayland-source-0.4.2-d16a4bbf18"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-filedescriptor-0.8.3-40ca569c47"
     },
     {
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
@@ -23291,6 +24845,11 @@
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-gpui-http-client-0.3.0-c7651e670b"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-gpui-renderer-wgpu-0.3.0-cb9650c445"
     },
     {
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
@@ -23316,6 +24875,11 @@
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-oo7-0.7.3-cd9ac2b748"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-open-5.4.5-284bfe4403"
     },
     {
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
@@ -23351,6 +24915,56 @@
       "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-uuid-1.29.2-8e41907f69"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-client-0.31.15-34dba2eb1a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-cursor-0.31.14-825251d436"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-wlr-0.3.12-0b2814c29d"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-x11rb-0.13.2-436185cc81"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zed-scap-0.3.0-66f7f440e6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-platform-linux-0.3.0-8944555e34",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1"
     },
     {
       "spdxElementId": "SPDXRef-Package-gpui-platform-macos-0.3.0-6b6aaaa74e",
@@ -23876,6 +25490,11 @@
       "spdxElementId": "SPDXRef-Package-gpui-renderer-wgpu-0.3.0-cb9650c445",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-wgpu-31.0.1-b1c2534a41"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-gpui-renderer-wgpu-0.3.0-cb9650c445",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zed-font-kit-0.3.0-8e50c0fffe"
     },
     {
       "spdxElementId": "SPDXRef-Package-gpui-scheduler-0.3.0-9a57c72f39",
@@ -24511,6 +26130,21 @@
       "spdxElementId": "SPDXRef-Package-inventory-0.3.25-c3d61edc37",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-rustversion-1.0.23-6923804808"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-is-docker-0.2.0-aa0b662039",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-once-cell-1.21.4-57d1597076"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-is-wsl-0.4.0-ec8f8fcd31",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-is-docker-0.2.0-aa0b662039"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-is-wsl-0.4.0-ec8f8fcd31",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-once-cell-1.21.4-57d1597076"
     },
     {
       "spdxElementId": "SPDXRef-Package-itertools-0.14.0-4ebf62d19d",
@@ -25798,6 +27432,16 @@
       "relatedSpdxElement": "SPDXRef-Package-zgvariant-2.0.0-d7669be7c5"
     },
     {
+      "spdxElementId": "SPDXRef-Package-open-5.4.5-284bfe4403",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-is-wsl-0.4.0-ec8f8fcd31"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-open-5.4.5-284bfe4403",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-libc-0.2.191-016860a851"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-ordered-float-5.5.1-563332638d",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-num-traits-0.2.19-0240228713"
@@ -25871,6 +27515,61 @@
       "spdxElementId": "SPDXRef-Package-pbkdf2-0.13.0-70b2092eca",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-hmac-0.13.0-061449853b"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-0.13.1-da837e438b",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-0.13.1-da837e438b",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-phf-shared-0.13.1-bab4e2046f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-0.13.1-da837e438b",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-generator-0.13.1-78a199a6fb",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-fastrand-2.5.0-340a0b5315"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-generator-0.13.1-78a199a6fb",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-phf-shared-0.13.1-bab4e2046f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-phf-generator-0.13.1-78a199a6fb"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-phf-shared-0.13.1-bab4e2046f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-proc-macro2-1.0.107-230e140b27"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-quote-1.0.47-540bf899a1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-macros-0.13.1-94e0b7e025",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-syn-2.0.119-b0ab2828e5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-phf-shared-0.13.1-bab4e2046f",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-siphasher-1.0.4-2a28618a9d"
     },
     {
       "spdxElementId": "SPDXRef-Package-pin-project-1.1.13-bfaebf2572",
@@ -27173,9 +28872,29 @@
       "relatedSpdxElement": "SPDXRef-Package-winapi-util-0.1.11-86b6f42c81"
     },
     {
+      "spdxElementId": "SPDXRef-Package-thiserror-1.0.69-00cdcb0a44",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-thiserror-impl-1.0.69-8d99e4238a"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-thiserror-2.0.21-44c2c895d4",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-thiserror-impl-2.0.21-5aab8a19e7"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-thiserror-impl-1.0.69-8d99e4238a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-proc-macro2-1.0.107-230e140b27"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-thiserror-impl-1.0.69-8d99e4238a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-quote-1.0.47-540bf899a1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-thiserror-impl-1.0.69-8d99e4238a",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-syn-2.0.119-b0ab2828e5"
     },
     {
       "spdxElementId": "SPDXRef-Package-thiserror-impl-2.0.21-5aab8a19e7",
@@ -27261,6 +28980,11 @@
       "spdxElementId": "SPDXRef-Package-time-macros-0.2.32-bc56005c6d",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-time-core-0.1.9-42765f2c5f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-tiny-keccak-2.0.2-3e4a7fc4cd",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-crunchy-0.2.4-bdcca5c38f"
     },
     {
       "spdxElementId": "SPDXRef-Package-tiny-skia-0.12.0-35172a396c",
@@ -27865,7 +29589,17 @@
     {
       "spdxElementId": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-log-0.4.35-9120fe7d73"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-rustix-1.1.6-7eb5c9f283"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-scoped-tls-1.0.1-7834336683"
     },
     {
       "spdxElementId": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2",
@@ -27898,6 +29632,21 @@
       "relatedSpdxElement": "SPDXRef-Package-wayland-scanner-0.31.11-4a67065ef5"
     },
     {
+      "spdxElementId": "SPDXRef-Package-wayland-cursor-0.31.14-825251d436",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-rustix-1.1.6-7eb5c9f283"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-cursor-0.31.14-825251d436",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-client-0.31.15-34dba2eb1a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-cursor-0.31.14-825251d436",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-xcursor-0.3.12-25dde7a7ed"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-bitflags-2.13.2-7d2573190d"
@@ -27914,6 +29663,31 @@
     },
     {
       "spdxElementId": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-scanner-0.31.11-4a67065ef5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-bitflags-2.13.2-7d2573190d"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-backend-0.3.17-cacfc62db2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-client-0.31.15-34dba2eb1a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-wayland-protocols-0.32.13-737934ed55"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-wayland-protocols-plasma-0.3.12-f3d0658c94",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-wayland-scanner-0.31.11-4a67065ef5"
     },
@@ -29015,7 +30789,17 @@
     {
       "spdxElementId": "SPDXRef-Package-x11rb-0.13.2-436185cc81",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-as-raw-xcb-connection-1.0.1-dc7e1c6072"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-x11rb-0.13.2-436185cc81",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-gethostname-1.1.0-c435cef503"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-x11rb-0.13.2-436185cc81",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-libc-0.2.191-016860a851"
     },
     {
       "spdxElementId": "SPDXRef-Package-x11rb-0.13.2-436185cc81",
@@ -29026,6 +30810,11 @@
       "spdxElementId": "SPDXRef-Package-x11rb-0.13.2-436185cc81",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-x11rb-protocol-0.13.2-87eea0cf01"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-x11rb-0.13.2-436185cc81",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-xcursor-0.3.12-25dde7a7ed"
     },
     {
       "spdxElementId": "SPDXRef-Package-xcb-1.7.1-e4d7434104",
@@ -29046,6 +30835,26 @@
       "spdxElementId": "SPDXRef-Package-xcb-1.7.1-e4d7434104",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-x11-2.21.0-edf0ec3bc7"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-as-raw-xcb-connection-1.0.1-dc7e1c6072"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-libc-0.2.191-016860a851"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-memmap2-0.9.12-4a5598a899"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-xkbcommon-0.8.0-a21bf2cb87",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-xkeysym-0.2.1-95ef3cea04"
     },
     {
       "spdxElementId": "SPDXRef-Package-yeslogic-fontconfig-sys-6.0.1-cf266fca00",
@@ -29338,6 +31147,46 @@
       "relatedSpdxElement": "SPDXRef-Package-zruntime-0.2.5-c764036d01"
     },
     {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-0.5.2-d3a88659a9",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-0.5.2-d3a88659a9",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zvariant-5.15.1-08145251b6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-proc-macro2-1.0.107-230e140b27"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-quote-1.0.47-540bf899a1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-syn-2.0.119-b0ab2828e5"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-lockstep-0.5.2-d3a88659a9"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-lockstep-macros-0.5.2-f31ff9ac22",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zvariant-5.15.1-08145251b6"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-zbus-macros-5.19.0-89cb2777dd",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-proc-macro-crate-3.5.0-d11a3aa716"
@@ -29431,6 +31280,26 @@
       "spdxElementId": "SPDXRef-Package-zbus-utils-6.2.0-235f30cb81",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-winnow-1.0.5-97de0c1153"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-winnow-1.0.5-97de0c1153"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zbus-names-4.3.5-f62aef0e82"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zbus-xml-5.2.1-510d148d38",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zvariant-5.15.1-08145251b6"
     },
     {
       "spdxElementId": "SPDXRef-Package-zcheapstr-1.2.0-f1b7c7d656",
@@ -29561,6 +31430,46 @@
       "spdxElementId": "SPDXRef-Package-zed-scap-0.3.0-66f7f440e6",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-xcb-1.7.1-e4d7434104"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ahash-0.8.17-3cebd35b30"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-hashbrown-0.14.5-fd44b10ecb"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-log-0.4.35-9120fe7d73"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-x11rb-0.13.2-436185cc81"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zed-xim-ctext-0.3.0-149e4766fa"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-0.3.0-cc69fd49d1",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zed-xim-parser-0.3.0-38a83e8414"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-ctext-0.3.0-149e4766fa",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-encoding-rs-0.8.44-501e491b30"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-zed-xim-parser-0.3.0-38a83e8414",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-bitflags-2.13.2-7d2573190d"
     },
     {
       "spdxElementId": "SPDXRef-Package-zerocopy-0.8.63-db0d93559b",
@@ -29881,6 +31790,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-6662dafb6dd8a52a993af823845d21fa47df43b09b5e5d003bc445f7b9bd36bc-90e95b6ad94264d0e01f5191e28e1fc001daab9df4ed30243e1b7c308ff6aea4",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 6662dafb6dd8a52a993af823845d21fa47df43b09b5e5d003bc445f7b9bd36bc. SPDX content digest: 90e95b6ad94264d0e01f5191e28e1fc001daab9df4ed30243e1b7c308ff6aea4."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-63e96dbd262401a892cc69c7654b47f26370e1c499faf361eeeea514b8193e46-8992b94c07828108940c44cb4a86bc5bfe18b08b5f927ec1719aace062c302c6",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 63e96dbd262401a892cc69c7654b47f26370e1c499faf361eeeea514b8193e46. SPDX content digest: 8992b94c07828108940c44cb4a86bc5bfe18b08b5f927ec1719aace062c302c6."
 }
