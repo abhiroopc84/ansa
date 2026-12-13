@@ -1,4 +1,4 @@
-//! Reusable single-line text input for GPUI 0.2.2.
+//! Reusable single-line text input for GPUI 0.3.0.
 //!
 //! Adapted from GPUI's `examples/input.rs`, Copyright Zed Industries,
 //! licensed under Apache-2.0. See `THIRD_PARTY.md` at the crate root. The IME
@@ -25,14 +25,14 @@
 //! Input that would exceed [`MAX_TEXT_SCALARS`] is rejected without changing
 //! text, selection or history, and is reported through [`EditRejected`].
 //!
-//! With the `upstream-candidate` feature (only for the immutable newer GPUI
-//! revision), the field publishes a single AccessKit `SearchInput` node: the
+//! With the `upstream-candidate` feature (the default for the GPUI 0.3.0 pin),
+//! the field publishes a single AccessKit `SearchInput` node: the
 //! same focus-tracked element carries the label, value, placeholder, current
 //! text selection and one `TextRun` child with UTF-8 character lengths. Text
 //! pattern selection, selected-text replacement and value replacement route
-//! through the existing bounded, composition-aware edit path. The default
-//! crates.io pin has no accessibility API, and this feature must not be enabled
-//! against it.
+//! through the existing bounded, composition-aware edit path. The pre-0.3 branches without this
+//! accessibility API are unreachable by default and are not built in CI
+//! (`--no-default-features` is unsupported until the cleanup deletes them).
 
 mod document;
 mod model;

@@ -16,7 +16,7 @@ compositor acceptance.
 | Distribution | Ubuntu 24.04.5 LTS (`Ubuntu-24.04`) |
 | CPUs / memory | 12 vCPU / 7.6 GiB |
 | Free disk in the distro | ~950 GiB on `/dev/sdd` |
-| Rust | `rustc 1.99.1 (58cf8f9c3 2026-10-13)` (the `rust-toolchain.toml` pin) |
+| Rust | `rustc 1.100.1 (20ddd0171 2026-11-25)` (the `rust-toolchain.toml` pin) |
 | C/C++ | GCC 13.3.0, Clang 18.1.3, LLD |
 | SQLite | system `libsqlite3-dev` 3.45 (bundled SQLite also builds) |
 
@@ -53,7 +53,7 @@ sudo apt-get install -y --no-install-recommends \
   fonts-dejavu-core fonts-noto-color-emoji python3 libdbus-1-dev rsync
 
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
-sh /tmp/rustup.sh -y --profile minimal --default-toolchain 1.99.1 \
+sh /tmp/rustup.sh -y --profile minimal --default-toolchain 1.100.1 \
   --component rustfmt --component clippy
 ```
 

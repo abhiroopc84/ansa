@@ -1,9 +1,10 @@
-//! Narrow adapters for GPUI API changes between the crates.io 0.2.2 pin and
-//! the immutable upstream accessibility candidate.
+//! Narrow adapters for GPUI API changes between the pre-0.3 code paths
+//! (retained behind `upstream-candidate`, unreachable by default and not
+//! built in CI) and the GPUI 0.3.0 pin.
 //!
 //! Only signatures that actually moved are wrapped here. Everything else in
-//! the launcher stays on the common API so both renderers run the same shell
-//! logic and the same interaction smoke test.
+//! the launcher stays on the common API so both feature sets run the same
+//! shell logic and the same interaction smoke test.
 
 use gpui::{App, FocusHandle, Subscription, Window};
 

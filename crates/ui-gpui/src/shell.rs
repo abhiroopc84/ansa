@@ -2431,9 +2431,11 @@ fn native_handle(window: &Window) -> Option<isize> {
 
 #[cfg(not(target_os = "windows"))]
 fn native_handle(_window: &Window) -> Option<isize> {
-    // This is a Windows HWND adapter, not a cross-platform handle probe.
-    // GPUI 0.2.2's X11 HasWindowHandle implementation panics rather than
-    // returning an unsupported-handle error. Never call it on other targets.
+    // This is a Windows HWND adapter, not a cross-platform handle probe:
+    // non-Windows handles are never Win32 HWNDs, so return None without
+    // probing. (GPUI 0.3.0's X11 HasWindowHandle returns an Xcb handle or
+    // HandleError::Unavailable instead of panicking as in 0.2.2, but the
+    // result still could not be a Win32 handle on this target.)
     None
 }
 

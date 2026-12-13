@@ -6,9 +6,11 @@ license.workspace = true
 
 [features]
 default = ["upstream-candidate"]
-# GPUI 0.3 API adapter; required for the gpui 0.3 pin. The compatible code
-# paths are retained temporarily behind this feature and are unreachable by
-# default.
+# GPUI 0.3 API adapter; enabled by default and required for the gpui 0.3
+# pin. The pre-0.3 code paths retained behind
+# #[cfg(not(feature = "upstream-candidate"))] are unreachable by default
+# and not built in CI (nothing builds --no-default-features); they are
+# dead until the cleanup deletes them.
 upstream-candidate = ["ansa-ui-components/upstream-candidate"]
 
 [dependencies]

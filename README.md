@@ -6,7 +6,7 @@ An open-source, local-first keyboard launcher. Rust core, Rust GPUI interface, n
 
 ## Development
 
-Prerequisites: Rust 1.100.1, a C/C++ linker and the native dependencies required by [GPUI 0.2.2](https://docs.rs/gpui/0.2.2). On Windows use the Visual Studio C++ Build Tools and Windows SDK. The desktop renderer requires a supported GPU/driver.
+Prerequisites: Rust 1.100.1, a C/C++ linker and the native dependencies required by [GPUI 0.3.0](https://docs.rs/gpui/0.3.0). On Windows use the Visual Studio C++ Build Tools and Windows SDK. The desktop renderer requires a supported GPU/driver.
 
 Foundation validators also require Python 3.11+ (standard library only). The
 [toolchain guide](docs/build/toolchain.md) describes pin updates and the current

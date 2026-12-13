@@ -15,8 +15,7 @@ components = ["rustfmt", "clippy"]
 was bumped from `1.99.1` on 2026-12-12 for the GPUI 0.3 migration:
 `gpui-macros 0.3.0` uses `str::trim_prefix`, unstable on `1.99.1`. It is
 not a guessed future version. The workspace
-`rust-version = "1.100"` in `Cargo.toml` is the minimum-version declaration;
-`Cargo.toml`/`Cargo.lock` are owned by Sol, so this change does not edit them.
+`rust-version = "1.100"` in `Cargo.toml` is the minimum-version declaration.
 The exact pin and CI's `RUST_VERSION` must remain equal.
 
 ## Why exact

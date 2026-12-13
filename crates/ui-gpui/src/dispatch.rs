@@ -154,7 +154,7 @@ impl Launcher {
                 return;
             }
             DispatchTarget::Builtin(BuiltinCommand::About) => {
-                self.detail = Some("Ansa\n\nA little less friction. A little more flow.\n\nA free, open-source keyboard launcher built in Rust. An original interface, an offline core, and no account required.\n\nFoundation prototype · 0.1.0\nApache-2.0 · GPUI 0.2.2\n\nThis build starts the feasibility phase; it does not claim Raycast extension compatibility or production readiness.".into());
+                self.detail = Some("Ansa\n\nA little less friction. A little more flow.\n\nA free, open-source keyboard launcher built in Rust. An original interface, an offline core, and no account required.\n\nFoundation prototype · 0.1.0\nApache-2.0 · GPUI 0.3.0\n\nThis build starts the feasibility phase; it does not claim Raycast extension compatibility or production readiness.".into());
                 cx.notify();
                 return;
             }
