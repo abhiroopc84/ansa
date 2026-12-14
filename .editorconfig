@@ -1,0 +1,28 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.{rs,toml,json,jsonc,yml,yaml,md,sql,py,ps1,sh,iss,svg,html,css,js}]
+indent_size = 4
+
+[*.{md,yml,yaml}]
+indent_size = 2
+trim_trailing_whitespace = false
+
+# Windows scripts and the installer are maintained on CRLF hosts; the checked-in
+# copies stay LF and the shell scripts under scripts/linux are normalised by the
+# WSL runners, so no per-extension override is needed here.
+
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[Makefile]
+indent_style = tab
+
+[*.sql]
+indent_size = 4
