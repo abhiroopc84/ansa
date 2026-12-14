@@ -245,8 +245,9 @@ await 'second anchor focused after the contextual move' active_is "$second_ancho
 sleep 0.8
 xdotool key ctrl+space
 await 'launcher reopened for Previous Workspace' active_is "$launcher"
-xdotool key Escape
-sleep 0.2
+# No Escape here: root Escape now clears a query before it dismisses, so it is
+# only safe when a query is present. `search_command` clears any retained query
+# itself and is the documented way to start a new command.
 search_command 'Previous Workspace'
 await 'Previous Workspace switches back' desktop_is 0
 await 'Previous Workspace dismisses launcher' hidden "$launcher"
