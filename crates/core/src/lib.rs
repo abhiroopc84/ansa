@@ -14,11 +14,11 @@ pub mod query;
 pub mod refresh;
 
 use ansa_domain::{Command, CommandId};
-use ansa_search::{SearchSignals, rank};
+use ansa_search::rank;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-pub use ansa_search::{MAX_USAGE_SIGNAL, MatchQuality, MatchTier, SearchResult};
+pub use ansa_search::{MAX_USAGE_SIGNAL, MatchQuality, MatchTier, SearchResult, SearchSignals};
 
 /// Default number of rows moved by page-up/page-down.
 pub const DEFAULT_PAGE_SIZE: usize = 8;
@@ -144,6 +144,17 @@ impl Engine {
 
     pub fn selected_id(&self) -> Option<&CommandId> {
         self.selected().map(|command| &command.id)
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.selected_id = None;
+    }
+
+    /// Installs the host's durable ranking signals and invalidates cached results.
+    pub fn replace_signals(&mut self, signals: SearchSignals) {
+        self.signals = signals;
+        self.bump_revision();
+        self.invalidate_results();
     }
 
     /// Selects a result by position. Returns `false` when out of range.
@@ -304,6 +315,7 @@ impl Engine {
     pub fn hide_root(&mut self) {
         self.hidden = true;
         self.actions_open = false;
+        self.bump_revision();
     }
 
     /// The current query token.

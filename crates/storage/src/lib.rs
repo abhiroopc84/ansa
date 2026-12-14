@@ -80,6 +80,8 @@ pub use records::UserRecord;
 pub use recovery::{RecoveryInfo, RecoveryKind};
 pub use secrets::SecretRef;
 pub use settings::{LaunchMode, SettingKey, SettingSnapshot, SettingValue, Theme};
+mod launcher;
+pub use launcher::{LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode};
 
 pub use actor::ShutdownFault;
 use actor::StorageActor;

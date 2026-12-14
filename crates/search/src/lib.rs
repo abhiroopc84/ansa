@@ -151,6 +151,20 @@ impl SearchSignals {
         }
     }
 
+    /// Restores a bounded, persisted usage aggregate before ranking.
+    pub fn restore_use(&mut self, id: CommandId, count: u32, last_used: u64) {
+        if !self.private && count > 0 {
+            self.now = self.now.max(last_used);
+            self.usage.insert(id.clone(), count.min(MAX_USAGE_SIGNAL));
+            self.last_used.insert(id, last_used);
+        }
+    }
+
+    /// Advances the recency clock without recording a launch.
+    pub fn advance_clock(&mut self, now: u64) {
+        self.now = self.now.max(now);
+    }
+
     /// Capped usage count for ranking.
     pub fn usage(&self, id: &CommandId) -> u32 {
         if self.private {
