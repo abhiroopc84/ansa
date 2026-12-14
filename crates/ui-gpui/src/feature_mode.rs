@@ -21,7 +21,7 @@ use ansa_clipboard::{
     ClipboardContent, ClipboardService, InsertionConfig, InsertionOutcome, InsertionPolicy,
     InsertionTarget, TransactionPaste,
 };
-use ansa_domain::{Command, CommandId};
+use ansa_domain::{Command, CommandId, CommandKind};
 #[cfg(not(windows))]
 use ansa_platform_api::window::perform_window_action;
 use ansa_platform_api::window::{WindowAction, WindowInfo, list_windows};
@@ -107,7 +107,7 @@ pub(crate) struct FeatureForm {
     original_tags: Vec<String>,
     pub(crate) placeholder: Option<usize>,
     pub(crate) choosing_path: bool,
-    confirming_discard: bool,
+    pub(crate) confirming_discard: bool,
 }
 
 impl FeatureForm {
@@ -879,12 +879,29 @@ impl crate::Launcher {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn load_unix_window_settings(&mut self, cx: &mut Context<Self>) {
+        let mut legacy = Vec::new();
         if let Some(driver) = self.driver.as_ref() {
             match ansa_alpha::window_settings::WindowSettings::load(driver) {
-                Ok((settings, _)) => self.local.unix_window_settings = settings,
+                Ok((settings, _)) => {
+                    legacy = settings
+                        .commands
+                        .iter()
+                        .filter_map(|(id, preference)| {
+                            if preference.favorite {
+                                CommandId::from_parts("window", id)
+                                    .ok()
+                                    .map(|id| id.to_string())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    self.local.unix_window_settings = settings;
+                }
                 Err(error) => self.local.warning = Some(error),
             }
         }
+        self.migrate_window_favorites(legacy, cx);
         #[cfg(target_os = "macos")]
         self.set_unix_window_commands(
             ansa_platform_api::window::management::macos_command_ids().unwrap_or_default(),
@@ -1966,10 +1983,8 @@ impl crate::Launcher {
                             || settings.presets.contains_key(id)
                             || settings.layouts.contains_key(id)
                         {
-                            let favorite = settings
-                                .commands
-                                .get(id)
-                                .is_some_and(|entry| entry.favorite);
+                            let favorite = CommandId::from_parts("window", id)
+                                .is_ok_and(|id| self.engine.signals().is_favorite(&id));
                             self.local.window_menu = Some(WindowMenu::command(
                                 id.clone(),
                                 row.title.clone(),
@@ -2196,7 +2211,7 @@ impl crate::Launcher {
                 let target = self.local.window_menu.take().expect("open menu").target;
                 self.focus_feature_search(window, cx);
                 if let Some(target) = target {
-                    self.run_unix_target(target, operation, window, cx);
+                    self.run_unix_target(target, operation, None, window, cx);
                 }
                 return;
             }
@@ -2355,7 +2370,7 @@ impl crate::Launcher {
             MenuAction::Apply(operation) => {
                 let target = self.local.window_menu.take().and_then(|menu| menu.target);
                 self.focus_feature_search(window, cx);
-                self.run_window_operation(target, operation, window, cx);
+                self.run_window_operation(target, operation, None, window, cx);
                 return;
             }
             MenuAction::Configure
@@ -2684,6 +2699,24 @@ impl crate::Launcher {
         self.status = "Snippet editor".to_owned();
         self.sync_mode_status();
         cx.notify();
+    }
+
+    /// Opens the script editor, prefilled for edit/duplicate.
+    pub(crate) fn edit_root_script(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let row = self.local.scripts.as_ref().and_then(|service| {
+            script_rows(service.library())
+                .into_iter()
+                .find(|row| row.id == id)
+        });
+        if let Some(row) = row {
+            self.reset_root_to_feature(FeatureKind::Scripts, window, cx);
+            self.open_script_form(Some(row), false, window, cx);
+        }
     }
 
     /// Opens the script editor, prefilled for edit/duplicate.
@@ -3427,6 +3460,7 @@ impl crate::Launcher {
             "clipboard" => {
                 if command.id.as_str() == ansa_alpha::CLIPBOARD_MANAGE_COMMAND_ID {
                     self.reset_root_to_feature(FeatureKind::Clipboard, window, cx);
+                    self.record_launcher_use(&command.id, cx);
                     return;
                 }
                 if crate::result_presentation::command(command)
@@ -3446,6 +3480,7 @@ impl crate::Launcher {
             "snippet" => {
                 if command.id.as_str() == ansa_alpha::SNIPPET_MANAGE_COMMAND_ID {
                     self.reset_root_to_feature(FeatureKind::Snippets, window, cx);
+                    self.record_launcher_use(&command.id, cx);
                     return;
                 }
                 self.insert_snippet_and_close(command.id.local(), window, cx);
@@ -3453,6 +3488,7 @@ impl crate::Launcher {
             "script" => {
                 if command.id.as_str() == ansa_alpha::SCRIPT_MANAGE_COMMAND_ID {
                     self.reset_root_to_feature(FeatureKind::Scripts, window, cx);
+                    self.record_launcher_use(&command.id, cx);
                     return;
                 }
                 // Global search should show the same streamed console as the
@@ -3464,12 +3500,14 @@ impl crate::Launcher {
             "window" => {
                 if command.id.as_str() == ansa_alpha::WINDOW_MANAGE_COMMAND_ID {
                     self.reset_root_to_feature(FeatureKind::Windows, window, cx);
+                    self.record_launcher_use(&command.id, cx);
                     return;
                 }
                 #[cfg(windows)]
                 {
                     if command.id.as_str() == ansa_alpha::WINDOW_CATALOG_COMMAND_ID {
                         self.set_window_query("window management ", window, cx);
+                        self.record_launcher_use(&command.id, cx);
                         return;
                     }
                     self.execute_window_command(command.id.local(), window, cx);
@@ -3477,6 +3515,7 @@ impl crate::Launcher {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if command.id.as_str() == ansa_alpha::WINDOW_CATALOG_COMMAND_ID {
                     self.set_window_query("window management ", window, cx);
+                    self.record_launcher_use(&command.id, cx);
                     return;
                 }
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3538,7 +3577,7 @@ impl crate::Launcher {
             }
         }
         if let Some(operation) = self.unix_operation(id) {
-            self.run_unix_placement(operation, window, cx);
+            self.run_unix_placement(id, operation, window, cx);
             return;
         }
         if !self.local.unix_window_commands.contains(&"left-half") {
@@ -3747,6 +3786,7 @@ impl crate::Launcher {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn run_unix_placement(
         &mut self,
+        id: &str,
         operation: ansa_platform_api::window::management::Operation,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -3762,7 +3802,13 @@ impl crate::Launcher {
             );
             return;
         };
-        self.run_unix_target(target, operation, window, cx);
+        self.run_unix_target(
+            target,
+            operation,
+            CommandId::from_parts("window", id).ok(),
+            window,
+            cx,
+        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3770,6 +3816,7 @@ impl crate::Launcher {
         &mut self,
         target: UnixWindowTarget,
         operation: ansa_platform_api::window::management::Operation,
+        command: Option<CommandId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -3785,6 +3832,9 @@ impl crate::Launcher {
                 result,
                 Ok(ansa_platform_api::window::WindowOutcome::Applied)
             ) {
+                if let Some(id) = command.as_ref() {
+                    self.record_launcher_use(id, cx);
+                }
                 self.dismiss(false, window, cx);
             }
             self.notify_collection(window_outcome_message(result), cx);
@@ -3814,6 +3864,13 @@ impl crate::Launcher {
             cx.spawn(async move |this, cx| {
                 let result = task.await;
                 let _ = this.update(cx, |this, cx| {
+                    if matches!(
+                        &result,
+                        Ok(ansa_platform_api::window::WindowOutcome::Applied)
+                    ) && let Some(id) = command.as_ref()
+                    {
+                        this.record_launcher_use(id, cx);
+                    }
                     this.notify_collection(window_outcome_message(result), cx);
                 });
             })
@@ -4180,9 +4237,6 @@ impl crate::Launcher {
         if let Some(FeatureMode::Windows(mode)) = &self.local.mode
             && let Some(id) = mode.selected().and_then(|row| row.command_id.clone())
         {
-            if let Ok(id) = CommandId::from_parts("window", &id) {
-                self.engine.record_use(&id);
-            }
             self.execute_window_command(&id, window, cx);
             return;
         }
@@ -4212,7 +4266,7 @@ impl crate::Launcher {
             };
             let target = mode.targets.get(&row.id).cloned();
             let operation = legacy_window_operation(action);
-            self.run_window_operation(target, operation, window, cx);
+            self.run_window_operation(target, operation, None, window, cx);
         }
         #[cfg(not(windows))]
         {
@@ -4297,6 +4351,7 @@ impl crate::Launcher {
         &mut self,
         target: Option<window_management::Target>,
         operation: Operation,
+        command: Option<CommandId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -4325,9 +4380,13 @@ impl crate::Launcher {
                             .is_some_and(ansa_platform_windows::launcher_is_foreground)
                     {
                         match result {
-                            Ok(next) => {
-                                this.run_window_operation(Some(next), Operation::Focus, window, cx)
-                            }
+                            Ok(next) => this.run_window_operation(
+                                Some(next),
+                                Operation::Focus,
+                                command,
+                                window,
+                                cx,
+                            ),
                             Err(error) => this.notify_collection(error.to_string(), cx),
                         }
                     }
@@ -4375,7 +4434,12 @@ impl crate::Launcher {
             .spawn(async move { window_management::apply(&target, operation, preferences) });
         cx.spawn(async move |this, cx| {
             let message = match task.await {
-                Ok(ansa_platform_api::window::WindowOutcome::Applied) => return,
+                Ok(ansa_platform_api::window::WindowOutcome::Applied) => {
+                    if let Some(id) = command.as_ref() {
+                        let _ = this.update(cx, |this, cx| this.record_launcher_use(id, cx));
+                    }
+                    return;
+                }
                 Ok(outcome) => outcome.to_string(),
                 Err(ansa_platform_api::window::WindowError::NotFound { .. }) => {
                     "The target window is no longer available.".into()
@@ -4653,8 +4717,7 @@ impl crate::Launcher {
         #[cfg(not(target_os = "macos"))]
         if self.insert_snippet(id, cx) {
             if let Ok(command_id) = CommandId::from_parts("snippet", id) {
-                self.engine.record_use(&command_id);
-                self.resync_search();
+                self.record_launcher_use(&command_id, cx);
             }
             self.finish_quick_action(window, cx);
         }
@@ -4697,11 +4760,11 @@ impl crate::Launcher {
                 if let Some(command) = command
                     && matches!(
                         &result,
-                        Ok(ansa_platform_api::window::WindowOutcome::Unverified { .. })
+                        Ok(ansa_platform_api::window::WindowOutcome::Applied
+                            | ansa_platform_api::window::WindowOutcome::Unverified { .. })
                     )
                 {
-                    this.engine.record_use(&command);
-                    this.resync_search();
+                    this.record_launcher_use(&command, cx);
                 }
                 let message = window_outcome_message(result);
                 this.status.clone_from(&message);
@@ -4749,8 +4812,7 @@ impl crate::Launcher {
             Ok(WindowOutcome::Applied | WindowOutcome::Unverified { .. })
         ) && let Ok(command) = CommandId::from_parts("snippet", id)
         {
-            self.engine.record_use(&command);
-            self.resync_search();
+            self.record_launcher_use(&command, cx);
         }
         let message = match result {
             Ok(WindowOutcome::Applied) => "Snippet inserted and read back".into(),
@@ -5002,6 +5064,7 @@ impl crate::Launcher {
         };
         match self.local.runner.start(&script) {
             Ok(run) => {
+                self.invalidate_home();
                 if self.script_output_mode().is_none() {
                     self.local.parked_scripts = Some(ScriptsMode::default());
                 }
@@ -5015,8 +5078,7 @@ impl crate::Launcher {
                 self.reveal_collection_selection();
                 self.status = format!("Running {:?}", script.name);
                 if let Ok(command_id) = CommandId::from_parts("script", id) {
-                    self.engine.record_use(&command_id);
-                    self.resync_search();
+                    self.record_launcher_use(&command_id, cx);
                 }
                 self.start_script_poll(cx);
             }
@@ -5043,6 +5105,65 @@ impl crate::Launcher {
         cx.notify();
     }
 
+    pub(crate) fn active_script(&self) -> Option<(u64, &str)> {
+        let mode = match &self.local.mode {
+            Some(FeatureMode::Scripts(mode)) => mode,
+            _ => self.local.parked_scripts.as_ref()?,
+        };
+        let state = mode.run_state();
+        if !state.running {
+            return None;
+        }
+        Some((state.run_id?, state.script_id.as_deref()?))
+    }
+
+    pub(crate) fn active_script_home_row(&self) -> Option<Command> {
+        let (run, script_id) = self.active_script()?;
+        let title = ScriptId::new(script_id)
+            .ok()
+            .and_then(|id| {
+                self.local
+                    .scripts
+                    .as_ref()?
+                    .library()
+                    .get(&id)
+                    .map(|script| script.name.clone())
+            })
+            .unwrap_or_else(|| "Script".into());
+        let mut row = Command::new(
+            CommandId::from_parts("launcher-run", run.to_string()).ok()?,
+            title,
+            CommandKind::Feature {
+                namespace: "script".into(),
+            },
+        );
+        row.subtitle = Some("Running".into());
+        Some(row)
+    }
+
+    pub(crate) fn view_active_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drain_script_events();
+        if let Some((_, script_id)) = self.active_script() {
+            let script_id = script_id.to_owned();
+            self.reset_root_to_feature(FeatureKind::Scripts, window, cx);
+            if let Some(FeatureMode::Scripts(mode)) = self.local.mode.as_mut() {
+                let index = mode.visible_rows().position(|row| row.id == script_id);
+                if let Some(index) = index {
+                    mode.select_index(index);
+                }
+            }
+            self.reveal_collection_selection();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn cancel_active_script(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.active_script().map(|(run, _)| run) {
+            self.cancel_script(run, cx);
+            self.notify_collection(self.status.clone(), cx);
+        }
+    }
+
     fn start_script_poll(&mut self, cx: &mut Context<Self>) {
         self.local.script_poll = self.local.script_poll.wrapping_add(1);
         let generation = self.local.script_poll;
@@ -5055,10 +5176,11 @@ impl crate::Launcher {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(80))
                     .await;
-                let (stop, notify) = match this.update(cx, |this, _| {
+                let (stop, notify, completed) = match this.update(cx, |this, _| {
                     if this.local.script_poll != generation {
-                        return (true, false);
+                        return (true, false, None);
                     }
+                    let was_active = this.active_script().is_some();
                     let events = this.drain_script_events();
                     let active = this.local.runner.active_runs() > 0;
                     if events || active {
@@ -5066,13 +5188,35 @@ impl crate::Launcher {
                     } else {
                         idle_ticks = idle_ticks.saturating_add(1);
                     }
-                    (idle_ticks >= 25, events)
+                    let completed = this
+                        .local
+                        .parked_scripts
+                        .as_ref()
+                        .filter(|_| was_active && this.active_script().is_none())
+                        .map(|mode| {
+                            let run = mode.run_state();
+                            if run.killed {
+                                "Script cancelled"
+                            } else if run.last_exit == Some(0) {
+                                "Script finished"
+                            } else {
+                                "Script failed · Open Scripts for output"
+                            }
+                        });
+                    (idle_ticks >= 25, events, completed)
                 }) {
                     Ok(value) => value,
                     Err(_) => break,
                 };
-                if notify {
-                    let _ = this.update(cx, |_, cx| cx.notify());
+                if notify || completed.is_some() {
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(message) = completed
+                            && this.visible
+                        {
+                            this.notify_collection(message.to_owned(), cx);
+                        }
+                        cx.notify();
+                    });
                 }
                 if stop {
                     break;
@@ -5085,6 +5229,7 @@ impl crate::Launcher {
     /// Drains available runner events into the scripts console. Returns whether
     /// any event was processed.
     pub(crate) fn drain_script_events(&mut self) -> bool {
+        let was_active = self.active_script().is_some();
         let mut processed = false;
         let output = &self.script_output_scroll;
         let follow_output = output.max_offset().height + output.offset().y <= gpui::px(20.);
@@ -5110,6 +5255,9 @@ impl crate::Launcher {
         }
         if follow_output && let Some(index) = last_line {
             self.script_output_scroll.scroll_to_item(index);
+        }
+        if was_active && self.active_script().is_none() {
+            self.invalidate_home();
         }
         processed
     }

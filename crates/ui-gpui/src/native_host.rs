@@ -8,22 +8,24 @@ use ansa_platform_api::{
     host_lifecycle::{FocusOutcome, HostBackend, HostLifecycle, PositionOutcome},
     hotkey::{HotkeyBinding, HotkeyError, HotkeyRegistration, HotkeyStatus},
 };
-use gpui::{App, Context, Focusable, Window, WindowHandle};
+use gpui::{App, Context, Window, WindowHandle};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use crate::{Launcher, compat};
+use crate::Launcher;
 
 pub(crate) struct NativeHost {
     pub(crate) lifecycle: HostLifecycle,
-    registration: Option<HotkeyRegistration>,
-    registration_error: Option<HotkeyError>,
+    pub(crate) registration: Option<HotkeyRegistration>,
+    pub(crate) registration_error: Option<HotkeyError>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) window_shortcuts: BTreeMap<String, HotkeyRegistration>,
     focus: Option<FocusOutcome>,
     focus_request: u64,
     position: PositionOutcome,
+    #[cfg(target_os = "linux")]
+    pub(crate) x11_work_area: Option<ansa_platform_api::host_lifecycle::WorkArea>,
 }
 
 impl NativeHost {
@@ -38,6 +40,8 @@ impl NativeHost {
             focus: None,
             focus_request: 0,
             position: lifecycle.positioning(),
+            #[cfg(target_os = "linux")]
+            x11_work_area: None,
         }
     }
 
@@ -65,8 +69,14 @@ impl NativeHost {
         }
     }
 
+    fn binding(&self) -> HotkeyBinding {
+        self.registration
+            .as_ref()
+            .map_or(HotkeyBinding::DEFAULT, HotkeyRegistration::binding)
+    }
+
     pub(crate) fn hotkey_notice(&self) -> Option<String> {
-        let chord = HotkeyBinding::DEFAULT.display(self.lifecycle.backend);
+        let chord = self.binding().display(self.lifecycle.backend);
         if let Some(error) = &self.registration_error {
             return Some(format!("{chord} unavailable: {error}"));
         }
@@ -91,7 +101,7 @@ impl NativeHost {
 
     pub(crate) fn summon_detail(&self) -> String {
         let backend = self.lifecycle.backend;
-        let chord = HotkeyBinding::DEFAULT.display(backend);
+        let chord = self.binding().display(backend);
         let route = self.hotkey_notice().unwrap_or_else(|| {
             if self.hotkey_registered() {
                 let use_for = if self.lifecycle.can_hide_retained() {
@@ -192,9 +202,19 @@ fn request_focus(
         cx.notify();
         return None;
     }
+    this.on_launcher_summon(window, cx);
     #[cfg(target_os = "macos")]
     {
         use raw_window_handle::HasWindowHandle;
+        this.native_host.position = match HasWindowHandle::window_handle(window) {
+            Ok(handle) => this.native_host.lifecycle.position_macos(
+                handle,
+                f64::from(crate::home::WIDTH),
+                f64::from(this.launcher_height()),
+                f64::from(crate::home::EXPANDED_HEIGHT),
+            ),
+            Err(_) => PositionOutcome::Unsupported("AppKit window handle unavailable"),
+        };
         if !this.visible {
             if let Err(error) = this.native_host.set_macos_visible(window, true) {
                 this.status = format!("Cannot show launcher: {error}");
@@ -203,30 +223,60 @@ fn request_focus(
             }
             this.visible = true;
         }
-        this.native_host.position = match HasWindowHandle::window_handle(window) {
-            Ok(handle) => this.native_host.lifecycle.position_macos(handle),
-            Err(_) => PositionOutcome::Unsupported("AppKit window handle unavailable"),
-        };
         cx.activate(true);
     }
-    this.engine.begin_invocation();
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(work) = this.native_host.lifecycle.x11_work_area() {
+            this.native_host.x11_work_area = Some(work);
+        }
+        // Openbox and other reparenting window managers apply their own
+        // placement while mapping the client. Reassert the anchor on the two
+        // frames after activation, not on a timer.
+        reanchor_x11(this, window);
+        schedule_reanchor(cx.entity(), 2, window);
+    }
     this.native_host.focus_request = this.native_host.focus_request.wrapping_add(1);
     this.native_host.focus = None;
     window.activate_window();
-    if this.setup.is_some() {
-        compat::focus(window, &this.setup_focus, cx);
-    } else {
-        #[cfg(target_os = "linux")]
-        if let Some(form) = this.local.form.as_ref() {
-            compat::focus(window, &this.form_inputs[form.focus].focus_handle(cx), cx);
-        } else {
-            this.focus_feature_search(window, cx);
-        }
-        #[cfg(not(target_os = "linux"))]
-        compat::focus(window, &this.input.focus_handle(cx), cx);
+    #[cfg(target_os = "linux")]
+    {
+        // Openbox applies its placement during the map, after the pre-map
+        // anchor; reassert on this frame and the next few settled frames.
+        reanchor_x11(this, window);
+        schedule_reanchor(cx.entity(), 4, window);
     }
+    this.restore_launcher_focus(window, cx);
     cx.notify();
     Some(this.native_host.focus_request)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn reanchor_x11(this: &mut Launcher, window: &Window) {
+    let Some(work) = this.native_host.x11_work_area else {
+        return;
+    };
+    let scale = f64::from(window.scale_factor());
+    if let Err(error) = this.native_host.lifecycle.position_x11_launcher(
+        crate::shell::LAUNCHER_APP_ID,
+        work,
+        f64::from(crate::home::WIDTH) * scale,
+        f64::from(this.launcher_height()) * scale,
+        f64::from(crate::home::EXPANDED_HEIGHT) * scale,
+    ) {
+        eprintln!("Launcher anchor: {error}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn schedule_reanchor(entity: gpui::Entity<Launcher>, frames: u8, window: &mut Window) {
+    if frames == 0 {
+        return;
+    }
+    window.on_next_frame(move |window, cx| {
+        entity.update(cx, |this, _| reanchor_x11(this, window));
+        schedule_reanchor(entity.clone(), frames - 1, window);
+    });
 }
 
 async fn observe_focus(handle: WindowHandle<Launcher>, request: u64, cx: &mut gpui::AsyncApp) {
@@ -248,6 +298,13 @@ async fn observe_focus(handle: WindowHandle<Launcher>, request: u64, cx: &mut gp
             #[cfg(not(target_os = "linux"))]
             let active = this.native_host.is_focused(_window);
             if active || attempt == 4 {
+                #[cfg(target_os = "linux")]
+                if active {
+                    // The window manager's map-time placement lands before the
+                    // first observed activation; restore the stored anchor here
+                    // rather than trusting the pre-map request.
+                    reanchor_x11(this, _window);
+                }
                 let outcome = this.native_host.lifecycle.focus_outcome(true, active);
                 this.native_host.focus = Some(outcome);
                 if outcome != FocusOutcome::Verified {
@@ -273,18 +330,16 @@ pub(crate) fn open_from_desktop(cx: &mut App, handle: WindowHandle<Launcher>) {
     }
 }
 
-pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>) {
+pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>, binding: HotkeyBinding) {
     // A rapid show/hide press can arrive while the previous summon is still
     // completing its focus observation; one slot would silently drop it.
     let (sender, receiver) = async_channel::bounded(8);
-    let registration = HotkeyRegistration::register_binding(HotkeyBinding::DEFAULT, move |event| {
+    let mut registration = HotkeyRegistration::suspended(binding, move |event| {
         let _ = sender.try_send((Instant::now(), event));
     });
     let _ = handle.update(cx, |this, _, cx| {
-        match registration {
-            Ok(registration) => this.native_host.registration = Some(registration),
-            Err(error) => this.native_host.registration_error = Some(error),
-        }
+        this.native_host.registration_error = registration.resume().err();
+        this.native_host.registration = Some(registration);
         cx.notify();
     });
     cx.spawn(async move |cx| {
@@ -315,6 +370,7 @@ pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>) {
                         .registration
                         .as_ref()
                         .is_some_and(|host| host.accepts(event))
+                    || this.capture_active_shortcut(cx)
                 {
                     return None;
                 }
@@ -372,6 +428,8 @@ mod tests {
             focus: None,
             focus_request: 0,
             position: lifecycle.positioning(),
+            #[cfg(target_os = "linux")]
+            x11_work_area: None,
         }
     }
 

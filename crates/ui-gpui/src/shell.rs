@@ -15,6 +15,8 @@ pub(crate) struct Launcher {
     pub(crate) panel: Option<ActionPanel>,
     pub(crate) actions_focus: FocusHandle,
     pub(crate) engine: Engine,
+    pub(crate) home: crate::home::Home,
+    pub(crate) item_hotkeys: crate::item_hotkeys::ItemHotkeys,
     /// Command providers used by the launcher's search path. The catalog
     /// provider is kept in lock-step with [`Launcher::engine`].
     pub(crate) registry: ansa_alpha::FeatureRegistry,
@@ -28,7 +30,10 @@ pub(crate) struct Launcher {
     pub(crate) selection_announcement: Option<String>,
     pub(crate) detail: Option<String>,
     #[cfg(windows)]
-    pub(crate) hotkey: Option<ansa_platform_windows::HotkeyRegistration>,
+    pub(crate) hotkey: Option<ansa_platform_api::hotkey::HotkeyRegistration>,
+    /// True while the Windows-key tap watcher task is running.
+    #[cfg(windows)]
+    pub(crate) win_tap_watching: bool,
     #[cfg(not(windows))]
     pub(crate) native_host: native_host::NativeHost,
     #[cfg(windows)]
@@ -44,7 +49,7 @@ pub(crate) struct Launcher {
     pub(crate) backdrop: Option<ansa_platform_windows::LauncherBackdrop>,
     pub(crate) appearance_notice: Option<String>,
     #[cfg(target_os = "windows")]
-    pub(crate) native_shape: Option<(i32, i32, i32)>,
+    pub(crate) native_shape: Option<(i32, i32, i32, i32)>,
     #[cfg(windows)]
     pub(crate) native_handle: Option<isize>,
     #[cfg(windows)]
@@ -77,38 +82,12 @@ pub(crate) struct Launcher {
     pub(crate) emoji_scroll: UniformListScrollHandle,
     pub(crate) local: crate::feature_mode::LocalFeatures,
     pub(crate) _input_subscription: Subscription,
+    /// Per-window activation observer, registered on the first frame.
+    #[cfg(target_os = "windows")]
+    activation_subscription: Option<Subscription>,
     pub(crate) _action_subscription: Subscription,
     _collection_subscription: Subscription,
     pub(crate) _rejection_subscriptions: Vec<Subscription>,
-}
-
-fn setup_button(
-    control: daily::SetupControl,
-    focused: bool,
-    theme: Theme,
-    cx: &mut Context<Launcher>,
-) -> impl IntoElement {
-    let button = div()
-        .id(control.id())
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(if focused { theme.accent } else { theme.border })
-        .text_color(theme.accent)
-        .cursor_pointer()
-        .when(focused, |el| el.bg(theme.surface_raised))
-        .hover(|el| el.bg(theme.surface_raised))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.setup_activate_control(control, window, cx);
-        }))
-        .child(control.label());
-    #[cfg(feature = "upstream-candidate")]
-    let button = button
-        .role(Role::Button)
-        .aria_label(control.label())
-        .aria_keyshortcuts("Enter Space");
-    button
 }
 
 impl Launcher {
@@ -138,7 +117,8 @@ impl Launcher {
             input.set_typography(14., 24., cx);
             input
         });
-        let theme = Palette::new(light).input_theme();
+        let glass = appearance.background == WindowBackgroundAppearance::Blurred;
+        let theme = Palette::for_window(light, glass).input_theme();
         let collection_theme = Palette::collection(light).collection_input_theme();
         input.update(cx, |input, cx| input.set_theme(theme, cx));
         action_input.update(cx, |input, cx| input.set_theme(theme, cx));
@@ -242,6 +222,17 @@ impl Launcher {
         })
         .detach();
         #[cfg(target_os = "linux")]
+        cx.observe_window_activation(window, |this, window, cx| {
+            // The window manager applies its map-time placement while
+            // activating; reassert the stored anchor as soon as that
+            // activation is observed, not on a fixed delay.
+            if window.is_window_active() {
+                native_host::reanchor_x11(this, window);
+                this.sync_launcher_size(window, cx);
+            }
+        })
+        .detach();
+        #[cfg(target_os = "linux")]
         cx.observe_window_activation(window, |this, _, cx| {
             if let Ok((visible, _)) = this.native_host.x11_state() {
                 this.visible = visible;
@@ -249,7 +240,7 @@ impl Launcher {
             }
         })
         .detach();
-        Self {
+        let mut launcher = Self {
             input,
             action_input,
             collection_input,
@@ -258,6 +249,8 @@ impl Launcher {
             panel: None,
             actions_focus: cx.focus_handle(),
             engine,
+            home: Default::default(),
+            item_hotkeys: Default::default(),
             registry,
             collection_scroll: gpui::ScrollHandle::new(),
             collection_hover: None,
@@ -270,6 +263,8 @@ impl Launcher {
             scroll: UniformListScrollHandle::new(),
             #[cfg(windows)]
             hotkey: None,
+            #[cfg(windows)]
+            win_tap_watching: false,
             #[cfg(not(windows))]
             native_host: native_host::NativeHost::new(),
             #[cfg(windows)]
@@ -315,10 +310,19 @@ impl Launcher {
             emoji_scroll: UniformListScrollHandle::new(),
             local: crate::feature_mode::LocalFeatures::default(),
             _input_subscription: subscription,
+            #[cfg(target_os = "windows")]
+            activation_subscription: None,
             _action_subscription: action_subscription,
             _collection_subscription: collection_subscription,
             _rejection_subscriptions: rejection_subscriptions,
-        }
+        };
+        launcher
+            .registry
+            .register_provider(ansa_alpha::CatalogSearchProvider::new(
+                launcher.engine.catalog().to_vec(),
+            ));
+        launcher.resync_search();
+        launcher
     }
 
     /// Replaces the catalog in both the provider registry and the engine.
@@ -333,6 +337,7 @@ impl Launcher {
         let snapshot = self.engine.catalog().to_vec();
         self.registry
             .register_provider(ansa_alpha::CatalogSearchProvider::new(snapshot));
+        self.resync_search();
     }
 
     pub(crate) fn toggle_glass(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -361,11 +366,11 @@ impl Launcher {
         let result = if let Some(backdrop) = &self.backdrop {
             backdrop.set_visible(enabled)
         } else if enabled {
-            let (width, height, radius) = launcher_shape(window);
+            let (width, height, radius, inset) = launcher_shape(window);
             self.native_handle
                 .ok_or_else(|| "Launcher HWND is unavailable".into())
                 .and_then(|hwnd| {
-                    ansa_platform_windows::LauncherBackdrop::new(hwnd, width, height, radius)
+                    ansa_platform_windows::LauncherBackdrop::new(hwnd, width, height, radius, inset)
                 })
                 .map(|backdrop| self.backdrop = Some(backdrop))
         } else {
@@ -402,7 +407,7 @@ impl Launcher {
             return;
         }
         self.light = !self.light;
-        let theme = Palette::new(self.light).input_theme();
+        let theme = Palette::for_window(self.light, self.glass).input_theme();
         self.input
             .update(cx, |input, cx| input.set_theme(theme, cx));
         self.action_input
@@ -422,10 +427,10 @@ impl Launcher {
 impl Launcher {
     #[cfg(windows)]
     pub(crate) fn dismiss(&mut self, restore: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing(cx) {
+        if self.dismissal_blocked(cx) {
             return;
         }
-        if self.hotkey.is_some() {
+        if self.hotkey_registered() {
             if let Some(handle) = self.native_handle {
                 let result = if restore {
                     ansa_platform_windows::dismiss_launcher(handle, self.previous_target.as_ref())
@@ -444,6 +449,7 @@ impl Launcher {
                         self.visible = false;
                         self.engine.hide_root();
                         self.close_actions(window, cx);
+                        self.on_launcher_hidden(window, cx);
                         self.previous_target = None;
                         self.local.insertion_target = None;
                     }
@@ -465,8 +471,8 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        if self.is_composing(cx) {
-            return Err("Finish text composition first".into());
+        if self.dismissal_blocked(cx) {
+            return Err("Finish the current input or dialog first".into());
         }
         let (mut visible, active) = self.native_host.x11_state()?;
         if visible {
@@ -492,6 +498,7 @@ impl Launcher {
         self.native_host.clear_focus();
         self.engine.hide_root();
         self.close_actions(window, cx);
+        self.on_launcher_hidden(window, cx);
         self.local.insertion_target = None;
         let target = self.local.x11_placement_target.take();
         if restore
@@ -515,7 +522,7 @@ impl Launcher {
 
     #[cfg(not(windows))]
     pub(crate) fn dismiss(&mut self, escape: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing(cx) {
+        if self.dismissal_blocked(cx) {
             return;
         }
         #[cfg(target_os = "linux")]
@@ -534,6 +541,7 @@ impl Launcher {
                     self.visible = false;
                     self.engine.hide_root();
                     self.close_actions(window, cx);
+                    self.on_launcher_hidden(window, cx);
                     self.local.insertion_target = None;
                     // AppKit decides what receives focus next. Hiding the
                     // window does not establish a verified focus restoration.
@@ -556,83 +564,68 @@ impl Launcher {
 }
 
 impl Launcher {
-    pub(crate) fn settings_detail(&self) -> String {
-        let storage = match (&self.driver, &self.storage_error) {
-            (_, Some(error)) => daily::storage_recovery(&self.data_dir, error),
-            (Some(driver), None) => format!(
-                "Storage open: {} (schema v{}).",
-                driver.main_database_path().display(),
-                driver.schema_version()
-            ),
-            (None, None) => format!("Storage is still opening in {}.", self.data_dir.display()),
-        };
-        let omitted = daily::skipped_warning(&self.catalog_skipped).unwrap_or_else(|| {
-            "No enabled quicklinks were omitted from the last catalog composition.".into()
-        });
-        let catalog_warning = self
-            .catalog_warning
-            .clone()
-            .unwrap_or_else(|| "No quicklink library warning.".into());
-        let persisted = self.persisted_settings.as_ref().map_or_else(
-            || "Persisted preferences: not loaded yet.".to_owned(),
-            |settings| format!("Persisted preferences: {}", settings.summary()),
-        );
+    /// Compact facts for the settings page.
+    ///
+    /// The long capability essay that used to live under the preferences now
+    /// belongs to the About command; the settings page shows one short, true
+    /// value per line.
+    pub(crate) fn settings_summary(&self) -> crate::home::SettingsSummary {
         #[cfg(windows)]
-        let applications = "Windows Start Menu shortcuts and packaged apps (launched by AUMID). Enter launches or switches; a switch is reported only when the target window is observed as foreground, otherwise the outcome is denied, failed or unverified. Broken shortcuts stay visible with a refresh hint.".to_owned();
+        let applications = {
+            let total = self.native_entries.len();
+            let broken = self
+                .native_entries
+                .iter()
+                .filter(|app| app.broken.is_some())
+                .count();
+            match (total, broken) {
+                (0, _) => "None discovered".to_owned(),
+                (total, 0) => format!("{total} available"),
+                (total, broken) => format!("{total} · {broken} broken"),
+            }
+        };
         #[cfg(not(windows))]
         let applications = match &self.host_capabilities {
-            Some(host) => format!(
-                "{} · catalog: {} · launch: {} · HTTP(S) opener: {}. Enter hands the application to the desktop. A handoff does not verify the foreground window.",
-                host.adapter, host.application_catalog, host.application_launch, host.url_open,
-            ),
-            None => "Catalog and opener capabilities have not been probed yet.".to_owned(),
+            Some(host) => format!("{} · {}", host.adapter, host.application_catalog),
+            None => "Not probed".to_owned(),
         };
         #[cfg(windows)]
-        let summon = "Ctrl+Space when registration succeeds. Shortcut editing is not implemented. Dismissal attempts checked, best-effort focus return only if Ansa still owns the foreground. Windows can deny activation.".to_owned();
+        let summon = self.summon_label();
         #[cfg(not(windows))]
-        let summon = self.native_host.summon_detail();
-        let appearance = self.appearance_notice.as_deref().unwrap_or(
-            if cfg!(target_os = "macos") {
-                "GPUI can request native macOS vibrancy but cannot verify the compositor effect."
-            } else {
-                "Glass and theme are session-only."
-            },
-        );
-        let vault = match self.driver.as_ref() {
-            Some(driver) => match driver.vault_status() {
-                Some(status) => format!(
-                    "{:?} · {:?} · {}",
-                    status.mode,
-                    status.state,
-                    driver.vault_path().display()
-                ),
-                None => format!(
-                    "unavailable — {}",
-                    driver
-                        .vault_error()
-                        .unwrap_or("secure storage did not open in this session")
-                ),
-            },
-            None => "not opened yet".to_owned(),
+        let summon = self
+            .native_host
+            .summon_detail()
+            .split(['.', '\u{2014}'])
+            .next()
+            .unwrap_or("Ctrl+Space")
+            .trim()
+            .to_owned();
+        let appearance = match (self.glass, self.light) {
+            (true, true) => "Glass · Light",
+            (true, false) => "Glass · Dark",
+            (false, true) => "Solid · Light",
+            (false, false) => "Solid · Dark",
         };
-        let features = views::scaffold_status();
-        format!(
-            "Integration status\n\nApplications: {applications}\n\n\
-             Setup: run Start Setup. Tab/Shift+Tab move between controls, Enter or Space activates, and Escape closes. The shortcut is checked against this session's live registration even when an older saved choice exists. Setup records a successful desktop launch handoff or verified switch, not merely a request in progress. Skipping an unverified step records a warning.\n\n\
-             Summon: {summon}\n\n\
-             Appearance: {appearance}\n\n\
-             Vault: {vault}\n\n\
-             Actions: Ctrl+K, type to filter, arrows to select, Enter to act. Alt+Home/End or Ctrl+Home/End jump to the first or last row; Ctrl+N and Ctrl+P move down and up. The whole journey — summon, search, act and dismiss — needs no mouse. Pins and usage signals last only for this process. Tab reaches the footer control.\n\n\
-             Quicklinks: enabled static HTTP(S) links use the desktop's URL handler. Required-argument, local-path, unsupported-opener and unresolved-template entries are omitted and reported; raw templates are never launched. To import, close Ansa (it holds the exclusive storage lock), run `ansa quicklink import <file> --data-dir <data-dir>`, then start Ansa. Refresh re-reads in-process persisted state only. Desktop authoring, preview, file reveal, import and export are not implemented.\n\n\
-             Emoji: type emoji followed by a query (for example, emoji smile), then use Up/Down and Enter. Paste manually; the emoji path does not insert automatically.\n\n\
-             Local features: type clipboard, snippets, scripts or windows. Up/Down selects, Enter acts (insert/run/focus) and Ctrl+Shift+C copies. Snippets: new <name> :: <body>; scripts: new <name> :: <program> [args] and cancel; windows: append | left/right/top/bottom/center/max/min/restore/next/prev. Clipboard capture is polled while Ansa runs; pause/private/clear are available inside the mode. Insertion copies first and reports copy-only fallback or unverified insertion truthfully.\n\n\
-             Calculator: start with = to request arithmetic, units or constants. Bounded length, mass, time and temperature units are supported. Currencies, dates and time zones are not. Enter copies the result.\n\n\
-             {persisted}\n\n\
-             Persisted preference note: CLI flags control starting appearance. The live shortcut is separate from stored settings. Persisted theme, launch_mode, maximum_results and alias_prefix are shown but not applied; ranking signals are session-only.\n\n\
-             {features}\n\nNo account or network service is required.\n\n\
-             {storage}\n\n{catalog_warning}\n\n{omitted}\n\n\
-             Accessibility: the default GPUI pin has no accessibility bridge. Keyboard-only setup and emoji navigation are covered by synthetic interaction tests, not screen-reader validation.",
-        )
+        let vault = match self
+            .driver
+            .as_ref()
+            .and_then(|driver| driver.vault_status())
+        {
+            Some(status) => format!("{:?} · {:?}", status.mode, status.state),
+            None => "Unavailable".to_owned(),
+        };
+        let storage = match (&self.driver, &self.storage_error) {
+            (_, Some(_)) => "Unavailable".to_owned(),
+            (Some(driver), None) => format!("Open · schema v{}", driver.schema_version()),
+            (None, None) => "Opening".to_owned(),
+        };
+        crate::home::SettingsSummary {
+            applications,
+            summon,
+            appearance: appearance.to_owned(),
+            vault,
+            storage,
+        }
     }
 
     pub(crate) fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -659,7 +652,10 @@ impl Launcher {
             return;
         };
         self.setup_generation = self.setup_generation.wrapping_add(1);
-        self.setup = Some(daily::SetupSession::new(onboarding));
+        let mut setup = daily::SetupSession::new(onboarding);
+        setup.candidate =
+            ansa_onboarding::Shortcut::parse(&self.summon_label()).unwrap_or_default();
+        self.setup = Some(setup);
         compat::focus(window, &self.setup_focus, cx);
         cx.notify();
     }
@@ -668,6 +664,7 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
+        crate::recorder::stop();
         self.setup_generation = self.setup_generation.wrapping_add(1);
         self.setup = None;
         compat::focus(window, &self.input.focus_handle(cx), cx);
@@ -680,7 +677,7 @@ impl Launcher {
             self.hotkey_registered(),
             self.hotkey_notice
                 .clone()
-                .unwrap_or_else(|| "Ctrl+Space registration did not succeed".into()),
+                .unwrap_or_else(|| "Shortcut registration did not succeed".into()),
         );
         #[cfg(not(windows))]
         daily::HotkeyProbe::from_outcome(self.native_host.shortcut_probe())
@@ -688,7 +685,10 @@ impl Launcher {
 
     pub(crate) fn hotkey_registered(&self) -> bool {
         #[cfg(windows)]
-        return self.hotkey.is_some();
+        return self
+            .hotkey
+            .as_ref()
+            .is_some_and(|r| r.status() == ansa_platform_api::hotkey::HotkeyStatus::Registered);
         #[cfg(not(windows))]
         self.native_host.hotkey_registered()
     }
@@ -707,6 +707,183 @@ impl Launcher {
         }
         compat::focus(window, &self.setup_focus, cx);
         cx.notify();
+    }
+
+    /// Shows the launcher for `target`, or hides it when it already has focus.
+    /// The global shortcut and a bare Windows-key tap both land here, so their
+    /// toggle semantics can never drift apart.
+    pub(crate) fn summon_or_dismiss(
+        &mut self,
+        target: Option<ansa_platform_windows::FocusTarget>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.visible
+            && self
+                .native_handle
+                .is_some_and(ansa_platform_windows::launcher_is_foreground)
+        {
+            self.dismiss(true, window, cx);
+            return;
+        }
+        self.local.invocation = self.local.invocation.wrapping_add(1);
+        self.local.insertion_target = target.as_ref().map(|target| {
+            ansa_platform_windows::insertion_target_from_focus(target, self.local.invocation)
+        });
+        self.previous_target = target;
+        self.on_launcher_summon(window, cx);
+        self.place_windows_launcher();
+        if let Some(handle) = self.native_handle
+            && let Err(error) = ansa_platform_windows::set_launcher_visible(handle, true)
+        {
+            self.status = format!("Activation needs attention: {error}");
+        }
+        self.visible = true;
+        if let Some(notice) = self
+            .local
+            .window_notice
+            .take()
+            .or_else(|| self.local.window_config.take_hotkey_feedback())
+        {
+            self.notify_collection(notice, cx);
+        }
+        window.activate_window();
+        self.restore_launcher_focus(window, cx);
+        cx.notify();
+    }
+
+    /// Keeps the Windows-key detector in step with the preference: installed
+    /// and drained while enabled, released back to the shell when not. Cheap to
+    /// call on any frame — every branch that has nothing to do returns at once.
+    #[cfg(windows)]
+    pub(crate) fn sync_win_tap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.home.preferences.bare_win && !self.smoke_fixture;
+        if !wanted {
+            if self.win_tap_watching || crate::bare_win::active() {
+                crate::bare_win::stop();
+                self.win_tap_watching = false;
+            }
+            return;
+        }
+        if self.win_tap_watching && crate::bare_win::active() {
+            return;
+        }
+        if let Err(error) = crate::bare_win::start() {
+            self.status = format!("Windows key tap unavailable: {error}");
+            return;
+        }
+        if self.win_tap_watching {
+            return;
+        }
+        self.win_tap_watching = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let mut failures = 0_u32;
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(25))
+                    .await;
+                match this.update_in(cx, |this, window, cx| {
+                    this.drain_win_taps(window, cx);
+                    crate::bare_win::active() && this.home.preferences.bare_win
+                }) {
+                    Ok(true) => failures = 0,
+                    Ok(false) => {
+                        crate::bare_win::stop();
+                        let _ = this.update(cx, |this, _| this.win_tap_watching = false);
+                        break;
+                    }
+                    // A window that is mid-update is not a reason to stop
+                    // watching: a hidden launcher has to stay summonable.
+                    Err(_) => {
+                        failures += 1;
+                        if failures > 40 {
+                            crate::bare_win::stop();
+                            let _ = this.update(cx, |this, _| this.win_tap_watching = false);
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Turns taps that happened since the last frame into summons.
+    #[cfg(windows)]
+    fn drain_win_taps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let taps = crate::bare_win::take_taps();
+        for _ in 0..taps {
+            // Choosing a shortcut must never be interrupted by the old one.
+            if self.capture_active_shortcut(cx) {
+                break;
+            }
+            let target = ansa_platform_windows::capture_foreground_target(self.native_handle);
+            self.summon_or_dismiss(target, window, cx);
+        }
+    }
+
+    /// Installs the platform keyboard camera and polls it while recording.
+    ///
+    /// The camera swallows every key so no other application reacts — the
+    /// Windows key included — and the launcher reads the keys back here.
+    fn start_key_capture(&mut self, cx: &mut Context<Self>) {
+        if crate::recorder::capturing() {
+            return;
+        }
+        if let Err(error) = crate::recorder::start() {
+            if let Some(setup) = self.setup.as_mut() {
+                setup.set_message(error);
+            }
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let recording = this
+                    .update(cx, |this, cx| this.poll_recorded_keys(cx))
+                    .unwrap_or(false);
+                if !recording {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Applies the keys the camera captured. Returns true while recording.
+    fn poll_recorded_keys(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(setup) = self.setup.as_mut() else {
+            crate::recorder::stop();
+            return false;
+        };
+        if !setup.recording {
+            crate::recorder::stop();
+            return false;
+        }
+        for (event, chord) in crate::recorder::take() {
+            match event {
+                crate::recorder::Recorded::Escape => {
+                    setup.recording = false;
+                    setup.set_message("");
+                }
+                crate::recorder::Recorded::Chord => {
+                    if let Some(chord) = chord {
+                        setup.record_text(&chord);
+                    }
+                }
+                crate::recorder::Recorded::Unusable => setup.record_unusable(),
+            }
+            if !setup.recording {
+                break;
+            }
+        }
+        if !setup.recording {
+            crate::recorder::stop();
+        }
+        cx.notify();
+        self.setup.as_ref().is_some_and(|setup| setup.recording)
     }
 
     pub(crate) fn setup_activate_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -729,9 +906,24 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_composing(cx) || self.setup.is_none() {
+        if self.is_composing(cx) {
             return;
         }
+        let Some(setup) = &mut self.setup else {
+            return;
+        };
+        if control == daily::SetupControl::Close && setup.back() {
+            self.setup_generation = self.setup_generation.wrapping_add(1);
+            cx.notify();
+            return;
+        }
+        setup.recording = false;
+        let control = if let daily::SetupControl::Preset(chord) = control {
+            setup.candidate = chord;
+            daily::SetupControl::Continue
+        } else {
+            control
+        };
         if control == daily::SetupControl::Close {
             self.close_setup(window, cx);
             return;
@@ -832,6 +1024,19 @@ impl Launcher {
             .detach();
             return;
         } else {
+            if control == daily::SetupControl::Continue
+                && let Some(setup) = &self.setup
+                && (setup.onboarding().step() == ansa_onboarding::Step::Shortcut
+                    || setup.onboarding().status().is_completed())
+                && let Err(error) = self.apply_shortcut(setup.candidate)
+            {
+                if let Some(setup) = &mut self.setup {
+                    setup.set_message(error);
+                    setup.focus_control(daily::SetupControl::RecordShortcut);
+                }
+                cx.notify();
+                return;
+            }
             let probe = self.setup_hotkey_probe();
             let Some(setup) = self.setup.as_mut() else {
                 return;
@@ -840,17 +1045,34 @@ impl Launcher {
             match control {
                 daily::SetupControl::Continue | daily::SetupControl::Finish => {
                     setup.continue_setup(&probe);
+                    if setup.onboarding().status().is_completed() && setup.message().is_none() {
+                        self.close_setup(window, cx);
+                        self.input.update(cx, |input, cx| input.clear(window, cx));
+                        self.status = "Setup complete".into();
+                        return;
+                    }
                 }
-                daily::SetupControl::CheckShortcut => setup.check_shortcut(&probe),
+                daily::SetupControl::RecordShortcut => {
+                    setup.recording = true;
+                    setup.set_message("");
+                }
                 daily::SetupControl::Skip => setup.skip(),
                 daily::SetupControl::Reset => {
                     setup.reset();
                     self.setup_generation = self.setup_generation.wrapping_add(1);
                 }
-                daily::SetupControl::TestLaunch | daily::SetupControl::Close => unreachable!(
+                daily::SetupControl::Preset(_)
+                | daily::SetupControl::TestLaunch
+                | daily::SetupControl::Close => unreachable!(
                     "Test launch and Close are dispatched before the shared setup path"
                 ),
             }
+        }
+
+        // Recording needs the platform camera: the shell would otherwise keep
+        // the Windows key for itself and send the Start menu instead.
+        if self.setup.as_ref().is_some_and(|setup| setup.recording) {
+            self.start_key_capture(cx);
         }
 
         if let Some(setup) = self.setup.as_ref() {
@@ -879,7 +1101,16 @@ impl Launcher {
         let data_dir = self.data_dir.clone();
         let driver = self.driver.take();
         cx.spawn(async move |this, cx| {
-            let (driver, open_error, settings, result, _native_snapshot, _retained_entries) = cx
+            let (
+                driver,
+                open_error,
+                settings,
+                launcher_preferences,
+                launcher_history,
+                result,
+                _native_snapshot,
+                _retained_entries,
+            ) = cx
                 .background_executor()
                 .spawn(async move {
                     let (mut driver, open_error) = match driver {
@@ -890,6 +1121,18 @@ impl Launcher {
                         },
                     };
                     let settings = driver.as_ref().map(daily::read_persisted_settings);
+                    let launcher_preferences = driver.as_ref().and_then(|driver| {
+                        driver
+                            .get_setting(ansa_storage::SettingKey::LauncherPreferences)
+                            .ok()
+                            .flatten()
+                    });
+                    let launcher_history = driver.as_ref().and_then(|driver| {
+                        driver
+                            .get_setting(ansa_storage::SettingKey::LauncherHistory)
+                            .ok()
+                            .flatten()
+                    });
                     #[cfg(windows)]
                     let (result, native_snapshot, retained_entries) = {
                         let discovery = ansa_platform_api::discover_applications();
@@ -921,6 +1164,8 @@ impl Launcher {
                         driver,
                         open_error,
                         settings,
+                        launcher_preferences,
+                        launcher_history,
                         result,
                         native_snapshot,
                         retained_entries,
@@ -932,6 +1177,7 @@ impl Launcher {
                     return;
                 }
                 this.driver = driver;
+                this.load_launcher_preferences(launcher_preferences, launcher_history);
                 #[cfg(windows)]
                 this.load_window_settings(cx);
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -993,6 +1239,7 @@ impl Launcher {
                 if this.catalog_refresh.take_queued() {
                     this.refresh_catalog(cx);
                 }
+                this.resync_search();
                 cx.notify();
             });
         })
@@ -1106,34 +1353,53 @@ fn glass_label(platform: Platform, glass: bool, unavailable: bool) -> &'static s
 }
 
 #[cfg(target_os = "windows")]
-fn launcher_shape(window: &Window) -> (i32, i32, i32) {
+fn launcher_shape(window: &Window) -> (i32, i32, i32, i32) {
     let viewport = window.viewport_size();
     let scale = window.scale_factor();
     (
         (f32::from(viewport.width) * scale).round() as i32,
         (f32::from(viewport.height) * scale).round() as i32,
         (visual::CORNER_RADIUS * scale).round().clamp(1.0, 256.0) as i32,
+        (ansa_platform_windows::LAUNCHER_SHADOW_INSET * scale).round() as i32,
     )
 }
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_item_hotkeys(window, cx);
+        #[cfg(windows)]
+        self.sync_win_tap(window, cx);
+        if self.engine.query().trim().is_empty() && self.home_needs_refresh() {
+            self.resync_search();
+        }
+        let presentation = self.presentation();
+        let expanded = presentation == crate::home::Presentation::Expanded;
+        // A launcher belongs to the task the user is in: clicking anywhere else has
+        // to dismiss it, exactly like Spotlight or Raycast. Scoped to Windows —
+        // GPUI's activation state is not a reliable "user clicked away" signal on
+        // X11, where the window manager already dismisses on outside clicks.
+        #[cfg(target_os = "windows")]
+        if self.activation_subscription.is_none() {
+            self.activation_subscription =
+                Some(cx.observe_window_activation(window, |this, window, cx| {
+                    if this.visible && !window.is_window_active() && !this.dismissal_blocked(cx) {
+                        this.dismiss(false, window, cx);
+                    }
+                }));
+        }
+        if self.visible {
+            self.sync_launcher_size(window, cx);
+        }
         #[cfg(not(windows))]
         {
             self.displayed_catalog_generation = self.catalog_generation;
         }
         #[cfg(target_os = "windows")]
-        if let Some(hwnd) = self.native_handle {
-            let shape @ (width, height, radius) = launcher_shape(window);
+        if let Some(backdrop) = &self.backdrop {
+            let shape @ (width, height, radius, inset) = launcher_shape(window);
             if self.native_shape != Some(shape) {
                 self.native_shape = Some(shape);
-                if let Err(error) = ansa_platform_windows::round_launcher_window(hwnd, radius) {
-                    eprintln!("Launcher corner clipping: {error}");
-                    self.glass_unavailable(error);
-                }
-                if let Some(backdrop) = &self.backdrop
-                    && let Err(error) = backdrop.resize(width, height, radius)
-                {
+                if let Err(error) = backdrop.resize(width, height, radius, inset) {
                     self.glass_unavailable(error);
                 }
             }
@@ -1148,7 +1414,7 @@ impl Render for Launcher {
         let palette = if collection {
             Palette::collection(self.light)
         } else {
-            Palette::new(self.light)
+            Palette::for_window(self.light, self.glass && !collection)
         };
         let theme = palette.theme;
         let route = route_query(self.engine.query());
@@ -1182,51 +1448,7 @@ impl Render for Launcher {
         let feature_status = feature
             .map(crate::feature_mode::FeatureMode::status)
             .unwrap_or_default();
-        let setup_view = self
-            .setup
-            .as_ref()
-            .map(|setup| setup.view(self.hotkey_registered()));
-        let setup_message = self
-            .setup
-            .as_ref()
-            .and_then(|setup| setup.message().map(str::to_owned));
-        let setup_step = self.setup.as_ref().map(|setup| setup.onboarding().step());
-        let setup_controls = self
-            .setup
-            .as_ref()
-            .map(daily::SetupSession::controls)
-            .unwrap_or_default();
-        let setup_focused = self.setup.as_ref().and_then(daily::SetupSession::focused);
-        let setup_header_action = setup_focused.map_or_else(
-            || "Tab to choose a control".to_owned(),
-            |control| format!("Enter: {}", control.label()),
-        );
-        let setup_focus_index = self
-            .setup
-            .as_ref()
-            .map_or(0, daily::SetupSession::focus_index);
-        let setup_target = setup_view.as_ref().and_then(|view| {
-            if view.step != ansa_onboarding::Step::TryLaunch {
-                return None;
-            }
-            let preferred = self.engine.selected_id();
-            let predicted = daily::find_launch_target(self.engine.catalog(), preferred)
-                .map(|(id, _)| id)
-                .or_else(|| {
-                    self.setup
-                        .as_ref()
-                        .and_then(daily::SetupSession::launch_target)
-                        .cloned()
-                });
-            predicted.and_then(|id| {
-                self.engine
-                    .catalog()
-                    .iter()
-                    .find(|command| command.id == id)
-                    .map(|command| command.title.clone())
-                    .or_else(|| Some(id.to_string()))
-            })
-        });
+
         #[cfg(windows)]
         let hotkey_notice = self.hotkey_notice.as_deref();
         #[cfg(not(windows))]
@@ -1243,7 +1465,7 @@ impl Render for Launcher {
             && self.setup.is_none()
         {
             if self.engine.query().is_empty() {
-                "Applications & Commands"
+                "Home"
             } else {
                 "Search"
             }
@@ -1294,7 +1516,7 @@ impl Render for Launcher {
         let show_hotkey = !show_back
             && self.engine.query().is_empty()
             && self.hotkey_registered()
-            && window.viewport_size().width >= px(640.);
+            && window.viewport_size().width >= px(900.);
         let search_back = icon_control("search-back", Icon::Back, palette.subtle, palette)
             .on_click(cx.listener(move |this, _, window, cx| {
                 #[cfg(windows)]
@@ -1363,7 +1585,6 @@ impl Render for Launcher {
                         this.execute_primary(window, cx);
                     }
                 }))
-                .child(icon(Icon::Right, 14., palette.subtle))
                 .child(label.clone())
                 .child(keys(&["↵"], palette));
             #[cfg(feature = "upstream-candidate")]
@@ -1459,17 +1680,19 @@ impl Render for Launcher {
                 "Switch to light theme"
             })
             .aria_keyshortcuts("Control+Shift+T");
-        div()
-            .key_context("Launcher")
+        let panel = div()
+            .key_context(if self.recording_shortcut() {
+                "RecordShortcut"
+            } else {
+                "Launcher"
+            })
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            // No layout gutter: the native compositor owns the external shadow.
-            .bg(theme.window_background(self.glass && !collection))
+            // The fill and any elevation use this same rounded silhouette.
             .rounded(px(visual::CORNER_RADIUS))
-            .overflow_hidden()
-            .border_1()
-            .border_color(theme.border)
+            .bg(theme.window_background(self.glass && !collection))
             .text_color(theme.text)
             .font_family(visual::SANS)
             .text_size(px(14.))
@@ -1481,7 +1704,9 @@ impl Render for Launcher {
             .on_action(cx.listener(|this, _: &First, _, cx| this.navigate_first(cx)))
             .on_action(cx.listener(|this, _: &Last, _, cx| this.navigate_last(cx)))
             .on_action(cx.listener(|this, _: &Execute, window, cx| this.execute(window, cx)))
-            .on_action(cx.listener(|this, _: &SaveCollection, window, cx| this.save_form(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &SaveCollection, window, cx| this.save_form(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &BrowsePath, window, cx| {
                 for index in [2, 4] {
                     if this.form_inputs[index].focus_handle(cx).is_focused(window) {
@@ -1490,13 +1715,21 @@ impl Render for Launcher {
                     }
                 }
             }))
-            .on_action(cx.listener(|this, _: &RemoveTag, window, cx| this.remove_editor_tag(None, window, cx)))
+            .on_action(cx.listener(|this, _: &RemoveTag, window, cx| {
+                this.remove_editor_tag(None, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &CopyTarget, window, cx| {
-                if this.panel.is_some() { this.execute_panel(Some(ActionId::CopyTarget), window, cx); }
-                else { this.copy_target(window, cx); }
+                if this.panel.is_some() {
+                    this.execute_panel(Some(ActionId::CopyTarget), window, cx);
+                } else {
+                    this.copy_target(window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &Actions, window, cx| this.toggle_actions(window, cx)))
-            .on_action(cx.listener(|this, _: &ToggleGlass, window, cx| this.toggle_glass(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleHome, window, cx| this.toggle_home(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &ToggleGlass, window, cx| this.toggle_glass(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| this.toggle_theme(cx)))
             .on_action(cx.listener(|this, _: &TabNext, window, cx| {
                 this.tab_focus(true, window, cx);
@@ -1510,20 +1743,41 @@ impl Render for Launcher {
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.on_escape(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_editor_exit(true, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &Quit, window, cx| {
+                    this.request_editor_exit(true, window, cx)
+                }),
+            );
+        let panel = if let Some(setup) = &self.setup {
+            panel.child(self.setup_surface(setup, cx))
+        } else {
+            panel
             .child(
                 div()
-                    .h(px(if collection { 52. } else { 58. }))
+                    .h(px(if collection { 52. } else { crate::home::HEADER_HEIGHT }))
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(14.))
                     .px(px(16.))
-                    .border_b_1()
-                    .border_color(if input_focused && !collection { theme.accent.opacity(0.45) } else { palette.line })
-                    .when(collection, |el| el.bg(palette.footer).px_5().gap_3())
+                    // A divider separates content, not the window from the desktop.
+                    // In search-only mode a full-width line crosses the bottom arcs.
+                    .when(presentation != crate::home::Presentation::SearchOnly, |el| {
+                        el.border_b_1().border_color(palette.line)
+                    })
+                    .when(collection, |el| el.px_5().gap_3())
                     .when(show_back, |el| el.child(search_back))
-                    .when(!show_back, |el| el.child(icon(Icon::Search, 18., palette.subtle)))
+                    .when(!show_back, |el| {
+                        el.child(icon(
+                            Icon::Search,
+                            18.,
+                            if input_focused {
+                                palette.accent_text
+                            } else {
+                                palette.subtle
+                            },
+                        ))
+                    })
                     .when_else(collection_form.is_some(), |el| {
                         el.child(div().text_size(px(15.)).font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(collection_form.map_or("", |form| form.title())))
@@ -1533,9 +1787,19 @@ impl Render for Launcher {
                     .when(is_clipboard, |el| {
                         el.child(clipboard_surface::header_dropdown(self, palette, cx))
                     })
-                    .when(show_hotkey, |el| el.child(keys(&["Ctrl", "Space"], palette))),
+                    .when(show_hotkey && expanded, |el| el.child(keys(&self.summon_label().split('+').collect::<Vec<_>>(), palette)))
+                    .when(!show_back && self.engine.query().is_empty(), |el| {
+                        el.child(self.presentation_control(expanded, palette, cx))
+                    }),
             )
-            .when(self.setup.is_some() || self.detail.is_some() || is_emoji || is_calculator, |el| el.child(
+            .when(presentation == crate::home::Presentation::FavoritesStrip, |el| {
+                el.child(self.compact_favorites(palette, window, cx))
+            })
+            .when(
+                (self.detail.is_some() && !self.is_launcher_settings())
+                    || is_emoji
+                    || is_calculator,
+                |el| el.child(
                 div()
                     .px_5()
                     .py_3()
@@ -1543,9 +1807,7 @@ impl Render for Launcher {
                     .justify_between()
                     .text_xs()
                     .text_color(theme.muted_text)
-                    .child(if self.setup.is_some() {
-                        "FIRST-RUN SETUP"
-                    } else if self.detail.is_some() {
+                    .child(if self.detail.is_some() {
                         "COMMAND DETAILS"
                     } else if is_feature {
                         feature_label
@@ -1558,12 +1820,7 @@ impl Render for Launcher {
                     } else {
                         "SEARCH RESULTS"
                     })
-                    .child(if let Some(step) = setup_step {
-                        format!(
-                            "Step {}/5: {step} · {setup_header_action}",
-                            step.index() + 1
-                        )
-                    } else if self.detail.is_some() {
+                    .child(if self.detail.is_some() {
                         "Esc to go back".into()
                     } else if is_feature {
                         format!("{feature_count} row(s) · {}", feature_status)
@@ -1576,7 +1833,7 @@ impl Render for Launcher {
                     }),
             ))
             .when(
-                !collection && self.setup.is_none()
+                expanded && !collection && self.setup.is_none() && !self.engine.query().is_empty()
                     && (!self.catalog_skipped.is_empty() || self.catalog_warning.is_some()),
                 |el| {
                     let text = match (
@@ -1599,106 +1856,19 @@ impl Render for Launcher {
                     )
                 },
             )
-            .child(
+            .when(expanded, |root| root.child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .relative()
                     .when(collection, |el| el.flex().flex_col())
-                    .when_some(setup_view, |el, view| {
-                        let actions = setup_controls.iter().fold(
-                            div().flex().flex_wrap().gap_2().pt_2(),
-                            |row, control| {
-                                row.child(setup_button(
-                                    *control,
-                                    setup_focused == Some(*control),
-                                    theme,
-                                    cx,
-                                ))
-                            },
-                        );
-                        let hint = match view.step {
-                            ansa_onboarding::Step::TryLaunch => {
-                                "Tab/Shift+Tab moves · Enter or Space activates · Test launch retries · Skip records a warning · Esc closes"
-                            }
-                            _ => {
-                                "Tab/Shift+Tab moves · Enter or Space activates · Esc closes"
-                            }
-                        };
-                        let message_node = setup_message.map(|message| {
-                            let node = div().text_color(theme.accent).child(message);
-                            #[cfg(feature = "upstream-candidate")]
-                            let node = node.role(Role::Alert).aria_label("Setup result");
-                            node
-                        });
-                        let mut warning_nodes: Vec<String> = view.warnings.clone();
-                        if let Some(warning) = view.load_warning.clone() {
-                            warning_nodes.insert(0, warning);
-                        }
-                        let warning_node = (!warning_nodes.is_empty()).then(|| {
-                            let node = div()
-                                .text_color(theme.danger)
-                                .child(format!("Warnings: {}", warning_nodes.join(" · ")));
-                            #[cfg(feature = "upstream-candidate")]
-                            let node = node.role(Role::Alert).aria_label("Setup warnings");
-                            node
-                        });
-                        let document = div()
-                            .id("setup")
-                            .track_focus(&self.setup_focus)
-                            .key_context("Setup")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .px_6()
-                            .py_3()
-                            .line_height(px(24.))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_size(px(20.))
-                                    .child(format!("{} · {}", view.title, view.status.label())),
-                            )
-                            .child(div().text_color(theme.muted_text).child(format!(
-                                "Step {} of 5 · {}",
-                                view.step.index() + 1,
-                                view.step
-                            )))
-                            .child(div().text_color(theme.muted_text).child(hint))
-                            .child(div().child(format!("Shortcut: {}", view.shortcut)))
-                            .child(div().child(format!("Launch: {}", view.launch)))
-                            .when_some(setup_target, |el, title| {
-                                el.child(
-                                    div()
-                                        .text_color(theme.muted_text)
-                                        .child(format!("Test launch target: {title}")),
-                                )
-                            })
-                            .child(div().text_color(theme.muted_text).child(format!(
-                                "Keyboard focus: {} of {}",
-                                setup_focus_index + 1,
-                                setup_controls.len()
-                            )))
-                            .when_some(message_node, |el, node| el.child(node))
-                            .when_some(warning_node, |el, node| el.child(node))
-                            .when(view.is_completed(), |el| {
-                                el.child(div().text_color(theme.muted_text).child(
-                                    "Setup is complete. Reset setup to run it again.",
-                                ))
-                            })
-                            .child(actions);
-                        #[cfg(feature = "upstream-candidate")]
-                        let document = document.role(Role::Document).aria_label(format!(
-                            "Setup: {} step {}",
-                            view.title,
-                            view.step.index() + 1
-                        ));
-                        el.child(document)
-                    })
+
                     .when_some(
-                        self.detail.clone().filter(|_| self.setup.is_none()),
-                        |el, detail| {
+                         self.detail.clone().filter(|_| self.setup.is_none()),
+                         |el, detail| {
+                         if self.is_launcher_settings() {
+                             return el.child(self.launcher_settings(&self.settings_summary(), palette, cx));
+                         }
                         #[cfg(feature = "upstream-candidate")]
                         let heading = detail
                             .lines()
@@ -1829,7 +1999,7 @@ impl Render for Launcher {
                             && !is_emoji
                             && !is_feature
                             && !is_calculator
-                            && count == 0,
+                            && count == 0 && !self.engine.query().trim().is_empty(),
                         |el| el.child(empty_state(Icon::Empty, "No results found", "Try a different search or type an expression to calculate.", palette)),
                     )
                     .when(
@@ -1883,7 +2053,7 @@ impl Render for Launcher {
                                 "emoji-results",
                                 emoji_count,
                                 cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                                    let theme = Palette::new(this.light).theme;
+                                    let theme = Palette::for_window(this.light, this.glass).theme;
                                     range
                                         .map(|index| {
                                             let hit = &this.emoji_results[index];
@@ -1992,8 +2162,9 @@ impl Render for Launcher {
                             el.child(results.child(list))
                         }
                     })
-                    .when_some(self.panel.as_ref(), |el, panel| el.child(self.actions_panel(panel, palette, window, cx))),
-            )
+                    .when_some(self.panel.as_ref(), |el, panel| el.child(self.actions_panel(panel, palette, window, cx)))
+                    .when(self.home.alias_target.is_some(), |el| el.child(self.alias_editor(palette))),
+            ))
             .when(is_clipboard, |el| {
                 el.child(clipboard_surface::footer(self, palette, cx))
             })
@@ -2003,38 +2174,62 @@ impl Render for Launcher {
             .when(is_scripts, |el| {
                 el.child(script_surface::footer(self, palette, cx))
             })
-            .when(!is_clipboard && !is_snippets && !is_scripts, |el| {
+            .when(expanded && !is_clipboard && !is_snippets && !is_scripts, |el| {
                 el.child(
                     div()
-                        .h(px(42.))
+                        .h(px(crate::home::FOOTER_HEIGHT))
                         .flex_none()
                         .px_3()
-                        .bg(if self.glass {
-                            palette.footer.opacity(0.70)
-                        } else {
-                            palette.footer
-                        })
+                        // The root surface owns the bottom corners as well.
                         .border_t_1()
                         .border_color(theme.border)
                         .flex()
                         .items_center()
                         .justify_between()
                         .text_xs()
-                        .child(icon(Icon::Ansa, 16., palette.subtle))
-                        .gap_2()
-                        .child(status_node)
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap_1()
-                                .child(theme_button)
-                                .child(appearance_button)
+                                .gap_2()
+                                .min_w_0()
+                                .child(visual::logo_mark(18., palette.subtle))
+                                .child(status_node)
+                                // Appearance utilities stay reachable by mouse
+                                // but sit with the identity and context instead
+                                // of competing with the primary action.
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .opacity(0.85)
+                                        .child(theme_button)
+                                        .child(appearance_button),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
                                 .children(primary_button)
                                 .when(show_actions, |el| el.child(actions_button)),
                         ),
                 )
             })
+        };
+        #[cfg(target_os = "windows")]
+        let panel = visual::with_launcher_shadow(
+            // Clicks in the shadow gutter are outside the interactive panel.
+            panel.on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if this.visible {
+                    this.dismiss(true, window, cx);
+                }
+            })),
+            theme.text,
+        );
+        panel
     }
 }
 
@@ -2113,7 +2308,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         });
         handle
     };
-    application.with_assets(visual::Icons).run(move |cx: &mut App| {
+    type StartupProfile = (
+        ansa_alpha::DailyDriver,
+        Option<ansa_storage::SettingSnapshot>,
+        Option<ansa_storage::SettingSnapshot>,
+        ansa_platform_api::hotkey::HotkeyBinding,
+    );
+    let profile_dir = data_dir.clone();
+    let open_launcher = move |cx: &mut App, profile: Option<StartupProfile>| {
         if let Err(error) = visual::register_fonts(cx) {
             eprintln!("Could not load Geist fonts: {error}");
         }
@@ -2144,6 +2346,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             KeyBinding::new("ctrl-o", BrowsePath, Some("ScriptPath")),
             KeyBinding::new("ctrl-backspace", RemoveTag, Some("SnippetTags")),
             KeyBinding::new("ctrl-k", Actions, Some("Launcher")),
+            KeyBinding::new("ctrl-shift-h", ToggleHome, Some("Launcher")),
             KeyBinding::new("ctrl-shift-g", ToggleGlass, Some("Launcher")),
             KeyBinding::new("ctrl-shift-t", ToggleTheme, Some("Launcher")),
             KeyBinding::new("escape", Escape, Some("Launcher")),
@@ -2151,61 +2354,106 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             KeyBinding::new("ctrl-q", Quit, Some("Launcher")),
             KeyBinding::new("tab", TabNext, Some("Launcher")),
             KeyBinding::new("shift-tab", TabPrevious, Some("Launcher")),
+            KeyBinding::new("down", TabNext, Some("Setup")),
+            KeyBinding::new("up", TabPrevious, Some("Setup")),
             KeyBinding::new("enter", SetupActivate, Some("Setup")),
             KeyBinding::new("space", SetupActivate, Some("Setup")),
         ]);
-        let bounds = Bounds::centered(None, size(px(780.), px(552.)), cx);
+        let binding = profile.as_ref().map_or(
+            ansa_platform_api::hotkey::HotkeyBinding::DEFAULT,
+            |profile| profile.3,
+        );
+        let mut bounds = Bounds::centered(
+            None,
+            size(px(crate::home::WIDTH), px(crate::home::EXPANDED_HEIGHT)),
+            cx,
+        );
+        if profile.as_ref().and_then(|(_, preference, _, _)| preference.as_ref()).is_some_and(|snapshot| {
+            matches!(&snapshot.value, ansa_storage::SettingValue::LauncherPreferences(preference)
+                if preference.window_mode == ansa_storage::WindowMode::Compact)
+        }) {
+            bounds.size.height = px(crate::home::Presentation::SearchOnly.height());
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let gutter = px(2. * ansa_platform_windows::LAUNCHER_SHADOW_INSET);
+            bounds.size.width += gutter;
+            bounds.size.height += gutter;
+            bounds.origin.x -= gutter / 2.;
+            bounds.origin.y -= gutter / 2.;
+        }
         #[cfg(target_os = "linux")]
         let appearance = InitialAppearance::for_linux(glass, linux_wayland());
         #[cfg(not(target_os = "linux"))]
-        let appearance = InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
-        let Ok(handle) = cx.open_window(WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(600.), px(360.))),
-            titlebar: None,
-            #[cfg(target_os = "linux")]
-            window_decorations: Some(gpui::WindowDecorations::Client),
-            // On X11 the pinned GPUI treats PopUp as a notification window.
-            // Use a regular frameless desktop window on macOS/Linux so it
-            // can be selected again even if global registration fails.
-            kind: if cfg!(windows) { WindowKind::PopUp } else { WindowKind::Normal },
-            is_resizable: false,
-            is_minimizable: cfg!(target_os = "linux"),
-            // Windows needs its custom composition layer; macOS uses GPUI's
-            // native vibrancy. Both disable GPUI's legacy accent.
-            window_background: appearance.background,
-            app_id: Some(LAUNCHER_APP_ID.into()),
-            ..Default::default()
-        }, |window, cx| {
-            cx.new(|cx| {
-                Launcher::new(
-                    window,
-                    cx,
-                    a11y_fixture,
-                    appearance,
-                    light,
-                    data_dir.clone(),
-                    interaction_smoke,
-                )
-            })
-        }) else {
+        let appearance =
+            InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
+        let Ok(handle) = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(320.), px(crate::home::HEADER_HEIGHT + 2.))),
+                titlebar: None,
+                #[cfg(target_os = "linux")]
+                window_decorations: Some(gpui::WindowDecorations::Client),
+                // On X11 the pinned GPUI treats PopUp as a notification window.
+                // Use a regular frameless desktop window on macOS/Linux so it
+                // can be selected again even if global registration fails.
+                kind: if cfg!(windows) {
+                    WindowKind::PopUp
+                } else {
+                    WindowKind::Normal
+                },
+                is_resizable: false,
+                is_minimizable: cfg!(target_os = "linux"),
+                // Windows needs its custom composition layer; macOS uses GPUI's
+                // native vibrancy. Both disable GPUI's legacy accent.
+                window_background: appearance.background,
+                app_id: Some(LAUNCHER_APP_ID.into()),
+                ..Default::default()
+            },
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut launcher = Launcher::new(
+                        window,
+                        cx,
+                        a11y_fixture,
+                        appearance,
+                        light,
+                        data_dir.clone(),
+                        interaction_smoke,
+                    );
+                    if let Some((driver, preferences, history, _)) = profile {
+                        launcher.driver = Some(driver);
+                        launcher.load_launcher_preferences(preferences, history);
+                        launcher.resync_search();
+                    }
+                    launcher
+                })
+            },
+        ) else {
             *error_for_app.borrow_mut() = Some("Ansa could not create a GPUI window. Check your GPU driver and native dependencies.".to_string());
-            cx.quit(); return;
+            cx.quit();
+            return;
         };
         if startup_smoke {
             eprintln!("Ansa native startup smoke: GPUI window created.");
         }
         #[cfg(target_os = "windows")]
-        if let Err(error) = handle.update(cx, |_, window, _| {
-            let hwnd = native_handle(window).ok_or("Launcher HWND is unavailable".to_string())?;
-            ansa_platform_windows::make_launcher_frameless(hwnd)
-        }).map_err(|error| error.to_string()).and_then(|result| result) {
+        if let Err(error) = handle
+            .update(cx, |_, window, _| {
+                let hwnd =
+                    native_handle(window).ok_or("Launcher HWND is unavailable".to_string())?;
+                ansa_platform_windows::make_launcher_frameless(hwnd)
+            })
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+        {
             *error_for_app.borrow_mut() = Some(error);
             cx.quit();
             return;
         }
         #[cfg(target_os = "windows")]
         let _ = handle.update(cx, |this, window, cx| {
+            this.place_windows_launcher();
             if this.appearance_notice.is_none() {
                 this.set_glass(glass, window);
             }
@@ -2222,83 +2470,73 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                             println!("ANSA_UIA_READY:{hwnd}");
                             let _ = std::io::stdout().flush();
                         }
-                        None => eprintln!(
-                            "Ansa accessibility fixture: native HWND unavailable"
-                        ),
+                        None => eprintln!("Ansa accessibility fixture: native HWND unavailable"),
                     }
                 });
             });
         } else {
             #[cfg(windows)]
             {
-            let hwnd = handle.update(cx, |this, _, _| {
-                this.local.invocation = this.local.invocation.wrapping_add(1);
-                this.local.insertion_target = initial_target.as_ref().map(|target| {
-                    ansa_platform_windows::insertion_target_from_focus(
-                        target,
-                        this.local.invocation,
-                    )
+                let hwnd = handle
+                    .update(cx, |this, _, _| {
+                        this.local.invocation = this.local.invocation.wrapping_add(1);
+                        this.local.insertion_target = initial_target.as_ref().map(|target| {
+                            ansa_platform_windows::insertion_target_from_focus(
+                                target,
+                                this.local.invocation,
+                            )
+                        });
+                        this.previous_target = initial_target;
+                        this.native_handle
+                    })
+                    .ok()
+                    .flatten();
+                let (sender, receiver) = async_channel::bounded(1);
+                let mut hotkey = ansa_platform_api::hotkey::HotkeyRegistration::suspended(
+                    binding,
+                    move |event| {
+                        let captured = ansa_platform_windows::capture_foreground_target(hwnd);
+                        let _ = sender.try_send((std::time::Instant::now(), captured, event));
+                    },
+                );
+                let _ = handle.update(cx, |this, _, cx| {
+                    let chord =
+                        binding.display(ansa_platform_api::host_lifecycle::HostBackend::Windows);
+                    match hotkey.resume() {
+                        Ok(()) => this.status.push_str(&format!(" · {chord} to summon")),
+                        Err(error) => {
+                            this.hotkey_notice = Some(format!("{chord} unavailable: {error}"))
+                        }
+                    }
+                    this.hotkey = Some(hotkey);
+                    cx.notify();
                 });
-                this.previous_target = initial_target;
-                this.native_handle
-            }).ok().flatten();
-            let (sender, receiver) = async_channel::bounded(1);
-            let hotkey = ansa_platform_windows::HotkeyRegistration::register(move || {
-                let captured = ansa_platform_windows::capture_foreground_target(hwnd);
-                let _ = sender.try_send((std::time::Instant::now(), captured));
-            });
-            let _ = handle.update(cx, |this, _, cx| {
-                match hotkey {
-                    Ok(hotkey) => { this.hotkey = Some(hotkey); this.status.push_str(" · Ctrl+Space to summon"); }
-                    Err(error) => this.hotkey_notice = Some(format!("Ctrl+Space unavailable: {error}")),
-                }
-                cx.notify();
-            });
-            cx.spawn(async move |cx| {
-                while let Ok((captured_at, target)) = receiver.recv().await {
-                    // A blocked UI must not act on a stale summon intent later.
-                    if captured_at.elapsed() > std::time::Duration::from_secs(1) { continue; }
-                    if handle.update(cx, |this, window, cx| {
-                        if this.visible && this.native_handle.is_some_and(ansa_platform_windows::launcher_is_foreground) {
-                            this.dismiss(true, window, cx);
+                cx.spawn(async move |cx| {
+                    while let Ok((captured_at, target, event)) = receiver.recv().await {
+                        // A blocked UI must not act on a stale summon intent later.
+                        if captured_at.elapsed() > std::time::Duration::from_secs(1) {
+                            continue;
                         }
-                        else {
-                            this.local.invocation = this.local.invocation.wrapping_add(1);
-                            this.local.insertion_target = target.as_ref().map(|target| {
-                                ansa_platform_windows::insertion_target_from_focus(
-                                    target,
-                                    this.local.invocation,
-                                )
-                            });
-                            this.previous_target = target;
-                            if let Some(handle) = this.native_handle
-                                && let Err(error) = ansa_platform_windows::set_launcher_visible(handle, true)
-                            {
-                                this.status = format!("Activation needs attention: {error}");
-                            }
-                            this.visible = true;
-                            this.engine.begin_invocation();
-                            if let Some(notice) = this.local.window_notice.take().or_else(|| this.local.window_config.take_hotkey_feedback()) {
-                                this.notify_collection(notice, cx);
-                            }
-                            window.activate_window();
-                            if let Some(form) = this.local.form.as_ref() {
-                                compat::focus(window, &this.form_inputs[form.focus].focus_handle(cx), cx);
-                            } else {
-                                this.focus_feature_search(window, cx);
-                            }
-                            if this.local.window_config.editor.is_some() {
-                                compat::focus(window, &this.form_inputs[0].focus_handle(cx), cx);
-                            }
-                            cx.notify();
+                        if handle
+                            .update(cx, |this, window, cx| {
+                                if !this.hotkey.as_ref().is_some_and(|r| r.accepts(event))
+                                    || this.capture_active_shortcut(cx)
+                                {
+                                    return;
+                                }
+                                this.summon_or_dismiss(target, window, cx);
+                            })
+                            .is_err()
+                        {
+                            break;
                         }
-                    }).is_err() { break; }
-                }
-            }).detach();
+                    }
+                })
+                .detach();
             }
             #[cfg(not(windows))]
             if !fixture_run {
-                native_host::install_summon(cx, handle);
+                native_host::install_summon(cx, handle, binding);
             }
 
             // Windows clipboard updates also wake an immediate poll. This is
@@ -2376,6 +2614,22 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             // leave nothing usable behind and can migrate a developer's real
             // profile, so it only runs when ANSA_DATA_DIR is explicit.
             if !interaction_smoke && (!native_smoke || explicit_data_dir) {
+                // `--setup` comes from the installer's run entry; a profile that
+                // has never started setup gets the same card, so a launch from
+                // Start or Explorer still lands on first-run setup.
+                let requested = std::env::args().any(|arg| arg == "--setup");
+                if !fixture_run {
+                    let _ = handle.update(cx, |this, window, cx| {
+                        let Some(driver) = this.driver.as_ref() else {
+                            return;
+                        };
+                        let status = driver.onboarding().status();
+                        let first_run = status == ansa_onboarding::OnboardingStatus::NotStarted;
+                        if !status.is_completed() && (requested || first_run) {
+                            this.open_setup(window, cx);
+                        }
+                    });
+                }
                 let _ = handle.update(cx, |this, _, cx| this.refresh_catalog(cx));
             }
         }
@@ -2417,6 +2671,34 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         if (startup_smoke || interaction_smoke) && gpui::guess_compositor() == "X11" {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
         }
+    };
+    application.with_assets(visual::Icons).run(move |cx| {
+        if fixture_run {
+            open_launcher(cx, None);
+            return;
+        }
+        cx.spawn(async move |cx| {
+            // Read the initial preference before exposing a window, without
+            // doing storage open/migration on the platform event loop.
+            let profile = cx
+                .background_executor()
+                .spawn(async move {
+                    let driver = ansa_alpha::DailyDriver::open(&profile_dir).ok()?;
+                    let preferences = driver
+                        .get_setting(ansa_storage::SettingKey::LauncherPreferences)
+                        .ok()
+                        .flatten();
+                    let history = driver
+                        .get_setting(ansa_storage::SettingKey::LauncherHistory)
+                        .ok()
+                        .flatten();
+                    let binding = crate::summon::saved(&driver);
+                    Some((driver, preferences, history, binding))
+                })
+                .await;
+            let _ = cx.update(|cx| open_launcher(cx, profile));
+        })
+        .detach();
     });
     let error = startup_error.borrow_mut().take();
     error.map_or(Ok(()), Err)

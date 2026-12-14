@@ -9,6 +9,13 @@ pub(crate) fn action_slug(id: ActionId) -> &'static str {
         ActionId::Primary => "primary",
         ActionId::CopyTarget => "copy-target",
         ActionId::ToggleFavorite => "toggle-favorite",
+        ActionId::MoveFavoriteUp => "move-favorite-up",
+        ActionId::MoveFavoriteDown => "move-favorite-down",
+        ActionId::AssignAlias => "assign-alias",
+        ActionId::AssignHotkey => "assign-hotkey",
+        ActionId::EditScript => "edit-script",
+        ActionId::ResetRanking => "reset-ranking",
+        ActionId::CancelRun => "cancel-run",
         ActionId::ConfigureWindowCommand => "configure-window-command",
         ActionId::DuplicateWindowCommand => "duplicate-window-command",
         ActionId::WindowManagementSettings => "window-management-settings",
@@ -18,6 +25,19 @@ pub(crate) fn action_slug(id: ActionId) -> &'static str {
 impl Launcher {
     pub(crate) fn navigate(&mut self, delta: i32, cx: &mut Context<Self>) {
         if self.is_composing(cx) {
+            return;
+        }
+        if self.move_launcher_settings_focus(delta, cx) || self.home.alias_target.is_some() {
+            return;
+        }
+        if self.presentation() != crate::home::Presentation::Expanded {
+            if delta > 0 && self.home.preferences.expand_on_navigation {
+                self.home.manual = Some(true);
+                self.home.strip_focus = None;
+                self.engine.select_index(0);
+                self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                cx.notify();
+            }
             return;
         }
         if let Some(panel) = &mut self.panel {
@@ -101,6 +121,12 @@ impl Launcher {
 
     fn navigate_edge(&mut self, first: bool, cx: &mut Context<Self>) {
         if self.is_composing(cx) {
+            return;
+        }
+        if self.move_launcher_settings_focus(if first { -100 } else { 100 }, cx)
+            || self.home.alias_target.is_some()
+            || self.presentation() != crate::home::Presentation::Expanded
+        {
             return;
         }
         if self.form_open() {
@@ -202,7 +228,11 @@ impl Launcher {
     }
 
     pub(crate) fn toggle_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing(cx) || self.detail.is_some() || self.setup.is_some() {
+        if self.is_composing(cx)
+            || self.detail.is_some()
+            || self.setup.is_some()
+            || self.home.alias_target.is_some()
+        {
             return;
         }
         #[cfg(windows)]
@@ -237,6 +267,10 @@ impl Launcher {
             self.close_actions(window, cx);
             return;
         }
+        if self.engine.query().trim().is_empty() && self.home_needs_refresh() {
+            self.resync_search();
+        }
+        self.refresh_home();
         let entry = |id, title: &str, shortcut: Option<&str>| ActionEntry {
             id,
             title: title.into(),
@@ -267,19 +301,46 @@ impl Launcher {
                 if let Some(primary) = result_presentation::command(command).primary {
                     entries.push(entry(ActionId::Primary, primary, Some("Enter")));
                 }
-                if let Some(copy) = result_presentation::copy_action(command) {
+                if command.id.namespace() == "launcher-run" {
+                    entries.push(entry(ActionId::CancelRun, "Cancel Script", None));
+                } else if let Some(copy) = result_presentation::copy_action(command) {
                     entries.push(entry(ActionId::CopyTarget, copy, Some("Ctrl+Shift+C")));
                 }
-                let pinned = self.engine.signals().is_favorite(&command.id);
-                entries.push(entry(
-                    ActionId::ToggleFavorite,
-                    if pinned {
-                        "Unpin command"
-                    } else {
-                        "Pin command"
-                    },
-                    None,
-                ));
+                if self.can_favorite(command) {
+                    let pinned = self.engine.signals().is_favorite(&command.id);
+                    entries.push(entry(
+                        ActionId::ToggleFavorite,
+                        if pinned {
+                            "Remove from Favorites"
+                        } else {
+                            "Add to Favorites"
+                        },
+                        None,
+                    ));
+                    let (previous, next) = self.favorite_neighbors(&command.id);
+                    if previous.is_some() {
+                        entries.push(entry(ActionId::MoveFavoriteUp, "Move Favorite Up", None));
+                    }
+                    if next.is_some() {
+                        entries.push(entry(
+                            ActionId::MoveFavoriteDown,
+                            "Move Favorite Down",
+                            None,
+                        ));
+                    }
+                    if command.id.namespace() != "window" {
+                        entries.push(entry(ActionId::AssignAlias, "Assign Alias", None));
+                    }
+                    if crate::item_hotkeys::supports(command) {
+                        entries.push(entry(ActionId::AssignHotkey, "Assign Hotkey", None));
+                    }
+                    if self.has_learned_ranking(&command.id) {
+                        entries.push(entry(ActionId::ResetRanking, "Reset Ranking", None));
+                    }
+                }
+                if command.search_role == ansa_domain::SearchRole::Script {
+                    entries.push(entry(ActionId::EditScript, "Edit Script", None));
+                }
                 #[cfg(windows)]
                 if command.id.namespace() == "window" {
                     let id = command.id.local();
@@ -287,7 +348,7 @@ impl Launcher {
                     if settings.operation(id).is_some() || settings.layouts.contains_key(id) {
                         entries.push(entry(
                             ActionId::ConfigureWindowCommand,
-                            "Configure Alias and Hotkey",
+                            "Assign Alias or Hotkey",
                             None,
                         ));
                     }
@@ -322,6 +383,7 @@ impl Launcher {
             .update(cx, |input, cx| input.clear(window, cx));
         self.panel = Some(ActionPanel::open(target, entries));
         compat::focus(window, &self.action_input.focus_handle(cx), cx);
+        self.home.strip_focus = None;
         cx.notify();
     }
 
@@ -381,36 +443,50 @@ impl Launcher {
                 }
             }
             ActionId::CopyTarget => self.copy_target(window, cx),
-            ActionId::ToggleFavorite => {
-                #[cfg(windows)]
+            ActionId::CancelRun => self.cancel_active_script(cx),
+            ActionId::EditScript => {
                 if let Some(id) = self
                     .engine
                     .selected()
-                    .filter(|command| command.id.namespace() == "window")
                     .map(|command| command.id.local().to_owned())
                 {
-                    self.toggle_window_favorite(&id, cx);
-                    return;
+                    self.edit_root_script(&id, window, cx);
                 }
-                if let Some(command) = self.engine.selected() {
-                    let id = command.id.clone();
-                    let pinned = !self.engine.signals().is_favorite(&id);
-                    self.engine.set_favorite(&id, pinned);
-                    self.resync_search();
-                    self.status = if pinned {
-                        "Pinned for this session"
-                    } else {
-                        "Unpinned for this session"
+            }
+            ActionId::ToggleFavorite
+            | ActionId::MoveFavoriteUp
+            | ActionId::MoveFavoriteDown
+            | ActionId::AssignAlias
+            | ActionId::AssignHotkey
+            | ActionId::ResetRanking => {
+                if let Some(id) = self
+                    .engine
+                    .selected()
+                    .filter(|command| self.can_favorite(command))
+                    .map(|command| command.id.clone())
+                {
+                    match action {
+                        ActionId::ToggleFavorite => self.change_favorite(&id, 0, cx),
+                        ActionId::MoveFavoriteUp => self.change_favorite(&id, -1, cx),
+                        ActionId::MoveFavoriteDown => self.change_favorite(&id, 1, cx),
+                        ActionId::AssignAlias => self.open_alias(id, window, cx),
+                        ActionId::AssignHotkey => self.open_item_editor(id, true, window, cx),
+                        ActionId::ResetRanking => self.reset_ranking(Some(&id), cx),
+                        _ => unreachable!(),
                     }
-                    .into();
                 }
-                cx.notify();
             }
         }
     }
 
     pub(crate) fn tab_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_composing(cx) {
+            return;
+        }
+        if self.move_launcher_settings_focus(if forward { 1 } else { -1 }, cx)
+            || self.home.alias_target.is_some()
+            || self.compact_tab(forward, window, cx)
+        {
             return;
         }
         #[cfg(windows)]
@@ -454,6 +530,14 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
+        if self.home.alias_target.is_some() {
+            self.close_alias(window, cx);
+            return;
+        }
+        if self.home.strip_focus.take().is_some() {
+            cx.notify();
+            return;
+        }
         #[cfg(windows)]
         if self.close_window_editor(window, cx) {
             return;
@@ -470,17 +554,25 @@ impl Launcher {
         } else if self.form_open() {
             self.cancel_collection_editor(window, cx);
         } else if self.close_feature_overlays(window, cx) || self.close_clipboard_overlays() {
+            // A root-level overlay (for example X11 window settings) returns
+            // to empty Root Search. Inside a feature view, keep its query.
+            if self.local.mode.is_none() && !self.feature_menu_open() {
+                self.input.update(cx, |input, cx| input.clear(window, cx));
+            }
             self.focus_feature_search(window, cx);
         } else if self.local.mode.is_some() {
             self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);
-        } else if self.setup.take().is_some() {
-            self.setup_generation = self.setup_generation.wrapping_add(1);
+        } else if self.setup.is_some() {
+            self.setup_activate_control(daily::SetupControl::Close, window, cx);
+        } else if self.detail.take().is_some() {
+            self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);
-        } else if self.detail.take().is_none() {
-            self.dismiss(true, window, cx);
+        } else if !self.engine.query().is_empty() {
+            self.input.update(cx, |input, cx| input.clear(window, cx));
+            compat::focus(window, &self.input.focus_handle(cx), cx);
         } else {
-            compat::focus(window, &self.input.focus_handle(cx), cx);
+            self.dismiss(true, window, cx);
         }
         cx.notify();
     }
