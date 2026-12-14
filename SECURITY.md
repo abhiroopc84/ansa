@@ -11,7 +11,7 @@ boundary for secrets.
 
 Use GitHub's private vulnerability reporting for this repository:
 
-1. Open <https://github.com/ansalabs/ansa/security/advisories/new>.
+1. Open <https://github.com/abhiroopc84/ansa/security/advisories/new>.
 2. Describe the issue and its impact.
 3. Include a minimal reproduction: version (`About Ansa` or the artifact name),
    Windows version, and the steps that trigger it.
@@ -67,8 +67,7 @@ These are documented, deliberate states, not reports to file:
 - **Packaged (MSIX) application switching is unsupported** and reported as such.
 - **Accessibility is unverified** (no screen-reader acceptance run).
 
-See [docs/alpha/known-limitations.md](docs/alpha/known-limitations.md) for the
-full engineering list.
+The full engineering list is maintained with the release records.
 
 ## Security properties the code does try to hold
 
@@ -100,8 +99,7 @@ full engineering list.
   checkout credentials.
 - `cargo-audit`/`cargo-deny` are **not** wired into CI yet, and there is no
   `rustsec` advisory gate; dependency advisories are reviewed by hand. This is a
-  known release gap recorded in
-  [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
+  known release gap.
 - Release artifacts are built by GitHub Actions from a tagged commit and
   published with SHA-256 checksums. Verify before running:
 

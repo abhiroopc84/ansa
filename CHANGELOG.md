@@ -4,7 +4,7 @@ All notable changes to Ansa are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html). Prerelease suffixes
 (`-alpha.N`, `-rc.N`) mark builds that have not passed the release gates in
-[docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
+the release gate list.
 
 `VERSION` at the repository root is the released version; `Cargo.toml` keeps the
 semver core (`scripts/release/version.py --check` enforces the pair).
@@ -21,7 +21,7 @@ strangers rather than for the machine it was developed on.
 - **Windows distribution.** `scripts/release/package.ps1` builds the release
   launcher, stages a portable directory, writes `ANSA-<version>-x64-portable.zip`,
   an SPDX inventory copy, `SHA256SUMS.txt` and `release-manifest.json`, and
-  compiles an Inno Setup installer (`installer/ansa.iss`): per-user, no
+  compiles an Inno Setup installer (the Inno Setup script): per-user, no
   elevation, Start Menu entry, optional desktop shortcut and autostart, and an
   uninstaller that leaves user data intact.
 - **Executable metadata.** `apps/desktop/build.rs` embeds the application icon
@@ -32,10 +32,10 @@ strangers rather than for the machine it was developed on.
   PNGs, multi-size ICO).
 - **Release automation.** `.github/workflows/release.yml` builds, packages,
   checksums and attaches the artifacts to a GitHub Release on a `v*` tag;
-  `docs/RELEASING.md` documents the process, the tag/release invariant and the
+  the release notes documents the process, the tag/release invariant and the
   signing gap.
 - **Public documentation set.** README rewritten as a product page, plus
-  `docs/GETTING_STARTED.md`, `INSTALLATION.md`, `USER_GUIDE.md`, `FAQ.md`,
+  the user documentation,
   `TROUBLESHOOTING.md`, `ARCHITECTURE.md`, `DEVELOPMENT.md`, `BUILDING.md`,
   `RELEASING.md`, `PERFORMANCE.md`, `KNOWN_LIMITATIONS.md`,
   `PRODUCTION_READINESS.md` and `LAUNCH_READINESS.md`.
@@ -43,7 +43,7 @@ strangers rather than for the machine it was developed on.
   `SECURITY.md` (rewritten around GitHub Security Advisories), `PRIVACY.md`,
   `ROADMAP.md`, `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md`, `.editorconfig`,
   issue forms, a pull-request template, `dependabot.yml` and `CODEOWNERS`.
-- **Landing page.** `site/index.html`, a self-contained static product page for
+- **Landing page.** the landing page, a self-contained static product page for
   GitHub Pages, using real screenshots and the real release links.
 - **Release-version tooling.** `VERSION`, `scripts/release/version.py` and its
   tests, wired into `scripts/validate.ps1` and CI.
@@ -53,7 +53,7 @@ strangers rather than for the machine it was developed on.
 - The `About Ansa` surface now reports the real version from `VERSION` and links
   to the repository, documentation, issues, releases, license and privacy
   notice instead of describing a “foundation prototype”.
-- `docs/build/dependency-inventory.{md,spdx.json}` regenerated for the current
+- the dependency inventory regenerated for the current
   lockfile (765 packages); the previous files were stale and CI's
   `inventory.py --check` failed.
 - README's status block, feature list and boundaries now point at the shipped
@@ -143,5 +143,5 @@ release for this state.
 - Initial commit: workspace layout (`apps/`, `crates/`), GPUI shell, deterministic
   search, text input with IME transaction boundaries, and workspace CI.
 
-[Unreleased]: https://github.com/ansalabs/ansa/compare/v0.1.0-alpha.1...HEAD
-[0.1.0-alpha.1]: https://github.com/ansalabs/ansa/releases/tag/v0.1.0-alpha.1
+[Unreleased]: https://github.com/abhiroopc84/ansa/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/abhiroopc84/ansa/releases/tag/v0.1.0-alpha.1

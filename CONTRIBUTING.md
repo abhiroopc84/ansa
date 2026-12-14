@@ -29,7 +29,7 @@ much faster than a broad one.
 - **Add tests.** The `fix` label often means "no test proved this"; a
   regression test is a complete contribution on its own.
 - **Design and accessibility.** Screenshots with a measured critique (contrast,
-  spacing, focus order) are welcome; see [the framework gate](docs/framework-gate.md)
+  spacing, focus order) are welcome; see the framework gate
   for what is currently blocked.
 - **Translations**: not yet. The UI strings are not externalised; do not start a
   translation project before that lands.
@@ -42,13 +42,8 @@ starting work on a `good first issue`.
 Read, in this order:
 
 1. [README.md](README.md) — what the product is and what it deliberately is not.
-2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — crate boundaries and the
-   non-negotiable ones (renderer-independent core, no shell construction, no
-   network in the search path).
-3. [docs/alpha/known-limitations.md](docs/alpha/known-limitations.md) — the
-   current honest gaps. If your idea is on that list, say so in the issue.
-4. [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) — what is
-   blocking a release right now.
+2. The crate roots — the non-negotiable invariants (renderer-independent core,
+   no shell construction, no network in the search path).
 
 For a change larger than a bug fix, open an issue first and describe the
 behaviour you want. Architectural changes (new crate, new dependency, new
@@ -58,9 +53,9 @@ update path) need agreement before code, because they change the trust boundary.
 ## Development setup
 
 Windows 11 with Rust 1.99.1 (pinned by `rust-toolchain.toml`), the Visual Studio
-C++ Build Tools, the Windows SDK, and the native libraries GPUI needs. Full
-instructions, including the Python tooling and the Linux/macOS cross-check
-commands, are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+C++ Build Tools, the Windows SDK, and the native libraries GPUI needs. The
+Python tooling and the Linux/macOS cross-checks run through
+`scripts/validate.ps1`.
 
 ```powershell
 rustup toolchain install 1.99.1
@@ -78,9 +73,8 @@ cargo run --locked -p ansa-desktop
 3. Make the smallest change that fixes the root cause, not the symptom. If a
    sibling call path has the same flaw, fix the class.
 4. Run the focused tests while you iterate, then the full gate before pushing.
-5. Update the documentation the change makes stale — including
-   `docs/alpha/known-limitations.md` when you remove a limitation, and
-   `CHANGELOG.md` under `[Unreleased]`.
+5. Update the documentation the change makes stale, including `CHANGELOG.md`
+   under `[Unreleased]`.
 6. If you change `Cargo.toml` dependencies, regenerate the inventory:
    `python scripts/dependencies/inventory.py`.
 
@@ -149,8 +143,7 @@ Scopes name the area (`search`, `clipboard`, `vault`, `ui`, `storage`, `release`
 Branch names: `feat/<short-slug>`, `fix/<short-slug>`, `docs/<short-slug>`.
 
 Do not rewrite published history, do not force-push a branch under review
-without saying so, and do not commit build output (`target/`, `dist/`,
-`outputs/`).
+without saying so, and do not commit build output (`target/`, `dist/`).
 
 ## Documentation and claims
 

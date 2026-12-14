@@ -5,15 +5,14 @@ blocks a stable release, not by what is most fun. Dates are deliberately absent 
 there is no funded team, and a missed date is worse than no date. Each item says
 what "done" means.
 
-The authoritative gate list is
-[docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md); the honest current
-gaps are in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+Each item below says what "done" means, and nothing here claims more than the
+tests in this repository show.
 
 ## Now — closing the alpha gaps (blocks `0.1.0`)
 
 1. **Dogfood the build for two consecutive weeks.**
    Done means: a dated log with real use, every keyboard/focus/summon regression
-   filed and dispositioned, in [`docs/alpha/`](docs/alpha/).
+   filed and dispositioned in the issue tracker.
 2. **Clean-machine acceptance.**
    Done means: install, first run, primary workflows, restart, settings
    persistence, uninstall and reinstall executed on a machine that never had a
@@ -68,8 +67,8 @@ gaps are in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
 ## How items leave this list
 
-An item moves to "done" when the code, the tests and the documentation agree and
-the evidence is linked from [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
+An item moves to "done" when the code and the tests agree and the evidence is
+committed with the change.
 An item is removed when it is rejected, with the reason recorded in an issue.
 Suggestions that change this ordering are welcome as issues — say which item you
 would move and why.

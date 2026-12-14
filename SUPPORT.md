@@ -5,12 +5,10 @@ paid tier, no support contract and no response-time guarantee. What exists:
 
 | I need to… | Go here |
 |---|---|
-| Install, upgrade or uninstall Ansa | [docs/INSTALLATION.md](docs/INSTALLATION.md) |
-| Learn a shortcut or a feature | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
-| Fix a problem I am hitting now | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
-| Read common questions | [docs/FAQ.md](docs/FAQ.md) and [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) |
-| Report a bug | [open a bug report](https://github.com/ansalabs/ansa/issues/new/choose) |
-| Ask for a feature | [open a feature request](https://github.com/ansalabs/ansa/issues/new/choose) |
+| Build and run Ansa | [README.md](README.md#build-and-run) |
+| Learn a shortcut or a feature | [README.md](README.md#quick-start) |
+| Report a bug | [open a bug report](https://github.com/abhiroopc84/ansa/issues/new/choose) |
+| Ask for a feature | [open a feature request](https://github.com/abhiroopc84/ansa/issues/new/choose) |
 | Report a security issue | [SECURITY.md](SECURITY.md) — privately, never in a public issue |
 | Contribute code or docs | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | See what is planned | [ROADMAP.md](ROADMAP.md) |
@@ -22,7 +20,7 @@ searchable for the next person.
 
 ## Before opening an issue
 
-1. Check [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md). Many surprises
+1. Check the *Status* section of [README.md](README.md). Many surprises
    (packaged-app switching, accessibility, no auto-update, unsigned binaries,
    missing quicklink authoring) are documented gaps rather than new bugs.
 2. Search the existing issues, open and closed.

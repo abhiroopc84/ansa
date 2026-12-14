@@ -111,7 +111,7 @@ and no aggregation of any kind.
 - no crash reporting or automatic log upload
 - no ad, affiliate or referral network
 - no cloud sync, no remote configuration
-- no background update check (see [docs/RELEASING.md](docs/RELEASING.md))
+- no background update check (see the release notes)
 - no access to your documents, e-mail, calendar or browser history
 
 ## Data you may want to delete
@@ -137,5 +137,5 @@ This file is versioned with the code. Material changes are listed in
 
 ## Questions
 
-Open an issue at <https://github.com/ansalabs/ansa/issues>. Do not include
+Open an issue at <https://github.com/abhiroopc84/ansa/issues>. Do not include
 clipboard contents, secrets or private paths in a public issue.

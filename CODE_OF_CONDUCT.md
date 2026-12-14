@@ -56,7 +56,7 @@ individual is officially representing the community in public spaces.
 
 Report abusive, harassing, or otherwise unacceptable behaviour to the
 maintainers **privately**, using GitHub's private reporting channel for this
-repository: <https://github.com/ansalabs/ansa/security/advisories/new>. Put
+repository: <https://github.com/abhiroopc84/ansa/security/advisories/new>. Put
 "Code of Conduct" in the title so it is routed correctly. There is no dedicated
 conduct e-mail address; that advisory is the only private channel that exists
 today.
