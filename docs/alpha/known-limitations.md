@@ -11,12 +11,15 @@ implemented or not verified. It is not a promise that unlisted behavior is safe.
   cross-target compile-checked, but their native lifecycle, focus, clipboard,
   vault and window paths have not been accepted on hardware. Wayland window
   operations are compositor- and protocol-dependent.
-- **No installer, uninstaller, auto-update or crash reporting.** Installation is
-  a Cargo build/install. Uninstallation is deleting the binary and data
-  directory. There is no signed distribution.
+- **No auto-update and no crash reporting.** Ansa now ships a per-user Inno Setup
+  installer (`ANSA-Setup-<version>-x64.exe`) and a portable ZIP, both built by
+  `scripts/release/package.ps1`; there is still no update check, no silent
+  install path for updates and no crash reporting. The binaries are unsigned.
 - **Clean-profile install/upgrade/uninstall has not been executed by a new
-  tester.** The documented commands are the current source of truth, but the
-  acceptance evidence is still missing.
+  tester.** A silent install → launch → uninstall drill on the release artifact
+  was executed on the development machine (see
+  [../VALIDATION.md](../VALIDATION.md)); a machine that never had the toolchain,
+  and an in-place upgrade from an earlier build, are still missing.
 - **Packaged application switching is not implemented.** Packaged/MSIX entries
   are enumerated by AUMID and launched through `shell:AppsFolder\<AUMID>`.
   `launch_or_switch` cannot match a packaged app to an existing window, so a

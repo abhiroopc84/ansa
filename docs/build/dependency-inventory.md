@@ -6,7 +6,7 @@ This file is generated from `Cargo.lock`, `cargo metadata --locked --offline`
 and `scripts/dependencies/review-status.toml`. It is a build/tooling artifact,
 not a legal review or a claim that every locked package is used on every OS.
 
-- Cargo.lock SHA-256 (LF-normalized): `8e1da3c2ae20428109c99bcfe9f88577e1634560cd12025b63bf7ac0b1823d8a`
+- Cargo.lock SHA-256 (LF-normalized): `192ea6195745c08aeb96c448b747d97e11c99fa3f5595c249f317a66a046a4f2`
 - Lock identity normalizes CRLF pairs to LF only; lone CR, UTF-8 and all
   other bytes are preserved. Registry artifact checksums below are raw.
 - Lockfile format: v3
