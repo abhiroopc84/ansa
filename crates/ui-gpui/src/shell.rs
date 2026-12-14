@@ -712,6 +712,7 @@ impl Launcher {
     /// Shows the launcher for `target`, or hides it when it already has focus.
     /// The global shortcut and a bare Windows-key tap both land here, so their
     /// toggle semantics can never drift apart.
+    #[cfg(windows)]
     pub(crate) fn summon_or_dismiss(
         &mut self,
         target: Option<ansa_platform_windows::FocusTarget>,

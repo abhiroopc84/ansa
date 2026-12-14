@@ -22,6 +22,7 @@ pub(crate) enum Recorded {
     Unusable,
 }
 
+#[cfg(windows)]
 static CAMERA: Mutex<Option<KeyGrab>> = Mutex::new(None);
 
 /// Installs the camera. Returns an error string when another camera is already
