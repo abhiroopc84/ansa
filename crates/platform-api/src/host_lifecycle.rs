@@ -290,6 +290,27 @@ impl HostLifecycle {
         }
     }
 
+    /// Requests a frame at the expanded launcher's top edge on the monitor
+    /// under the pointer. Dimensions are already in X11 device pixels.
+    #[cfg(target_os = "linux")]
+    pub fn position_x11_launcher(
+        self,
+        app_id: &str,
+        work: WorkArea,
+        width: f64,
+        height: f64,
+        expanded: f64,
+    ) -> Result<(), String> {
+        if self.backend != HostBackend::X11 {
+            return Err("Not an X11 desktop".into());
+        }
+        let frame = work
+            .fit_centered(width, expanded)
+            .ok_or("Invalid X11 launcher work area")?;
+        crate::window::x11_imp::position_launcher(app_id, frame, height.min(frame.height))
+            .map_err(|error| error.to_string())
+    }
+
     /// Orders the retained launcher in/out, reading visibility back
     /// synchronously on the AppKit thread. Does not activate another
     /// application. Call only with this process's live launcher window handle.
@@ -306,8 +327,24 @@ impl HostLifecycle {
     /// current or main screen), inside its current `visibleFrame`. AppKit
     /// decides Spaces/fullscreen behavior. Does not activate the window.
     #[cfg(target_os = "macos")]
-    pub fn position_macos(self, handle: raw_window_handle::WindowHandle<'_>) -> PositionOutcome {
-        macos::position(handle)
+    pub fn position_macos(
+        self,
+        handle: raw_window_handle::WindowHandle<'_>,
+        width: f64,
+        height: f64,
+        expanded: f64,
+    ) -> PositionOutcome {
+        macos::position(handle, width, height, expanded)
+    }
+
+    /// Resize an AppKit launcher in points without changing its top edge.
+    #[cfg(target_os = "macos")]
+    pub fn resize_macos_launcher(
+        self,
+        handle: raw_window_handle::WindowHandle<'_>,
+        height: f64,
+    ) -> Result<(), &'static str> {
+        macos::resize_height(handle, height)
     }
 
     /// Reads both AppKit key-window and foreground-application state.

@@ -433,14 +433,21 @@ impl HotkeyRegistration {
         binding: HotkeyBinding,
         callback: impl Fn(HotkeyEvent) + Send + 'static,
     ) -> Result<Self, HotkeyError> {
-        let backend = HostBackend::current();
-        let mut lifecycle = Lifecycle::start(binding, Arc::new(Mutex::new(Box::new(callback))));
-        lifecycle.replace(
-            binding,
-            |binding, delivery| native_register(backend, binding, delivery),
-            |_| Ok(()),
-        )?;
-        Ok(Self { backend, lifecycle })
+        let mut registration = Self::suspended(binding, callback);
+        registration.resume()?;
+        Ok(registration)
+    }
+
+    /// Retain the callback even if initial acquisition fails, so setup can
+    /// recover from a conflicting saved chord without restarting the host.
+    pub fn suspended(
+        binding: HotkeyBinding,
+        callback: impl Fn(HotkeyEvent) + Send + 'static,
+    ) -> Self {
+        Self {
+            backend: HostBackend::current(),
+            lifecycle: Lifecycle::start(binding, Arc::new(Mutex::new(Box::new(callback)))),
+        }
     }
 
     /// Validates stored settings. Invalid keys fall back to the default with a
@@ -569,9 +576,9 @@ pub fn availability(backend: HostBackend) -> HotkeyStatus {
         HostBackend::Wayland => HotkeyStatus::Unsupported(
             "Wayland global shortcuts require a GlobalShortcuts portal client; none is implemented. Open Ansa from the desktop instead.",
         ),
-        HostBackend::Headless | HostBackend::Other => HotkeyStatus::Unsupported(
-            "There is no interactive desktop global-shortcut route",
-        ),
+        HostBackend::Headless | HostBackend::Other => {
+            HotkeyStatus::Unsupported("There is no interactive desktop global-shortcut route")
+        }
         _ => HotkeyStatus::Degraded("No working global shortcut has been registered yet"),
     }
 }

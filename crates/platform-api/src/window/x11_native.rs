@@ -209,6 +209,32 @@ pub(crate) fn launcher_follow_workspace(app_id: &str) -> Result<WindowOutcome, W
     }
 }
 
+pub(crate) fn position_launcher(
+    app_id: &str,
+    expanded: crate::host_lifecycle::WorkArea,
+    height: f64,
+) -> Result<(), WindowError> {
+    let context = placement_context()?;
+    let launcher = launcher_id(&context, app_id)?;
+    if !context.supports(context.atoms.net_moveresize_window) {
+        return Err(WindowError::Platform {
+            reason: "The window manager controls X11 launcher placement".into(),
+        });
+    }
+    send_client_message(
+        &context,
+        launcher,
+        context.atoms.net_moveresize_window,
+        [
+            STATIC_GRAVITY | (0b1111 << 8) | (1 << 12),
+            expanded.x.round() as i32 as u32,
+            expanded.y.round() as i32 as u32,
+            expanded.width.round() as u32,
+            height.round() as u32,
+        ],
+    )
+}
+
 fn launcher_id(context: &Context, app_id: &str) -> Result<Window, WindowError> {
     // GPUI 0.2.2's public X11 raw handle panics. It advertises both
     // properties itself; read back a unique match from the managed list.
@@ -1331,6 +1357,11 @@ fn read_state(context: &Context, window: Window) -> Result<X11State, WindowError
 }
 
 fn read_bounds(context: &Context, window: Window) -> Result<WindowBounds, WindowError> {
+    read_client_bounds(context, window)
+        .map(|client| frame_extents(context, window).outer_from_client(client))
+}
+
+fn read_client_bounds(context: &Context, window: Window) -> Result<WindowBounds, WindowError> {
     let geometry = context
         .conn
         .get_geometry(window)
@@ -1343,14 +1374,12 @@ fn read_bounds(context: &Context, window: Window) -> Result<WindowBounds, Window
         .map_err(|error| platform_error("X11 window position query failed", error))?
         .reply()
         .map_err(|error| platform_error("X11 window position query failed", error))?;
-    Ok(
-        frame_extents(context, window).outer_from_client(WindowBounds::new(
-            i32::from(translated.dst_x),
-            i32::from(translated.dst_y),
-            u32::from(geometry.width),
-            u32::from(geometry.height),
-        )),
-    )
+    Ok(WindowBounds::new(
+        i32::from(translated.dst_x),
+        i32::from(translated.dst_y),
+        u32::from(geometry.width),
+        u32::from(geometry.height),
+    ))
 }
 
 fn frame_extents(context: &Context, window: Window) -> FrameExtents {
