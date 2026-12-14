@@ -12,11 +12,11 @@ checked in CI:
 - [`docs/build/dependency-inventory.md`](docs/build/dependency-inventory.md) — human-readable
 - [`docs/build/dependency-inventory.spdx.json`](docs/build/dependency-inventory.spdx.json) — SPDX 2.3-style document
 
-Current lockfile state: **765 packages**, of which **744 are third-party** and 21
+Current lockfile state: **847 packages**, of which **826 are third-party** and 21
 are first-party workspace members. Declared license expressions, in order of
-frequency: `MIT OR Apache-2.0` (343), `MIT` (156), `Apache-2.0 OR MIT` (77),
-`Apache-2.0` (42), `Unicode-3.0` (18), `BSD-3-Clause` (10), `Zlib OR Apache-2.0
-OR MIT` (9), `Unlicense OR MIT` (7), plus smaller groups. 49 entries carry
+frequency: `MIT OR Apache-2.0` (368), `MIT` (179), `Apache-2.0 OR MIT` (66),
+`Apache-2.0` (66), `Unicode-3.0` (22), `Zlib OR Apache-2.0 OR MIT` (20),
+`Unlicense OR MIT` (18), `BSD-3-Clause` (8), plus smaller groups. 42 entries carry
 `NOASSERTION` because the manifest uses a non-SPDX or legacy form; the original
 string is preserved in the inventory.
 
@@ -50,6 +50,14 @@ GitHub Actions.
 | Data | Source | Terms |
 |---|---|---|
 | Emoji and symbol dataset (139 entries, Unicode 16.0) | Unicode Character Database | Unicode License v3 — `crates/emoji/data/LICENSE` (the dataset is pinned by version and checksum; see `crates/emoji/data/README.md`) |
+
+## UI component library
+
+The launcher interface is built with **GPUI Kit 1.0.0** (`gpui-kit`,
+`gpui-component`, `gpui-base` and `gpui-kit-assets`) by Longbridge, licensed
+under Apache-2.0 (<https://github.com/longbridge/gpui-kit>, <https://gpui-kit.com>).
+GPUI Kit's bundled icon set is Lucide (ISC). Full package license metadata is
+recorded in the generated inventory above.
 
 ## Adapted code
 

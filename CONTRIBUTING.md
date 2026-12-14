@@ -57,13 +57,13 @@ update path) need agreement before code, because they change the trust boundary.
 
 ## Development setup
 
-Windows 11 with Rust 1.99.1 (pinned by `rust-toolchain.toml`), the Visual Studio
+Windows 11 with Rust 1.100.1 (pinned by `rust-toolchain.toml`), the Visual Studio
 C++ Build Tools, the Windows SDK, and the native libraries GPUI needs. Full
 instructions, including the Python tooling and the Linux/macOS cross-check
 commands, are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ```powershell
-rustup toolchain install 1.99.1
+rustup toolchain install 1.100.1
 cargo test --workspace --locked
 cargo run --locked -p ansa-desktop
 ```

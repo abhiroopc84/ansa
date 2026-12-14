@@ -2,7 +2,7 @@
 
 use crate::collection_surface as ui;
 use crate::feature_mode::{FeatureMode, SnippetMenuAction};
-use crate::visual::{Icon, Palette};
+use crate::visual::{Icon, Palette, chip};
 use crate::*;
 use gpui::{AnyElement, Div, px};
 
@@ -23,7 +23,7 @@ pub(crate) fn body(launcher: &Launcher, palette: Palette, cx: &mut Context<Launc
                 cx,
             )
             .when_some(row.keyword.as_ref(), |el, keyword| {
-                el.child(ui::badge(keyword.clone(), palette))
+                el.child(chip(keyword.clone(), palette))
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.select_feature_row(index, cx);
@@ -119,13 +119,16 @@ fn preview(row: &crate::views::snippets::SnippetRow, palette: Palette) -> Div {
                     .gap_2()
                     .when_some(row.keyword.as_ref(), |el, keyword| {
                         el.child(ui::section("Keyword", palette))
-                            .child(ui::badge(keyword.clone(), palette))
+                            .child(chip(keyword.clone(), palette))
                     })
                     .when(!row.tags.is_empty(), |el| {
                         el.child(ui::section("Tags", palette)).child(
-                            div().flex().min_w_0().gap_1().overflow_hidden().children(
-                                row.tags.iter().map(|tag| ui::badge(tag.clone(), palette)),
-                            ),
+                            div()
+                                .flex()
+                                .min_w_0()
+                                .gap_1()
+                                .overflow_hidden()
+                                .children(row.tags.iter().map(|tag| chip(tag.clone(), palette))),
                         )
                     }),
             )

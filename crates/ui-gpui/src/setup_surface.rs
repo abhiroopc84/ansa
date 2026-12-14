@@ -5,10 +5,15 @@
 //! rather than boxes, and a footer that carries navigation and progress. Every
 //! state is reachable from the keyboard, and no row is taller than another, so
 //! moving between steps never resizes the card or shifts the content.
+use crate::launcher_view::control;
+use crate::visual::{self, keys};
 use crate::*;
 use ansa_onboarding::Step;
 use daily::{SetupControl as Control, SetupSession};
 use gpui::{Animation, AnimationExt, Div, FontWeight};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::list::ListItem;
 
 /// Card metrics. Rows and insets share one grid: header, body and footer all
 /// resolve their text column to [`INSET`], so rows, hints and keycaps line up.
@@ -17,8 +22,6 @@ const CARD_HEIGHT: f32 = 400.;
 const ROW_HEIGHT: f32 = 48.;
 const INSET: f32 = 20.;
 const HAIRLINE: f32 = 0.1;
-const SELECTION: f32 = 0.07;
-const HOVER: f32 = 0.035;
 const STEP_TOTAL: usize = 3;
 
 /// Fade a freshly built step into place so a transition reads as a change of
@@ -166,19 +169,22 @@ impl Launcher {
                 .gap(px(8.))
                 .when_some(notice, |el, notice| {
                     el.child(
-                        div()
+                        Alert::info("setup-notice", notice)
+                            .xsmall()
                             .mb(px(2.))
-                            .pl(px(10.))
+                            .px(px(10.))
                             .py(px(6.))
+                            .rounded(px(0.))
+                            .border_0()
                             .border_l_2()
                             .border_color(text.opacity(0.4))
+                            .bg(gpui::transparent_black())
                             .text_size(px(11.5))
                             .line_height(px(16.))
-                            .text_color(muted)
-                            .child(notice),
+                            .text_color(muted),
                     )
                 })
-                .child(visual::keys(&live.split('+').collect::<Vec<_>>(), palette))
+                .child(keys(&live.split('+').collect::<Vec<_>>(), palette))
                 .child(
                     div()
                         .max_w(px(440.))
@@ -205,17 +211,20 @@ impl Launcher {
             _ => div()
                 .when_some(notice, |el, notice| {
                     el.child(
-                        div()
-                            .mx(px(INSET))
-                            .mb(px(10.))
-                            .pl(px(10.))
-                            .py(px(7.))
-                            .border_l_2()
-                            .border_color(text.opacity(0.4))
-                            .text_size(px(11.5))
-                            .line_height(px(16.))
-                            .text_color(muted)
-                            .child(notice),
+                        div().mx(px(INSET)).mb(px(10.)).child(
+                            Alert::info("setup-notice", notice)
+                                .xsmall()
+                                .px(px(10.))
+                                .py(px(7.))
+                                .rounded(px(0.))
+                                .border_0()
+                                .border_l_2()
+                                .border_color(text.opacity(0.4))
+                                .bg(gpui::transparent_black())
+                                .text_size(px(11.5))
+                                .line_height(px(16.))
+                                .text_color(muted),
+                        ),
                     )
                 })
                 .into_any_element(),
@@ -305,69 +314,74 @@ impl Launcher {
                         Some("Skip with a recorded note".to_owned()),
                     ),
                 };
-                let row = div()
-                    .id((control.id(), index))
+                let row = ListItem::new((control.id(), index))
+                    .selected(selected)
+                    .accessibility_label(title.clone())
                     .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .px(px(INSET - 8.))
-                    .mx(px(8.))
                     .h(px(ROW_HEIGHT))
+                    .mx(px(8.))
+                    .px(px(INSET - 8.))
+                    .py(px(0.))
                     .rounded(px(10.))
                     .cursor_pointer()
                     .when_else(
                         selected,
-                        |el| el.bg(text.opacity(SELECTION)).border_1().border_color(line),
+                        |el| el.border_1().border_color(line),
                         |el| {
                             el.bg(text.opacity(0.03))
                                 .border(px(1.))
                                 .border_color(gpui::transparent_black())
                         },
                     )
-                    .when(!selected, |el| el.hover(|el| el.bg(text.opacity(HOVER))))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.setup_activate_control(control, window, cx)
                     }))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .w_full()
                             .flex()
-                            .flex_col()
-                            .gap(px(1.))
+                            .items_center()
+                            .gap(px(12.))
                             .child(
                                 div()
-                                    .truncate()
-                                    .text_size(px(13.5))
-                                    .line_height(px(18.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(text)
-                                    .child(title.clone()),
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(1.))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(13.5))
+                                            .line_height(px(18.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(text)
+                                            .child(title.clone()),
+                                    )
+                                    .when_some(hint, |el, hint| {
+                                        el.child(
+                                            div()
+                                                .truncate()
+                                                .text_size(px(11.5))
+                                                .line_height(px(15.))
+                                                .text_color(muted)
+                                                .child(hint),
+                                        )
+                                    }),
                             )
-                            .when_some(hint, |el, hint| {
-                                el.child(
+                            .when_some(chord, |el, chord| {
+                                el.child(keys(&chord.split('+').collect::<Vec<_>>(), palette))
+                            })
+                            // The dot column is always reserved so keycaps keep one
+                            // right-aligned column whether or not a row is selected.
+                            .child(
+                                div().w(px(10.)).flex_none().flex().justify_center().child(
                                     div()
-                                        .truncate()
-                                        .text_size(px(11.5))
-                                        .line_height(px(15.))
-                                        .text_color(muted)
-                                        .child(hint),
-                                )
-                            }),
-                    )
-                    .when_some(chord, |el, chord| {
-                        el.child(visual::keys(&chord.split('+').collect::<Vec<_>>(), palette))
-                    })
-                    // The dot column is always reserved so keycaps keep one
-                    // right-aligned column whether or not a row is selected.
-                    .child(
-                        div().w(px(10.)).flex_none().flex().justify_center().child(
-                            div()
-                                .size(px(7.))
-                                .rounded_full()
-                                .when(selected, |el| el.bg(text.opacity(0.85))),
-                        ),
+                                        .size(px(7.))
+                                        .rounded_full()
+                                        .when(selected, |el| el.bg(text.opacity(0.85))),
+                                ),
+                            ),
                     );
                 #[cfg(feature = "upstream-candidate")]
                 let row = row
@@ -460,25 +474,28 @@ impl Launcher {
                         0.15
                     }))
             }));
-        let footer_control = |id: &'static str, control: Control, name: &'static str| {
-            let focused_here = focused == Some(control);
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(8.))
+        let footer_control = |id: &'static str, action: Control, name: &'static str| {
+            let focused_here = focused == Some(action);
+            control(id, palette, cx)
                 .h(px(24.))
                 .rounded(px(6.))
-                .cursor_pointer()
+                .px(px(8.))
                 .text_size(px(12.))
                 .text_color(if focused_here { text } else { muted })
                 .when(focused_here, |el| el.bg(text.opacity(0.12)))
-                .hover(|el| el.bg(text.opacity(0.08)))
+                .accessibility_label(name)
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.setup_activate_control(control, window, cx);
+                    this.setup_activate_control(action, window, cx);
                 }))
-                .child(name)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(12.))
+                        .text_color(if focused_here { text } else { muted })
+                        .child(name),
+                )
         };
         let footer = div()
             .flex_none()
@@ -491,31 +508,34 @@ impl Launcher {
             .gap(px(10.))
             .child(progress)
             .when(step != Step::Welcome, |el| {
+                let focused_here = focused == Some(Control::Close);
+                let back = setup.back_label();
                 el.child(
-                    div()
-                        .id("setup-close")
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .px(px(8.))
+                    control("setup-close", palette, cx)
                         .h(px(24.))
                         .rounded(px(6.))
-                        .cursor_pointer()
+                        .px(px(8.))
                         .text_size(px(12.))
-                        .text_color(if focused == Some(Control::Close) {
-                            text
-                        } else {
-                            muted
-                        })
-                        .when(focused == Some(Control::Close), |el| {
-                            el.bg(text.opacity(0.12))
-                        })
-                        .hover(|el| el.bg(text.opacity(0.08)))
+                        .text_color(if focused_here { text } else { muted })
+                        .when(focused_here, |el| el.bg(text.opacity(0.12)))
+                        .accessibility_label(back)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.setup_activate_control(Control::Close, window, cx);
                         }))
-                        .child(setup.back_label())
-                        .child(visual::keys(&["Esc"], palette)),
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(if focused_here { text } else { muted })
+                                        .child(back),
+                                )
+                                .child(keys(&["Esc"], palette)),
+                        ),
                 )
             })
             .when(
@@ -528,24 +548,38 @@ impl Launcher {
             )
             .child(div().flex_1())
             .when(!setup.recording, |el| {
-                el.when_some(focused, |el, control| {
+                el.when_some(focused, |el, action| {
+                    let label = if action == Control::Close && step != Step::Welcome {
+                        setup.back_label()
+                    } else {
+                        footer_label(step, action)
+                    };
                     el.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
+                        control("setup-focused-action", palette, cx)
+                            .h(px(24.))
+                            .rounded(px(6.))
+                            .px(px(0.))
+                            .text_color(text)
+                            .accessibility_label(label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.setup_activate_control(action, window, cx);
+                            }))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(text)
-                                    .child(if control == Control::Close && step != Step::Welcome {
-                                        setup.back_label()
-                                    } else {
-                                        footer_label(step, control)
-                                    }),
-                            )
-                            .child(visual::keys(&["Enter"], palette)),
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_end()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(text)
+                                            .child(label),
+                                    )
+                                    .child(keys(&["Enter"], palette)),
+                            ),
                     )
                 })
             });

@@ -17,14 +17,14 @@ source. If you only want to *use* Ansa, see [INSTALLATION.md](INSTALLATION.md).
 
 | Requirement | Notes |
 |---|---|
-| Rust **1.99.1** | Pinned by `rust-toolchain.toml`. Do not float the repository on stable; the GPUI 0.2.2 pin depends on it. |
+| Rust **1.100.1** | Pinned by `rust-toolchain.toml`. Do not float the repository on stable; the GPUI 0.3.0 pin depends on it. |
 | Visual Studio C++ Build Tools + Windows SDK | Linker, and `rc.exe` for the icon/version resource. |
 | A Direct3D-capable GPU and driver | The renderer needs one; software Vulkan/RDP sessions may fail. |
 | Python 3.11+ (stdlib only) | Only for the repository's validators and packaging helpers. |
 | Inno Setup 6 (optional) | Only to build the installer: `winget install JRSoftware.InnoSetup`. |
 
 ```powershell
-rustup toolchain install 1.99.1 --component rustfmt clippy
+rustup toolchain install 1.100.1 --component rustfmt clippy
 ```
 
 ## Build the launcher

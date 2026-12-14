@@ -26,7 +26,7 @@ use gpui::{
 };
 use std::path::PathBuf;
 
-use launcher_view::{Caption, control, empty_state, icon_control};
+use launcher_view::{control, empty_state, icon_control};
 use visual::{Icon, Palette, icon, keys};
 
 #[cfg(windows)]
@@ -37,6 +37,7 @@ mod clipboard_surface;
 mod collection_editor;
 mod collection_surface;
 mod compat;
+mod component_theme;
 mod daily;
 mod dispatch;
 mod feature_mode;
@@ -98,7 +99,7 @@ pub fn about_text() -> String {
          A little less friction. A little more flow.\n\n\
          A free, open-source, local-first keyboard launcher for Windows. Rust core, \
          native renderer, no webview, no account and no query telemetry.\n\n\
-         Apache-2.0 · GPUI 0.2.2 · Windows 11 x64\n\n\
+         Apache-2.0 · GPUI 0.3.0 + GPUI Kit 1.0.0 · Windows 11 x64\n\n\
          Project        https://github.com/ansalabs/ansa\n\
          Documentation  https://github.com/ansalabs/ansa/tree/main/docs\n\
          Report an issue  https://github.com/ansalabs/ansa/issues/new/choose\n\

@@ -3,7 +3,7 @@
 use crate::collection_surface as ui;
 use crate::feature_mode::{FeatureMode, ScriptMenuAction, quote_arguments};
 use crate::views::scripts::{ConsoleStream, ScriptRow, ScriptsMode};
-use crate::visual::{Icon, Palette};
+use crate::visual::{Icon, Palette, chip};
 use crate::*;
 use gpui::{AnyElement, Div, SharedString, px};
 
@@ -28,7 +28,7 @@ pub(crate) fn body(launcher: &Launcher, palette: Palette, cx: &mut Context<Launc
                 launcher,
                 cx,
             )
-            .when(row.running, |el| el.child(ui::badge("Running", palette)))
+            .when(row.running, |el| el.child(chip("Running", palette)))
             .on_click(cx.listener(
                 move |this, event: &gpui::ClickEvent, window, cx| {
                     this.select_feature_row(index, cx);
@@ -168,7 +168,7 @@ fn detail(
                 .justify_between()
                 .gap_2()
                 .child(ui::section("Output", palette))
-                .child(ui::badge(status, palette)),
+                .child(chip(status, palette)),
         )
         .child(
             div()

@@ -198,13 +198,17 @@ macro_rules! icons {
             fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
                 let bytes: &[u8] = match path {
                     $($path => include_bytes!(concat!("../assets/icons/", $path, ".svg")),)+
-                    _ => return Ok(None),
+                    // GPUI Kit components draw bundled Lucide icons such as
+                    // `icons/search.svg` from their own embedded catalog.
+                    _ => return gpui_kit::assets::Assets.load(path),
                 };
                 Ok(Some(Cow::Borrowed(bytes)))
             }
 
             fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-                Ok([$($path),+].into_iter().filter(|name| name.starts_with(path)).map(Into::into).collect())
+                let mut paths: Vec<SharedString> = [$($path),+].into_iter().filter(|name| name.starts_with(path)).map(Into::into).collect();
+                paths.extend(gpui_kit::assets::Assets.list(path)?);
+                Ok(paths)
             }
         }
     };
@@ -433,19 +437,22 @@ pub(crate) fn inline_app_icon(
 }
 
 pub(crate) fn keys(labels: &[&str], palette: Palette) -> Div {
+    use gpui_kit::component::kbd::Kbd;
+
     div()
         .flex()
         .items_center()
         .gap(px(2.))
         .flex_none()
         .children(labels.iter().map(|label| {
-            div()
+            Kbd::label((*label).to_string())
                 .flex()
                 .items_center()
                 .justify_center()
                 .h(px(20.))
                 .min_w(px(20.))
                 .px_1()
+                .py(px(0.))
                 .rounded(px(5.))
                 .border_1()
                 .border_color(palette.theme.border)
@@ -455,8 +462,33 @@ pub(crate) fn keys(labels: &[&str], palette: Palette) -> Div {
                 .text_size(px(11.))
                 .line_height(px(13.))
                 .text_color(palette.theme.muted_text)
-                .child(label.to_string())
+                .into_any_element()
         }))
+}
+
+/// Small metadata chip (keywords, counts, statuses) built from GPUI Kit's Tag.
+pub(crate) fn chip(
+    label: impl Into<SharedString>,
+    palette: Palette,
+) -> gpui_kit::component::tag::Tag {
+    use gpui_kit::component::tag::Tag;
+
+    Tag::secondary()
+        .outline()
+        .h(px(20.))
+        .max_w(px(120.))
+        .px(px(8.))
+        .py(px(2.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(palette.theme.border)
+        .bg(palette.key)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .text_color(palette.subtle)
+        .truncate()
+        .child(label.into())
 }
 
 pub(crate) fn section(label: impl Into<SharedString>, palette: Palette) -> Div {

@@ -1,47 +1,14 @@
 //! Shared launcher chrome for the Snippets and Scripts collections.
 
+use crate::launcher_view::{control, empty_state};
 use crate::visual::{Icon, Palette, icon, keys, tile};
 use crate::*;
-use gpui::{Animation, AnimationExt, AnyElement, Div, ScrollHandle, SharedString, Stateful, px};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum HoverTarget {
-    Button(&'static str),
-    Row(usize),
-}
-
-fn hover_surface(
-    control: Stateful<Div>,
-    target: HoverTarget,
-    launcher: &Launcher,
-    palette: Palette,
-    cx: &mut Context<Launcher>,
-) -> Stateful<Div> {
-    control
-        .relative()
-        .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-            if *over {
-                this.collection_hover = Some(target);
-            } else if this.collection_hover == Some(target) {
-                this.collection_hover = None;
-            }
-            cx.notify();
-        }))
-        .when(launcher.collection_hover == Some(target), |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(6.))
-                    .bg(palette.hover)
-                    .with_animation(
-                        "collection-hover",
-                        Animation::new(std::time::Duration::from_millis(120)),
-                        |el, progress| el.opacity(0.8 * progress),
-                    ),
-            )
-        })
-}
+use gpui::{
+    AnyElement, App, ClickEvent, Div, IntoElement, MouseButton, MouseDownEvent, RenderOnce,
+    ScrollHandle, Stateful, Window, px,
+};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::list::ListItem;
 
 pub(crate) fn split(list: impl IntoElement, detail: impl IntoElement) -> Div {
     div()
@@ -66,7 +33,7 @@ pub(crate) fn list(
     count: usize,
     scroll: &ScrollHandle,
     palette: Palette,
-    rows: impl IntoIterator<Item = Stateful<Div>>,
+    rows: impl IntoIterator<Item = CollectionRow>,
 ) -> Stateful<Div> {
     div()
         .id(label)
@@ -106,61 +73,131 @@ pub(crate) fn list(
         )
 }
 
+/// Fluent builder for a collection row. Callers may append trailing badges and
+/// attach click handlers; the row itself renders as a GPUI Kit `ListItem` with
+/// all children in a single flex row.
+type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+type MouseDownHandler = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
+
+#[derive(IntoElement)]
+pub(crate) struct CollectionRow {
+    index: usize,
+    selected: bool,
+    glyph: Icon,
+    name: String,
+    subtitle: String,
+    palette: Palette,
+    children: Vec<AnyElement>,
+    on_click: Option<ClickHandler>,
+    on_mouse_down: Vec<(MouseButton, MouseDownHandler)>,
+}
+
+impl CollectionRow {
+    pub(crate) fn child(mut self, child: impl IntoElement) -> Self {
+        self.children.push(child.into_any_element());
+        self
+    }
+
+    pub(crate) fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn on_mouse_down(
+        mut self,
+        button: MouseButton,
+        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_mouse_down.push((button, Box::new(handler)));
+        self
+    }
+}
+
+impl RenderOnce for CollectionRow {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let Self {
+            index,
+            selected,
+            glyph,
+            name,
+            subtitle,
+            palette,
+            children,
+            on_click,
+            on_mouse_down,
+        } = self;
+        let mut item = ListItem::new(("collection-item", index))
+            .selected(selected)
+            .h(px(44.))
+            .flex_none()
+            .gap_2()
+            .px_2()
+            .py(px(0.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .active(|el| el.bg(palette.field))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(tile(glyph, 28., palette).relative())
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_sm().truncate().child(name))
+                            .when(!subtitle.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(palette.subtle)
+                                        .truncate()
+                                        .child(subtitle),
+                                )
+                            }),
+                    )
+                    .children(children),
+            );
+        if let Some(handler) = on_click {
+            item = item.on_click(move |event, window, cx| handler(event, window, cx));
+        }
+        for (button, handler) in on_mouse_down {
+            item = item.on_mouse_down(button, move |event, window, cx| handler(event, window, cx));
+        }
+        item
+    }
+}
+
 pub(crate) fn row(
     index: usize,
     selected: bool,
     glyph: Icon,
     text: (&str, &str),
     palette: Palette,
-    launcher: &Launcher,
-    cx: &mut Context<Launcher>,
-) -> Stateful<Div> {
+    _launcher: &Launcher,
+    _cx: &mut Context<Launcher>,
+) -> CollectionRow {
     let (name, subtitle) = text;
-    let control = div()
-        .id(("collection-item", index))
-        .h(px(44.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(px(7.))
-        .cursor_pointer()
-        .when(selected, |el| el.bg(palette.theme.surface_raised))
-        .active(|el| el.bg(palette.field));
-    hover_surface(control, HoverTarget::Row(index), launcher, palette, cx)
-        .child(tile(glyph, 28., palette).relative())
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(div().text_sm().truncate().child(name.to_owned()))
-                .when(!subtitle.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.subtle)
-                            .truncate()
-                            .child(subtitle.to_owned()),
-                    )
-                }),
-        )
-}
-
-pub(crate) fn badge(label: impl Into<SharedString>, palette: Palette) -> Div {
-    div()
-        .max_w(px(120.))
-        .rounded(px(5.))
-        .bg(palette.key)
-        .px_2()
-        .py(px(2.))
-        .text_xs()
-        .text_color(palette.subtle)
-        .truncate()
-        .child(label.into())
+    CollectionRow {
+        index,
+        selected,
+        glyph,
+        name: name.to_owned(),
+        subtitle: subtitle.to_owned(),
+        palette,
+        children: Vec::new(),
+        on_click: None,
+        on_mouse_down: Vec::new(),
+    }
 }
 
 pub(crate) fn heading(glyph: Icon, name: &str, palette: Palette) -> Div {
@@ -196,20 +233,10 @@ pub(crate) fn empty(
         .pb_6()
         .px_5()
         .text_center()
-        .child(tile(glyph, 44., palette))
         .child(
-            div()
-                .text_size(px(16.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .max_w(px(330.))
-                .text_size(px(13.))
-                .line_height(px(19.))
-                .text_color(palette.subtle)
-                .child(description),
+            empty_state(glyph, title, description, palette)
+                .flex_none()
+                .h_auto(),
         )
 }
 
@@ -218,26 +245,27 @@ pub(crate) fn button(
     label: &str,
     shortcut: &[&str],
     palette: Palette,
-    launcher: &Launcher,
+    _launcher: &Launcher,
     cx: &mut Context<Launcher>,
-) -> Stateful<Div> {
-    let control = div()
-        .id(id)
-        .h(px(28.))
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .rounded(px(6.))
+) -> Button {
+    control(id, palette, cx)
+        .text_color(palette.theme.text)
         .cursor_pointer()
-        .active(|el| el.bg(palette.key))
-        .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM);
-    hover_surface(control, HoverTarget::Button(id), launcher, palette, cx)
-        .child(div().relative().child(label.to_owned()))
-        .when(!shortcut.is_empty(), |el| {
-            el.child(keys(shortcut, palette).relative())
-        })
+        .active(|style| style.bg(palette.key))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_start()
+                .gap_2()
+                .text_size(px(12.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(div().relative().child(label.to_owned()))
+                .when(!shortcut.is_empty(), |el| {
+                    el.child(keys(shortcut, palette).relative())
+                }),
+        )
 }
 
 pub(crate) fn create_button(
@@ -245,7 +273,7 @@ pub(crate) fn create_button(
     snippet: bool,
     palette: Palette,
     cx: &mut Context<Launcher>,
-) -> Stateful<Div> {
+) -> Button {
     button(
         "create-collection-entry",
         if snippet {
@@ -471,26 +499,30 @@ pub(crate) fn actions(
                         } else {
                             palette.theme.text
                         };
-                        div()
-                            .id(("collection-action", index))
+                        ListItem::new(("collection-action", index))
+                            .selected(index == selected)
                             .h(px(31.))
-                            .flex()
-                            .items_center()
-                            .gap_2()
                             .px_2()
+                            .py(px(0.))
+                            .gap_2()
                             .rounded(px(6.))
-                            .when(index == selected, |el| el.bg(palette.theme.surface_raised))
-                            .hover(|el| el.bg(palette.hover))
                             .cursor_pointer()
                             .text_sm()
                             .text_color(color)
-                            .child(icon(
-                                glyph,
-                                15.,
-                                if danger { color } else { palette.subtle },
-                            ))
-                            .child(div().flex_1().child(label))
-                            .when(index == selected, |el| el.child(keys(&["↵"], palette)))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(icon(
+                                        glyph,
+                                        15.,
+                                        if danger { color } else { palette.subtle },
+                                    ))
+                                    .child(div().flex_1().child(label))
+                                    .when(index == selected, |el| el.child(keys(&["↵"], palette))),
+                            )
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.local.snippet_menu.is_some() {
                                     this.local.snippet_menu = Some(index);

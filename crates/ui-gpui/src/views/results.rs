@@ -6,6 +6,7 @@
 use crate::result_groups::ResultSlot;
 use crate::visual::{MONO, ROW_HEIGHT, ROW_HEIGHT_METADATA, ScrollThumb, highlight, section};
 use crate::*;
+use gpui_kit::component::list::ListItem;
 
 pub(crate) const LIST_INSET: f32 = 8.;
 const ROW_PADDING: f32 = 10.;
@@ -208,23 +209,8 @@ impl Launcher {
             Some(description) => format!("{title}. {description}"),
             None => title.clone(),
         };
-        let row = div()
-            .id(SharedString::from(format!("result-body:{command_id}")))
-            .size_full()
-            .flex()
-            .items_center()
-            .line_height(px(18.))
-            .gap(px(ROW_GAP))
-            .px(px(ROW_PADDING))
-            .rounded(px(8.))
-            // A low-opacity accent wash reads as "keyboard selection" without
-            // detaching the row from the panel the way a saturated fill does.
-            .when(selected, |el| el.bg(theme.accent.opacity(0.16)))
-            // Hover is never layered on top of the selection highlight.
-            .when(!selected, |el| {
-                el.hover(move |style| style.bg(palette.hover))
-            })
-            .cursor_pointer()
+        let row = ListItem::new(SharedString::from(format!("result-body:{command_id}")))
+            .selected(selected)
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.panel.is_none()
                     && !this.is_composing(cx)
@@ -269,74 +255,84 @@ impl Launcher {
                     this.execute_primary(window, cx);
                 }
             }))
-            .child(artwork)
+            .size_full()
+            .line_height(px(18.))
+            .py(px(0.))
+            .px(px(ROW_PADDING))
+            .rounded(px(8.))
+            .cursor_pointer()
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .w_full()
                     .flex()
-                    .flex_col()
-                    .justify_center()
+                    .items_center()
+                    .gap(px(ROW_GAP))
+                    .child(artwork)
                     .child(
                         div()
-                            .w(text_width)
+                            .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .text_size(px(14.))
-                            .line_height(px(18.))
-                            .child(highlight(title, self.engine.query(), palette.accent_text)),
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .w(text_width)
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .line_height(px(18.))
+                                    .child(highlight(
+                                        title,
+                                        self.engine.query(),
+                                        palette.accent_text,
+                                    )),
+                            )
+                            .when_some(description, |el, description| {
+                                el.child(
+                                    div()
+                                        .mt(px(1.))
+                                        .w(text_width)
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(11.))
+                                        .line_height(px(14.))
+                                        .text_color(palette.subtle)
+                                        .child(description),
+                                )
+                            }),
                     )
-                    .when_some(description, |el, description| {
-                        el.child(
-                            div()
-                                .mt(px(1.))
-                                .w(text_width)
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(11.))
-                                .line_height(px(14.))
-                                .text_color(palette.subtle)
-                                .child(description),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(12.))
-                    .text_color(palette.subtle)
-                    .when(pinned, |el| el.child(icon(Icon::Pin, 14., theme.accent)))
-                    .when_some(command.alias.clone(), |el, alias| {
-                        el.child(
-                            div()
-                                .h(px(20.))
-                                .px(px(6.))
-                                .rounded(px(5.))
-                                .bg(palette.key)
-                                .font_family(MONO)
-                                .text_size(px(11.))
-                                .line_height(px(20.))
-                                .max_w(px(ALIAS_WIDTH))
-                                .truncate()
-                                .child(alias),
-                        )
-                    })
-                    .when(show_category, |el| {
-                        el.child(
-                            div()
-                                .w(px(CATEGORY_WIDTH))
-                                .text_right()
-                                .child(presentation.category),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap_2()
+                            .text_size(px(12.))
+                            .text_color(palette.subtle)
+                            .when(pinned, |el| el.child(icon(Icon::Pin, 14., theme.accent)))
+                            .when_some(command.alias.clone(), |el, alias| {
+                                el.child(
+                                    crate::visual::chip(alias, palette)
+                                        .max_w(px(ALIAS_WIDTH))
+                                        .font_family(MONO)
+                                        .line_height(px(20.)),
+                                )
+                            })
+                            .when(show_category, |el| {
+                                el.child(
+                                    div()
+                                        .w(px(CATEGORY_WIDTH))
+                                        .text_right()
+                                        .child(presentation.category),
+                                )
+                            }),
+                    ),
             );
         #[cfg(feature = "upstream-candidate")]
         let row = row
+            .accessibility_label(label)
             .role(Role::ListItem)
-            .aria_label(label)
             .aria_selected(selected)
             .aria_position_in_set(index);
         div()

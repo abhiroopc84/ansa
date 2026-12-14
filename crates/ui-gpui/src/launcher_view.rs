@@ -1,22 +1,44 @@
 use super::*;
-use gpui::{Div, FontWeight, Hsla, SharedString, Stateful, div};
-use visual::{Icon, Palette, SANS, command_tile, icon, keys, tile};
+use gpui::{App, Div, FontWeight, Hsla, SharedString, div, px};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle};
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::{FocusableExt as _, Sizable as _};
+use visual::{Icon, Palette, command_tile, icon, keys, tile};
 
-pub(super) fn control(id: impl Into<gpui::ElementId>, palette: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_none()
-        .gap(px(6.))
+/// The shared ghost/action button look used by the launcher chrome.
+pub(super) fn control(id: impl Into<gpui::ElementId>, palette: Palette, cx: &App) -> Button {
+    let theme = palette.theme;
+    let variant = ButtonCustomVariant::new(cx)
+        .color(theme.background.opacity(0.0))
+        .foreground(theme.muted_text)
+        .hover_foreground(theme.text)
+        .hover(palette.hover)
+        .active(theme.surface_raised)
+        .shadow(false);
+    Button::new(id)
+        .custom(variant)
+        .small()
+        .rounded(px(6.))
         .h(px(28.))
         .px_2()
-        .rounded(px(6.))
+        .flex_none()
         .cursor_pointer()
-        .text_color(palette.theme.muted_text)
-        .hover(|style| style.bg(palette.hover).text_color(palette.theme.text))
-        .active(|style| style.bg(palette.theme.surface_raised))
+        .focus_ring(false)
+        .tab_stop(false)
+}
+
+/// Attach a GPUI Kit tooltip through GPUI's native tooltip host.
+///
+/// Native tooltips work whether or not the component Root is mounted (Linux
+/// keeps its own frameless client-decorated root), and render the same themed
+/// bubble as managed component tooltips.
+pub(crate) fn with_tooltip(mut button: Button, label: impl Into<SharedString>) -> Button {
+    let label = label.into();
+    <Button as gpui::InteractiveElement>::interactivity(&mut button).tooltip(move |window, cx| {
+        gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+    });
+    button
 }
 
 pub(super) fn icon_control(
@@ -24,10 +46,11 @@ pub(super) fn icon_control(
     glyph: Icon,
     color: Hsla,
     palette: Palette,
-) -> Stateful<Div> {
-    control(id, palette)
+    cx: &App,
+) -> Button {
+    control(id, palette, cx)
         .size(px(28.))
-        .px_0()
+        .px(px(0.))
         .child(icon(glyph, 16., color))
 }
 
@@ -36,29 +59,37 @@ pub(super) fn empty_state(
     title: &str,
     description: impl Into<SharedString>,
     palette: Palette,
-) -> Div {
-    div()
+) -> Empty {
+    Empty::new()
         .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
+        .flex_1()
+        .border_0()
+        .p_0()
+        .gap_0()
         .justify_center()
-        .px_8()
+        .items_center()
         .text_center()
-        .child(div().mb_3().child(tile(glyph, 40., palette)))
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .child(title.to_owned()),
-        )
-        .child(
-            div()
-                .mt_1()
-                .max_w(px(300.))
-                .text_size(px(12.5))
-                .line_height(px(19.))
-                .text_color(palette.theme.muted_text)
-                .child(description.into()),
+        .header(
+            EmptyHeader::new()
+                .gap_2()
+                .items_center()
+                .media(EmptyMedia::new().mb_0().child(tile(glyph, 40., palette)))
+                .title(
+                    EmptyTitle::new()
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title.to_owned()),
+                )
+                .description(
+                    EmptyDescription::new()
+                        .mt_1()
+                        .max_w(px(300.))
+                        .text_size(px(12.5))
+                        .line_height(px(19.))
+                        .text_color(palette.theme.muted_text)
+                        .child(description.into()),
+                ),
         )
 }
 
@@ -231,69 +262,69 @@ impl Launcher {
                                 | ActionId::WindowManagementSettings => Icon::Settings,
                                 ActionId::DuplicateWindowCommand => Icon::Copy,
                             };
-                            let row = div()
-                                .id(SharedString::from(format!(
-                                    "action:{}:{}:{}",
-                                    action_slug(action),
-                                    token.invocation(),
-                                    token.revision()
-                                )))
-                                .h(px(32.))
-                                .px_2()
-                                .rounded(px(6.))
-                                .flex()
-                                .items_center()
-                                .gap(px(10.))
-                                .text_size(px(13.))
-                                .line_height(px(19.5))
-                                .when(selected, |el| el.bg(theme.surface_raised))
-                                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                                    if this.is_composing(cx) {
-                                        return;
-                                    }
-                                    if let Some(panel) = this.panel.as_mut()
-                                        && panel.target().token() == token
-                                        && panel.selected_id() != Some(action)
-                                        && panel
-                                            .visible_entries()
-                                            .get(index)
-                                            .is_some_and(|entry| entry.id == action)
-                                    {
-                                        panel.select_index(index);
-                                        cx.notify();
-                                    }
-                                }))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if this
-                                        .panel
-                                        .as_ref()
-                                        .is_some_and(|panel| panel.target() == &target)
-                                    {
-                                        this.execute_panel(Some(action), window, cx);
-                                    }
-                                }))
-                                .child(icon(glyph, 16., theme.muted_text))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .child(entry.title.clone()),
-                                )
-                                .when_some(entry.shortcut.as_deref(), |el, shortcut| {
-                                    let labels: Vec<_> = if shortcut == "Enter" {
-                                        vec!["↵"]
-                                    } else {
-                                        shortcut.split('+').collect()
-                                    };
-                                    el.child(keys(&labels, palette))
-                                });
-                            #[cfg(feature = "upstream-candidate")]
-                            let row = row
-                                .role(Role::MenuItem)
-                                .aria_label(entry.title.clone())
-                                .aria_position_in_set(index);
-                            row
+                            ListItem::new(SharedString::from(format!(
+                                "action:{}:{}:{}",
+                                action_slug(action),
+                                token.invocation(),
+                                token.revision()
+                            )))
+                            .selected(selected)
+                            .cursor_pointer()
+                            .accessibility_label(entry.title.clone())
+                            .h(px(32.))
+                            .px(px(8.))
+                            .py(px(0.))
+                            .rounded(px(6.))
+                            .text_size(px(13.))
+                            .line_height(px(19.5))
+                            .on_mouse_enter(cx.listener(move |this, _, _, cx| {
+                                if this.is_composing(cx) {
+                                    return;
+                                }
+                                if let Some(panel) = this.panel.as_mut()
+                                    && panel.target().token() == token
+                                    && panel.selected_id() != Some(action)
+                                    && panel
+                                        .visible_entries()
+                                        .get(index)
+                                        .is_some_and(|entry| entry.id == action)
+                                {
+                                    panel.select_index(index);
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if this
+                                    .panel
+                                    .as_ref()
+                                    .is_some_and(|panel| panel.target() == &target)
+                                {
+                                    this.execute_panel(Some(action), window, cx);
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.))
+                                    .child(icon(glyph, 16., theme.muted_text))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(entry.title.clone()),
+                                    )
+                                    .when_some(entry.shortcut.as_deref(), |el, shortcut| {
+                                        let labels: Vec<_> = if shortcut == "Enter" {
+                                            vec!["↵"]
+                                        } else {
+                                            shortcut.split('+').collect()
+                                        };
+                                        el.child(keys(&labels, palette))
+                                    }),
+                            )
                         }),
                 )
                 .when(panel.visible_entries().is_empty(), |el| {
@@ -319,23 +350,5 @@ impl Launcher {
                 .child(icon(Icon::Search, 14., palette.subtle))
                 .child(div().flex_1().min_w_0().child(self.action_input.clone())),
         )
-    }
-}
-
-pub(super) struct Caption<T = &'static str>(pub T, pub Theme);
-
-impl<T: Clone + Into<SharedString> + 'static> Render for Caption<T> {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_2()
-            .py_1()
-            .rounded(px(6.))
-            .bg(self.1.surface)
-            .border_1()
-            .border_color(self.1.border)
-            .font_family(SANS)
-            .text_size(px(12.))
-            .text_color(self.1.text)
-            .child(self.0.clone().into())
     }
 }

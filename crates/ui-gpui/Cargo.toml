@@ -16,6 +16,7 @@ upstream-candidate = ["ansa-ui-components/upstream-candidate"]
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
+gpui-kit.workspace = true
 async-channel = "=2.5.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 ansa-ui-components = { path = "../ui-components" }

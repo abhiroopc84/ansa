@@ -8,6 +8,10 @@ use ansa_platform_api::window::management::{self, Preferences, PresetGeometry, R
 use ansa_platform_api::window::{WindowOutcome, WorkArea};
 use ansa_platform_windows::{HotkeyRegistration, ShortcutChord};
 use gpui::{Div, FontWeight, KeyDownEvent};
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::{FocusableExt as _, Sizable as _};
 
 use crate::visual::{self, Palette};
 use crate::*;
@@ -1450,6 +1454,7 @@ pub(crate) fn render(
                                         "Record"
                                     },
                                     palette,
+                                    cx,
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
@@ -1468,7 +1473,7 @@ pub(crate) fn render(
                                 )),
                             )
                             .child(
-                                button("clear-window-hotkey", "Clear", palette).on_click(
+                                button("clear-window-hotkey", "Clear", palette, cx).on_click(
                                     cx.listener(move |this, _, window, cx| {
                                         this.form_inputs[index]
                                             .update(cx, |input, cx| input.clear(window, cx));
@@ -1484,21 +1489,33 @@ pub(crate) fn render(
                 .iter()
                 .enumerate()
                 .map(|(index, (label, enabled))| {
-                    button(
-                        ("window-editor-toggle", index),
-                        format!(
-                            "{}  {label} · Alt+{}",
-                            if *enabled { "✓" } else { "○" },
-                            index + 1
-                        ),
-                        palette,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(editor) = this.local.window_config.editor.as_mut() {
-                            editor.toggle(index);
-                            cx.notify();
-                        }
-                    }))
+                    let title = format!(
+                        "{}  {label} · Alt+{}",
+                        if *enabled { "✓" } else { "○" },
+                        index + 1
+                    );
+                    // A text toggle row: `.toggled` exposes the checked state
+                    // without Button's selected paint suppressing the row's hover
+                    // surface, so the exact "✓/○ label · Alt+N" look stays.
+                    button_base(("window-editor-toggle", index), palette, cx)
+                        .toggled(*enabled)
+                        .accessibility_label(title.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(editor) = this.local.window_config.editor.as_mut() {
+                                editor.toggle(index);
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_start()
+                                .text_size(px(12.))
+                                .text_color(palette.theme.text)
+                                .child(title),
+                        )
                 }),
         );
     let preview = match &editor.kind {
@@ -1513,12 +1530,12 @@ pub(crate) fn render(
                 .when_some(region, |el, region| el.child(visual::window_layout_tile(region, 156., palette)))
                 .child(div().text_xs().text_color(palette.subtle).child(format!("Work area · {} × {}", work.width, work.height)))
                 .when(editor.displays.len() > 1, |el| {
-                    el.child(button("preset-target-display", "Target’s display", palette)
+                    el.child(button("preset-target-display", "Target’s display", palette, cx)
                         .on_click(cx.listener(|this, _, window, cx| this.form_inputs[5].update(cx, |input, cx| input.clear(window, cx)))))
                         .children(editor.displays.iter().enumerate().map(|(index, monitor)| {
                             let work = monitor.work;
                             let value = rect_text([work.x, work.y, work.width as i32, work.height as i32]);
-                            button(("preset-display", index), format!("Display {} · {} × {}", index + 1, monitor.resolution.0, monitor.resolution.1), palette)
+                            button(("preset-display", index), format!("Display {} · {} × {}", index + 1, monitor.resolution.0, monitor.resolution.1), palette, cx)
                                 .on_click(cx.listener(move |this, _, window, cx| this.form_inputs[5].update(cx, |input, cx| input.set_value(&value, window, cx))))
                         }))
                 })
@@ -1532,30 +1549,42 @@ pub(crate) fn render(
                     } else {
                         Region::from_edges(entry.edges)
                     };
-                    div().id(("edit-layout-window", index)).flex().items_center().gap_2().px_1().py_1()
-                        .rounded(px(6.)).cursor_pointer()
-                        .when(index == editor.selected, |el| el.bg(palette.theme.surface_raised))
-                        .hover(|el| el.bg(palette.theme.surface_raised))
+                    let label = if entry.title.is_empty() { entry.app.clone() } else { entry.title.clone() };
+                    ListItem::new(("edit-layout-window", index))
+                        .selected(index == editor.selected)
+                        .accessibility_label(label.clone())
+                        .flex_none()
+                        .px_1()
+                        .py_1()
+                        .rounded(px(6.))
+                        .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| this.select_layout_row(index, window, cx)))
-                        .child(if entry.artwork.is_some() {
-                            visual::command_tile(Icon::Windows, entry.artwork.as_deref(), &launcher.data_dir.join("icons"), 24., palette, window, cx)
-                        } else if let Some(region) = region {
-                            visual::window_layout_tile(region, 24., palette)
-                        } else {
-                            visual::tile(Icon::Windows, 24., palette)
-                        })
-                        .child(div().w(px(104.)).truncate().text_xs().child(if entry.title.is_empty() { entry.app.clone() } else { entry.title.clone() }))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(if entry.artwork.is_some() {
+                                    visual::command_tile(Icon::Windows, entry.artwork.as_deref(), &launcher.data_dir.join("icons"), 24., palette, window, cx)
+                                } else if let Some(region) = region {
+                                    visual::window_layout_tile(region, 24., palette)
+                                } else {
+                                    visual::tile(Icon::Windows, 24., palette)
+                                })
+                                .child(div().w(px(104.)).truncate().text_xs().child(label)),
+                        )
                 }))
-                .child(button("add-layout-windows", "Add open windows", palette)
+                .child(left_button("add-layout-windows", "Add open windows", palette, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.add_layout_windows(window, cx))))
-                .when(!entries.is_empty(), |el| el.child(button("remove-layout-window", "Remove selected", palette)
+                .when(!entries.is_empty(), |el| el.child(left_button("remove-layout-window", "Remove selected", palette, cx)
                     .on_click(cx.listener(|this, _, window, cx| this.remove_layout_row(window, cx))))))
         }
         EditorKind::Settings => {
             div().flex().flex_col().gap_2().child(visual::tile(Icon::Settings, 42., palette))
                 .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Window Management"))
                 .child(div().text_xs().text_color(palette.subtle).child("Gaps apply to work-area layouts. Native Maximize still uses Windows’ own placement."))
-                .child(button("restore-window-defaults", "Reset gaps and cycling", palette)
+                .child(left_button("restore-window-defaults", "Reset gaps and cycling", palette, cx)
                                         .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(editor) = this.local.window_config.editor.as_mut() {
                             for ((_, value), default) in editor.fields.iter_mut().zip(["0", "0", "0", "0", "90, 90", "70, 70", "80, 0"]) {
@@ -1625,12 +1654,16 @@ pub(crate) fn render(
         )
         .when_some(editor.error.as_ref(), |el, error| {
             el.child(
-                div()
+                Alert::error("window-editor-error", error.clone())
+                    .xsmall()
+                    .flex_none()
                     .px_3()
                     .py_1()
-                    .text_xs()
-                    .text_color(palette.theme.danger)
-                    .child(error.clone()),
+                    .rounded(px(0.))
+                    .border_0()
+                    .bg(gpui::transparent_black())
+                    .text_size(px(12.))
+                    .line_height(px(16.)),
             )
         })
         .child(
@@ -1644,7 +1677,7 @@ pub(crate) fn render(
                 .border_color(palette.line)
                 .when(deleting, |el| {
                     el.child(
-                        button("delete-window-definition", "Delete", palette).on_click(
+                        button("delete-window-definition", "Delete", palette, cx).on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.delete_window_definition(window, cx)
                             }),
@@ -1652,18 +1685,18 @@ pub(crate) fn render(
                     )
                 })
                 .child(
-                    button("cancel-window-editor", "Cancel", palette).on_click(cx.listener(
+                    button("cancel-window-editor", "Cancel", palette, cx).on_click(cx.listener(
                         |this, _, window, cx| {
                             this.close_window_editor(window, cx);
                         },
                     )),
                 )
                 .child(
-                    button("save-window-editor", editor.primary(), palette).on_click(cx.listener(
-                        |this, _, window, cx| {
+                    button("save-window-editor", editor.primary(), palette, cx).on_click(
+                        cx.listener(|this, _, window, cx| {
                             this.save_window_editor(window, cx);
-                        },
-                    )),
+                        }),
+                    ),
                 ),
         )
 }
@@ -1737,21 +1770,60 @@ fn layout_monitors(entries: &[LayoutWindow], editor: &Editor, palette: Palette) 
         .collect()
 }
 
+fn button_base(id: impl Into<gpui::ElementId>, palette: Palette, cx: &App) -> Button {
+    let theme = palette.theme;
+    let variant = ButtonCustomVariant::new(cx)
+        .color(palette.line)
+        .foreground(theme.text)
+        .hover_foreground(theme.text)
+        .hover(theme.surface_raised)
+        .active(theme.surface_raised)
+        .shadow(false);
+    Button::new(id)
+        .custom(variant)
+        .xsmall()
+        .rounded(px(5.))
+        .h(px(24.))
+        .px_2()
+        .py_1()
+        .flex_none()
+        .border_1()
+        .border_color(palette.line)
+        .bg(theme.background.opacity(0.0))
+        .text_xs()
+        .text_color(theme.text)
+        .cursor_pointer()
+        .focus_ring(false)
+        .tab_stop(false)
+}
+
 fn button(
     id: impl Into<gpui::ElementId>,
     title: impl Into<SharedString>,
     palette: Palette,
-) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .px_2()
-        .py_1()
-        .rounded(px(5.))
-        .border_1()
-        .border_color(palette.line)
-        .text_xs()
-        .cursor_pointer()
-        .hover(|el| el.bg(palette.theme.surface_raised))
-        .child(title.into())
+    cx: &App,
+) -> Button {
+    button_base(id, palette, cx).label(title)
+}
+
+/// A button whose label stays left-aligned when its column stretches it.
+fn left_button(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<SharedString>,
+    palette: Palette,
+    cx: &App,
+) -> Button {
+    let title: SharedString = title.into();
+    button_base(id, palette, cx)
+        .accessibility_label(title.clone())
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_start()
+                .text_size(px(12.))
+                .text_color(palette.theme.text)
+                .child(title),
+        )
 }

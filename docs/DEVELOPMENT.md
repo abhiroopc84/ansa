@@ -17,7 +17,7 @@ mechanical part.
 ## Set up
 
 ```powershell
-rustup toolchain install 1.99.1 --component rustfmt clippy
+rustup toolchain install 1.100.1 --component rustfmt clippy
 cargo fetch --locked
 cargo build --locked -p ansa-desktop
 ```
@@ -134,7 +134,10 @@ path; read it before adding a crate or a platform call.
 UI work is one file per surface under `crates/ui-gpui/src/`: `home.rs` (home and
 settings), `clipboard_surface.rs`, `snippet_surface.rs`, `script_surface.rs`,
 `window_surface.rs`, `collection_surface.rs`, with routing in `shell.rs`,
-`input.rs`, `navigation.rs` and `dispatch.rs`.
+`input.rs`, `navigation.rs` and `dispatch.rs`. Surfaces use GPUI Kit components
+(`gpui-kit` / `gpui-component`); `component_theme.rs` maps the Oxocarbon palette
+onto the component theme, and `launcher_view.rs` holds the shared button, empty
+state and action-panel helpers.
 
 ## Debugging
 

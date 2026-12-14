@@ -2,9 +2,14 @@
 
 use crate::collection_surface::button;
 use crate::feature_mode::{FeatureForm, quote_arguments, split_arguments};
+use crate::launcher_view::control;
 use crate::visual::{Icon, Palette, icon};
 use crate::*;
 use gpui::{Animation, AnimationExt, AnyElement, Div, Stateful, px};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::tag::Tag;
 
 pub(crate) const TWO_COLUMNS_WIDTH: f32 = 650.;
 
@@ -108,15 +113,20 @@ pub(crate) fn render(
                         .bottom(px(8.))
                         .left(px(28.))
                         .right(px(28.))
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(palette.line)
-                        .bg(palette.footer)
-                        .px_3()
-                        .py_2()
-                        .text_xs()
-                        .text_color(palette.theme.danger)
-                        .child(error.clone()),
+                        .child(
+                            Alert::error("collection-form-error", error.clone())
+                                .xsmall()
+                                .banner()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(palette.line)
+                                .bg(palette.footer)
+                                .px_3()
+                                .py_2()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(palette.theme.danger),
+                        ),
                 )
             },
         )
@@ -337,22 +347,35 @@ impl Editor<'_> {
             .flex_wrap()
             .gap_1()
             .children(self.form.tags.iter().enumerate().map(|(index, tag)| {
-                div()
-                    .id(("remove-snippet-tag", index))
+                control(("remove-snippet-tag", index), palette, cx)
                     .h(px(24.))
+                    .px_0()
+                    .py_0()
                     .max_w_full()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .px_2()
                     .rounded(px(5.))
-                    .border_1()
-                    .border_color(palette.line)
                     .bg(palette.footer)
-                    .hover(|el| el.bg(palette.hover))
                     .cursor_pointer()
-                    .child(div().min_w_0().truncate().text_xs().child(tag.clone()))
-                    .child(div().flex_none().text_color(palette.subtle).child("×"))
+                    .child(
+                        Tag::secondary()
+                            .outline()
+                            .h(px(24.))
+                            .max_w_full()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .py(px(0.))
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(palette.line)
+                            .bg(gpui::transparent_black())
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(palette.theme.text)
+                            .child(div().min_w_0().truncate().child(tag.clone()))
+                            .child(div().flex_none().text_color(palette.subtle).child("×")),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.remove_editor_tag(Some(index), window, cx)
                     }))
@@ -462,33 +485,37 @@ fn picker(
                     .zip(descriptions)
                     .enumerate()
                     .map(|(index, (name, description))| {
-                        div()
-                            .id(("placeholder-option", index))
+                        ListItem::new(("placeholder-option", index))
+                            .selected(index == selected)
                             .h(px(32.))
                             .rounded(px(5.))
                             .px_2()
-                            .flex()
-                            .items_center()
+                            .py(px(0.))
                             .gap_2()
                             .cursor_pointer()
-                            .when(index == selected, |el| el.bg(palette.field))
-                            .hover(|el| el.bg(palette.hover))
                             .child(
                                 div()
-                                    .font_family(visual::MONO)
-                                    .text_xs()
-                                    .child(format!("{{{name}}}")),
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .font_family(visual::MONO)
+                                            .text_xs()
+                                            .child(format!("{{{name}}}")),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_xs()
+                                            .text_color(palette.subtle)
+                                            .child(description),
+                                    )
+                                    .when(index == selected, |el| {
+                                        el.child(icon(Icon::Right, 12., palette.subtle))
+                                    }),
                             )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(palette.subtle)
-                                    .child(description),
-                            )
-                            .when(index == selected, |el| {
-                                el.child(icon(Icon::Right, 12., palette.subtle))
-                            })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.insert_placeholder(index, window, cx)
                             }))

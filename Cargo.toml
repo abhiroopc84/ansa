@@ -24,6 +24,7 @@ rust-version = "1.100"
 [workspace.dependencies]
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+gpui-kit = "=1.0.0"
 unicode-segmentation = "=1.13.3"
 
 [profile.dev]

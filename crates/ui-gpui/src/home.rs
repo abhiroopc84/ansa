@@ -1,11 +1,13 @@
 //! Root search's zero-query projection. Catalogs and execution remain owned by
 //! the regular providers and dispatch path.
+use crate::launcher_view::with_tooltip;
 use crate::*;
 use ansa_core::{MAX_USAGE_SIGNAL, SearchSignals};
 use ansa_storage::{
     LauncherHistory, LauncherPreferences, LauncherUse, RootReset, SettingKey, SettingValue,
     WindowMode,
 };
+use gpui_kit::component::label::Label;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
@@ -116,8 +118,9 @@ pub(crate) struct SettingsSummary {
     pub(crate) storage: String,
 }
 
-fn settings_group_label(label: &'static str, palette: Palette) -> gpui::Div {
-    div()
+fn settings_group_label(label: &'static str, palette: Palette) -> Label {
+    Label::new(label.to_uppercase())
+        .id(SharedString::from(format!("settings-group:{label}")))
         .h(px(22.))
         .px(px(8.))
         .flex()
@@ -126,7 +129,6 @@ fn settings_group_label(label: &'static str, palette: Palette) -> gpui::Div {
         .line_height(px(14.))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(palette.subtle)
-        .child(label.to_uppercase())
 }
 
 /// Small window sketch that shows what each window mode actually looks like.
@@ -614,7 +616,7 @@ impl Launcher {
         // A restrained icon-only affordance at the trailing edge of the search
         // header. `icon_control` keeps a 28 x 28 hit target even though the
         // glyph is 16 px, and the down/up state mirrors the effective action.
-        let button = icon_control("launcher-presentation", glyph, palette.subtle, palette)
+        let button = icon_control("launcher-presentation", glyph, palette.subtle, palette, cx)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_home(window, cx)));
         // The floating tooltip is attached only where the header has room for
         // it. In the compact frame the popup is taller than the window, so GPUI
@@ -622,12 +624,12 @@ impl Launcher {
         // previous label behind; the accessible name and the Down Arrow keycap
         // carry the same information there.
         let button = if expanded {
-            button.tooltip(move |_, cx| cx.new(|_| Caption(label, palette.theme)).into())
+            with_tooltip(button, label)
         } else {
             button
         };
         #[cfg(feature = "upstream-candidate")]
-        let button = button.role(Role::Button).aria_label(label);
+        let button = button.accessibility_label(label);
         button
     }
 
@@ -668,42 +670,47 @@ impl Launcher {
             let title = command.title.clone();
             let tooltip = title.clone();
             let id = command.id.clone();
-            let button = control(SharedString::from(format!("compact:{}", id)), palette)
+            let button = control(SharedString::from(format!("compact:{}", id)), palette, cx)
                 .border_1()
                 .border_color(if self.home.strip_focus == Some(index) {
                     palette.theme.accent
                 } else {
                     gpui::transparent_black()
                 })
-                .tooltip(move |_, cx| cx.new(|_| Caption(tooltip.clone(), palette.theme)).into())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.activate_strip_item(Some(id.clone()), window, cx)
                 }))
                 .child(self.result_artwork(command, 22., palette, window, cx));
+            let button = with_tooltip(button, tooltip);
             #[cfg(feature = "upstream-candidate")]
-            let button = button.role(Role::Button).aria_label(title);
+            let button = button.accessibility_label(title);
             #[cfg(not(feature = "upstream-candidate"))]
             let _ = title;
             strip = strip.child(button);
         }
         if limit < self.home.model.favorites.len() {
-            strip =
-                strip.child(
-                    control("compact-favorite-overflow", palette)
-                        .border_1()
-                        .border_color(if self.home.strip_focus == Some(limit) {
-                            palette.theme.accent
-                        } else {
-                            gpui::transparent_black()
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.activate_strip_item(None, window, cx)
-                        }))
-                        .child(format!(
-                            "+{}  More",
-                            self.home.model.favorites.len() - limit
-                        )),
+            let overflow = format!("+{}  More", self.home.model.favorites.len() - limit);
+            let button = control("compact-favorite-overflow", palette, cx)
+                .border_1()
+                .border_color(if self.home.strip_focus == Some(limit) {
+                    palette.theme.accent
+                } else {
+                    gpui::transparent_black()
+                })
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.activate_strip_item(None, window, cx)),
+                )
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .line_height(px(21.))
+                        .child(overflow.clone()),
                 );
+            #[cfg(feature = "upstream-candidate")]
+            let button = button.accessibility_label(overflow);
+            #[cfg(not(feature = "upstream-candidate"))]
+            let _ = overflow;
+            strip = strip.child(button);
         }
         if let Some(row) = self.home.strip_focus.and_then(|index| {
             self.home
@@ -793,17 +800,23 @@ impl Launcher {
             .border_b_1()
             .border_color(palette.line)
             .occlude()
-            .child(if self.home.editing_hotkey {
-                "Assign Hotkey"
-            } else {
-                "Assign Alias"
-            })
+            .child(
+                Label::new(if self.home.editing_hotkey {
+                    "Assign Hotkey"
+                } else {
+                    "Assign Alias"
+                })
+                .id("alias-editor-title")
+                .line_height(px(21.))
+                .text_color(palette.theme.text),
+            )
             .child(self.action_input.clone())
             .child(
-                div()
+                Label::new("Enter to save · Leave blank to remove · Esc to cancel")
+                    .id("alias-editor-hint")
                     .text_xs()
-                    .text_color(palette.subtle)
-                    .child("Enter to save · Leave blank to remove · Esc to cancel"),
+                    .line_height(px(21.))
+                    .text_color(palette.subtle),
             )
     }
 
@@ -992,64 +1005,72 @@ impl Launcher {
     ) -> impl IntoElement {
         let preferences = &self.home.preferences;
         let theme = palette.theme;
-        let mode_card =
-            |index: usize, title: &'static str, detail: &'static str, mode: WindowMode| {
-                let active = preferences.window_mode == mode;
-                let card = control(
-                    if mode == WindowMode::Compact {
-                        "default-compact"
-                    } else {
-                        "default-expanded"
-                    },
-                    palette,
-                )
-                .h(px(64.))
-                .flex_1()
-                .justify_start()
-                .gap_3()
-                .px_3()
-                .rounded(px(10.))
-                .border_1()
-                .border_color(if self.home.settings_focus == index {
-                    theme.accent
-                } else if active {
-                    palette.line
+        let mode_card = |index: usize,
+                         title: &'static str,
+                         detail: &'static str,
+                         mode: WindowMode| {
+            let active = preferences.window_mode == mode;
+            let card = control(
+                if mode == WindowMode::Compact {
+                    "default-compact"
                 } else {
-                    theme.border
-                })
-                .when(active, |el| el.bg(theme.surface_raised))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.home.settings_focus = index;
-                    this.activate_launcher_setting(window, cx);
-                }))
-                .child(mode_preview(mode, palette))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .text_color(if active { theme.text } else { theme.muted_text })
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .line_height(px(14.))
-                                .text_color(palette.subtle)
-                                .child(detail),
-                        ),
-                );
-                #[cfg(feature = "upstream-candidate")]
-                let card = card
-                    .role(Role::Button)
-                    .aria_label(title)
-                    .aria_selected(active);
-                card
-            };
+                    "default-expanded"
+                },
+                palette,
+                cx,
+            )
+            .h(px(64.))
+            .flex_1()
+            .px_3()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(if self.home.settings_focus == index {
+                theme.accent
+            } else if active {
+                palette.line
+            } else {
+                theme.border
+            })
+            .when(active, |el| el.bg(theme.surface_raised))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.home.settings_focus = index;
+                this.activate_launcher_setting(window, cx);
+            }))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_start()
+                    .gap_3()
+                    .child(mode_preview(mode, palette))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .line_height(px(21.))
+                                    .text_color(if active { theme.text } else { theme.muted_text })
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .line_height(px(14.))
+                                    .text_color(palette.subtle)
+                                    .child(detail),
+                            ),
+                    ),
+            );
+            #[cfg(feature = "upstream-candidate")]
+            let card = card.accessibility_label(title).aria_selected(active);
+            card
+        };
 
         let content = div()
             .id("launcher-settings")
@@ -1060,17 +1081,20 @@ impl Launcher {
             .pb_5()
             .pt_4()
             .child(
-                div()
+                Label::new("Launcher Window")
+                    .id("launcher-settings-title")
                     .text_size(px(17.))
+                    .line_height(px(21.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Launcher Window"),
+                    .text_color(theme.text),
             )
             .child(
-                div()
+                Label::new("How ANSA opens, and what Home shows.")
+                    .id("launcher-settings-subtitle")
                     .mt_1()
                     .text_size(px(12.))
-                    .text_color(palette.subtle)
-                    .child("How ANSA opens, and what Home shows."),
+                    .line_height(px(21.))
+                    .text_color(palette.subtle),
             )
             .child(
                 div()
@@ -1100,9 +1124,9 @@ impl Launcher {
                 let row = control(
                     SharedString::from(format!("launcher-preference-{index}")),
                     palette,
+                    cx,
                 )
                 .w_full()
-                .justify_between()
                 .h(px(32.))
                 .px(px(8.))
                 .rounded(px(7.))
@@ -1116,17 +1140,25 @@ impl Launcher {
                     this.home.settings_focus = index;
                     this.activate_launcher_setting(window, cx);
                 }))
-                .child(div().text_size(px(12.5)).child(label))
                 .child(
                     div()
-                        .text_size(px(12.))
-                        .text_color(palette.subtle)
-                        .child(value),
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.))
+                        .child(div().text_size(px(12.5)).line_height(px(21.)).child(label))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(21.))
+                                .text_color(palette.subtle)
+                                .child(value),
+                        ),
                 );
                 #[cfg(feature = "upstream-candidate")]
-                let row = row
-                    .role(Role::Button)
-                    .aria_label(format!("{label}: {value}"));
+                let row = row.accessibility_label(format!("{label}: {value}"));
                 group = group.child(row);
             }
             group

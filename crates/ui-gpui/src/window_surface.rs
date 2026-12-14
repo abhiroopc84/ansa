@@ -12,6 +12,11 @@ use crate::result_presentation::window_glyph;
 use crate::views::windows::WindowMode;
 use crate::visual::{self, Palette};
 use crate::*;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::list::ListItem;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+use gpui_kit::component::{FocusableExt as _, Sizable as _};
 
 #[derive(Clone, Copy, Debug)]
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
@@ -264,19 +269,36 @@ pub(crate) fn grid_cells(
                             let selected = active.is_some_and(|[l, t, r, b]| {
                                 x * 20 >= l && (x + 1) * 20 <= r && y * 30 >= t && (y + 1) * 30 <= b
                             });
-                            div()
-                                .id(("grid-cell", usize::from(y * 6 + x)))
-                                .size(px(20.))
+                            let cell_bg = if selected {
+                                palette.accent_text.opacity(0.55)
+                            } else {
+                                palette.theme.surface
+                            };
+                            let variant = ButtonCustomVariant::new(cx)
+                                .color(palette.accent_text)
+                                .foreground(palette.theme.text)
+                                .hover_foreground(palette.theme.text)
+                                .hover(cell_bg)
+                                .active(cell_bg)
+                                .shadow(false);
+                            Button::new(("grid-cell", usize::from(y * 6 + x)))
+                                .custom(variant)
+                                .small()
+                                .w(px(20.))
+                                .h(px(20.))
+                                .p(px(0.))
                                 .rounded(px(3.))
                                 .border_1()
                                 .border_color(palette.line)
-                                .bg(if selected {
-                                    palette.accent_text.opacity(0.55)
-                                } else {
-                                    palette.theme.surface
-                                })
-                                .hover(|el| el.border_color(palette.accent_text))
+                                .bg(cell_bg)
                                 .cursor_pointer()
+                                .focus_ring(false)
+                                .tab_stop(false)
+                                .accessibility_label(format!(
+                                    "Window grid row {}, column {}",
+                                    y + 1,
+                                    x + 1
+                                ))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     select(this, [x, y], window, cx)
                                 }))
@@ -426,16 +448,13 @@ pub(crate) fn body(
                 el.child(heading(group.to_owned(), palette))
             })
             .child(
-                div()
-                    .id(("window-row", index))
+                ListItem::new(("window-row", index))
+                    .selected(selected)
+                    .accessibility_label(row.title.clone())
                     .h(px(44.))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_2()
+                    .px(px(8.))
+                    .py(px(0.))
                     .rounded(px(6.))
-                    .when(selected, |el| el.bg(palette.theme.surface_raised))
-                    .hover(|el| el.bg(palette.theme.surface_raised))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(FeatureMode::Windows(mode)) = this.local.mode.as_mut() {
@@ -443,43 +462,50 @@ pub(crate) fn body(
                         }
                         this.feature_activate(window, cx);
                     }))
-                    .child(artwork)
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .w_full()
                             .flex()
-                            .flex_col()
-                            .line_height(px(17.))
+                            .items_center()
+                            .gap(px(12.))
+                            .child(artwork)
                             .child(
                                 div()
-                                    .w(text_width)
-                                    .truncate()
-                                    .text_sm()
-                                    .child(row.title.clone()),
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .line_height(px(17.))
+                                    .child(
+                                        div()
+                                            .w(text_width)
+                                            .truncate()
+                                            .text_sm()
+                                            .child(row.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(text_width)
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(palette.subtle)
+                                            .child(subtitle),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .w(text_width)
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(palette.subtle)
-                                    .child(subtitle),
-                            ),
-                    )
-                    .when(!mode.catalog || !row.shortcut.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .flex_none()
-                                .text_xs()
-                                .text_color(palette.subtle)
-                                .child(if mode.catalog {
-                                    row.shortcut.clone()
-                                } else {
-                                    row.display.clone()
-                                }),
-                        )
-                    }),
+                            .when(!mode.catalog || !row.shortcut.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .flex_none()
+                                        .text_xs()
+                                        .text_color(palette.subtle)
+                                        .child(if mode.catalog {
+                                            row.shortcut.clone()
+                                        } else {
+                                            row.display.clone()
+                                        }),
+                                )
+                            }),
+                    ),
             )
     });
     div()
@@ -647,27 +673,31 @@ pub(crate) fn panel(
                                         visual::tile(Icon::Play, 24., palette)
                                     }
                                 };
-                                div()
-                                    .id(("window-action", index))
+                                ListItem::new(("window-action", index))
+                                    .selected(menu.selected == index)
+                                    .accessibility_label(title.clone())
                                     .h(px(32.))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
+                                    .px(px(8.))
+                                    .py(px(0.))
                                     .rounded(px(6.))
                                     .cursor_pointer()
-                                    .hover(|el| el.bg(palette.theme.surface_raised))
-                                    .when(menu.selected == index, |el| {
-                                        el.bg(palette.theme.surface_raised)
-                                    })
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if let Some(menu) = this.local.window_menu.as_mut() {
                                             menu.selected = index;
                                         }
                                         this.execute_feature_menu(window, cx);
                                     }))
-                                    .child(artwork)
-                                    .child(div().w(px(258.)).truncate().text_sm().child(title))
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(artwork)
+                                            .child(
+                                                div().w(px(258.)).truncate().text_sm().child(title),
+                                            ),
+                                    )
                             }),
                     ),
             ),

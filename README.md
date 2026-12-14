@@ -138,7 +138,7 @@ tour is in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 ## Status
 
 Ansa is a real launcher with real gaps. What was verified in this tree, on
-Windows, with Rust 1.99.1 (records in [docs/VALIDATION.md](docs/VALIDATION.md)):
+Windows, with Rust 1.100.1 (records in [docs/VALIDATION.md](docs/VALIDATION.md)):
 
 - `cargo test --workspace --locked` — 976 passed, 0 failed, 9 ignored across 40 binaries
 - `cargo clippy --workspace --all-targets -- -D warnings` — clean
@@ -192,7 +192,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md), the
 issues are labelled `good first issue` and are scoped to one crate.
 
 ```powershell
-rustup toolchain install 1.99.1 --component rustfmt clippy
+rustup toolchain install 1.100.1 --component rustfmt clippy
 cargo test --workspace --locked          # what CI runs
 cargo run --locked -p ansa-desktop       # the launcher
 pwsh -File scripts/validate.ps1          # the full local gate

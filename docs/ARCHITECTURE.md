@@ -64,7 +64,7 @@ These are the rules a review will hold a change to:
 | `platform-api` | Host contract: app discovery, launch/switch outcomes, focus, hotkeys, clipboard surface, window operations, lifecycle. |
 | `platform-windows` | The implemented host: Start Menu + packaged discovery, bounded Shell Link parser, launch-or-switch, focus, ICO extraction, hotkey registration, Win32 window ops, elevation checks. |
 | `ui-components` | Owned GPUI widgets (text input with IME transaction boundaries, themed controls) that depend only on the pinned GPUI. |
-| `ui-gpui` | The desktop shell: window lifecycle, presentation modes, home, feature surfaces, keyboard routing, appearance. |
+| `ui-gpui` | The desktop shell: window lifecycle, presentation modes, home, feature surfaces, keyboard routing, appearance, and the GPUI Kit component theme adapter. |
 | `alpha` | Composition root (`DailyDriver`) that wires catalog, storage, vault, clipboard, snippets, scripts, quicklinks and onboarding together; also the deterministic harness. |
 | `apps/cli` | The same core without a window. |
 | `apps/desktop` | Nine lines: call the shell, map the error to an exit code. Owns the Windows icon/version resource via `build.rs`. |

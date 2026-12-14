@@ -4,7 +4,11 @@
 //! Selection, text editing and command dispatch live in `navigation`,
 //! `input` and `dispatch`; feature surfaces live under `views`.
 
+use crate::launcher_view::with_tooltip;
 use crate::*;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::list::ListItem;
 
 pub(crate) struct Launcher {
     pub(crate) input: Entity<TextInput>,
@@ -22,7 +26,6 @@ pub(crate) struct Launcher {
     pub(crate) registry: ansa_alpha::FeatureRegistry,
     pub(crate) scroll: UniformListScrollHandle,
     pub(crate) collection_scroll: gpui::ScrollHandle,
-    pub(crate) collection_hover: Option<collection_surface::HoverTarget>,
     pub(crate) editor_scroll: gpui::ScrollHandle,
     pub(crate) script_output_scroll: gpui::ScrollHandle,
     pub(crate) status: String,
@@ -118,6 +121,7 @@ impl Launcher {
             input
         });
         let glass = appearance.background == WindowBackgroundAppearance::Blurred;
+        crate::component_theme::sync(cx, light, glass);
         let theme = Palette::for_window(light, glass).input_theme();
         let collection_theme = Palette::collection(light).collection_input_theme();
         input.update(cx, |input, cx| input.set_theme(theme, cx));
@@ -253,7 +257,6 @@ impl Launcher {
             item_hotkeys: Default::default(),
             registry,
             collection_scroll: gpui::ScrollHandle::new(),
-            collection_hover: None,
             editor_scroll: gpui::ScrollHandle::new(),
             script_output_scroll: gpui::ScrollHandle::new(),
             status,
@@ -358,6 +361,7 @@ impl Launcher {
         }
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let _ = window;
+        crate::component_theme::sync(cx, self.light, self.glass);
         cx.notify();
     }
 
@@ -407,6 +411,7 @@ impl Launcher {
             return;
         }
         self.light = !self.light;
+        crate::component_theme::sync(cx, self.light, self.glass);
         let theme = Palette::for_window(self.light, self.glass).input_theme();
         self.input
             .update(cx, |input, cx| input.set_theme(theme, cx));
@@ -1518,7 +1523,7 @@ impl Render for Launcher {
             && self.engine.query().is_empty()
             && self.hotkey_registered()
             && window.viewport_size().width >= px(900.);
-        let search_back = icon_control("search-back", Icon::Back, palette.subtle, palette)
+        let search_back = icon_control("search-back", Icon::Back, palette.subtle, palette, cx)
             .on_click(cx.listener(move |this, _, window, cx| {
                 #[cfg(windows)]
                 if this.close_window_editor(window, cx) {
@@ -1541,7 +1546,7 @@ impl Render for Launcher {
                 }
             }));
         #[cfg(feature = "upstream-candidate")]
-        let search_back = search_back.role(Role::Button).aria_label("Back");
+        let search_back = search_back.accessibility_label("Back");
         let primary = if back {
             None
         } else if let Some(panel) = &self.panel {
@@ -1578,7 +1583,7 @@ impl Render for Launcher {
                 .map(str::to_owned)
         };
         let primary_button = primary.map(|label| {
-            let button = control("launcher-primary", palette)
+            let button = control("launcher-primary", palette, cx)
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.panel.is_some() {
                         this.execute_panel(None, window, cx);
@@ -1589,13 +1594,10 @@ impl Render for Launcher {
                 .child(label.clone())
                 .child(keys(&["↵"], palette));
             #[cfg(feature = "upstream-candidate")]
-            let button = button
-                .role(Role::Button)
-                .aria_label(label)
-                .aria_keyshortcuts("Enter");
+            let button = button.accessibility_label(label);
             button
         });
-        let actions_button = control("actions-button", palette)
+        let actions_button = control("actions-button", palette, cx)
             .track_focus(&self.actions_focus)
             .border_1()
             .border_color(if self.actions_focus.is_focused(window) {
@@ -1623,17 +1625,11 @@ impl Render for Launcher {
             .child(if back { "Back" } else { "Actions" })
             .child(keys(if back { &["Esc"] } else { &["Ctrl", "K"] }, palette));
         #[cfg(feature = "upstream-candidate")]
-        let actions_button = actions_button
-            .role(Role::Button)
-            .aria_label(if self.detail.is_some() || self.setup.is_some() {
+        let actions_button =
+            actions_button.accessibility_label(if self.detail.is_some() || self.setup.is_some() {
                 "Back"
             } else {
                 "Actions"
-            })
-            .aria_keyshortcuts(if self.detail.is_some() || self.setup.is_some() {
-                "Escape"
-            } else {
-                "Control+K"
             });
         let glass_caption = glass_label(
             Platform::current(),
@@ -1649,38 +1645,34 @@ impl Render for Launcher {
                 palette.subtle
             },
             palette,
+            cx,
         )
         .when(self.appearance_notice.is_some(), |el| el.opacity(0.45))
-        .tooltip(move |_, cx| cx.new(|_| Caption(glass_caption, theme)).into())
         .on_click(cx.listener(|this, _, window, cx| this.toggle_glass(window, cx)));
+        let appearance_button = with_tooltip(appearance_button, glass_caption);
         #[cfg(feature = "upstream-candidate")]
-        let appearance_button = appearance_button
-            .role(Role::Button)
-            .aria_label(if self.appearance_notice.is_some() {
+        let appearance_button =
+            appearance_button.accessibility_label(if self.appearance_notice.is_some() {
                 "Glass unavailable"
             } else if self.glass {
                 "Disable glass appearance"
             } else {
                 "Enable glass appearance"
-            })
-            .aria_keyshortcuts("Control+Shift+G");
+            });
         let theme_caption = if self.light {
             "Switch to dark theme"
         } else {
             "Switch to light theme"
         };
-        let theme_button = icon_control("toggle-theme", Icon::Theme, palette.subtle, palette)
-            .tooltip(move |_, cx| cx.new(|_| Caption(theme_caption, theme)).into())
+        let theme_button = icon_control("toggle-theme", Icon::Theme, palette.subtle, palette, cx)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx)));
+        let theme_button = with_tooltip(theme_button, theme_caption);
         #[cfg(feature = "upstream-candidate")]
-        let theme_button = theme_button
-            .role(Role::Button)
-            .aria_label(if self.light {
-                "Switch to dark theme"
-            } else {
-                "Switch to light theme"
-            })
-            .aria_keyshortcuts("Control+Shift+T");
+        let theme_button = theme_button.accessibility_label(if self.light {
+            "Switch to dark theme"
+        } else {
+            "Switch to light theme"
+        });
         let panel = div()
             .key_context(if self.recording_shortcut() {
                 "RecordShortcut"
@@ -1847,13 +1839,15 @@ impl Render for Launcher {
                         (None, None) => String::new(),
                     };
                     el.child(
-                        div()
+                        Alert::error("catalog-warning", text)
+                            .banner()
+                            .flex_none()
+                            .border_0()
+                            .bg(theme.surface)
                             .px_5()
                             .py_2()
-                            .bg(theme.surface)
-                            .text_xs()
-                            .text_color(theme.danger)
-                            .child(text),
+                            .text_size(px(12.))
+                            .text_color(theme.danger),
                     )
                 },
             )
@@ -1934,23 +1928,24 @@ impl Render for Launcher {
                             self.detail.is_none() && self.setup.is_none() && !is_emoji
                         }),
                         |el, error| {
-                        let alert = div()
-                            .size_full()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap_3()
-                            .px_6()
-                            .child(div().text_size(px(24.)).text_color(theme.danger).child("Cannot calculate"))
-                            .child(div().text_color(theme.muted_text).child(error.clone()))
-                            .child(div().text_xs().text_color(theme.muted_text).child("Use numbers, + − * / ^ % and parentheses. Type = before units or constants. Enter will not launch a command."));
-                        #[cfg(feature = "upstream-candidate")]
-                        let alert = alert
-                            .id("calculator-error")
-                            .role(Role::Alert)
-                            .aria_label(format!("Cannot calculate: {error}"));
-                        el.child(alert)
+                        let alert = Alert::error(
+                            "calculator-error",
+                            format!(
+                                "{error} · Use numbers, + − * / ^ % and parentheses. Type = before units or constants. Enter will not launch a command."
+                            ),
+                        )
+                        .title("Cannot calculate")
+                        .large()
+                        .max_w(px(480.));
+                        el.child(
+                            div()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .px_6()
+                                .child(alert),
+                        )
                     })
                     .when(is_clipboard, |el| {
                         el.child(clipboard_surface::body(self, palette, window, cx))
@@ -1965,10 +1960,23 @@ impl Render for Launcher {
                         el.child(script_surface::body(self, palette, cx))
                     })
                     .when_some(self.local.collection_notice.as_ref().filter(|_| collection_form.is_none()), |el, notice| {
-                        el.child(div().absolute().left(px(16.)).bottom(px(12.)).max_w(px(380.))
-                            .rounded(px(7.)).border_1().border_color(palette.line)
-                            .bg(palette.footer).px_3().py_2().text_xs().text_color(palette.subtle)
-                            .child(notice.clone()))
+                        el.child(
+                            div()
+                                .absolute()
+                                .left(px(16.))
+                                .bottom(px(12.))
+                                .max_w(px(380.))
+                                .child(
+                                    Alert::info("collection-notice", notice.clone())
+                                        .small()
+                                        .rounded(px(7.))
+                                        .border_1()
+                                        .border_color(palette.line)
+                                        .bg(palette.footer)
+                                        .text_size(px(12.))
+                                        .text_color(palette.subtle),
+                                ),
+                        )
                     })
                     .when(is_feature && !is_clipboard && !is_snippets && !is_scripts, |el| {
                         if let Some(crate::feature_mode::FeatureMode::Windows(mode)) = feature {
@@ -2014,41 +2022,26 @@ impl Render for Launcher {
                     )
                     .when(self.setup.is_none() && is_emoji, |el| {
                         if let Some(error) = &self.emoji_error {
-                            let alert = div()
-                                .size_full()
-                                .flex()
-                                .flex_col()
-                                .items_center()
-                                .justify_center()
-                                .gap_3()
-                                .px_6()
-                                .child(
-                                    div()
-                                        .text_size(px(24.))
-                                        .text_color(theme.danger)
-                                        .child("Emoji search failed"),
-                                )
-                                .child(div().text_color(theme.muted_text).child(error.clone()));
-                            #[cfg(feature = "upstream-candidate")]
-                            let alert = alert
-                                .id("emoji-error")
-                                .role(Role::Alert)
-                                .aria_label(format!("Emoji search failed: {error}"));
-                            el.child(alert)
-                        } else if self.emoji_results.is_empty() {
+                            let alert = Alert::error("emoji-error", error.clone())
+                                .title("Emoji search failed")
+                                .large()
+                                .max_w(px(480.));
                             el.child(
                                 div()
                                     .size_full()
                                     .flex()
-                                    .flex_col()
                                     .items_center()
                                     .justify_center()
-                                    .gap_3()
-                                    .child(div().text_size(px(24.)).child("No emoji matched"))
-                                    .child(div().text_color(theme.muted_text).child(
-                                        "Try emoji smile, emoji heart, or type emoji alone to browse.",
-                                    )),
+                                    .px_6()
+                                    .child(alert),
                             )
+                        } else if self.emoji_results.is_empty() {
+                            el.child(empty_state(
+                                Icon::Empty,
+                                "No emoji matched",
+                                "Try emoji smile, emoji heart, or type emoji alone to browse.",
+                                palette,
+                            ))
                         } else {
                             let list = uniform_list(
                                 "emoji-results",
@@ -2066,17 +2059,15 @@ impl Render for Launcher {
                                                 SharedString::from(format!("emoji-row:{index}"));
                                             let body_id =
                                                 SharedString::from(format!("emoji-body:{index}"));
-                                            let body = div()
-                                                .id(body_id)
-                                                .size_full()
-                                                .flex()
-                                                .items_center()
-                                                .gap_3()
-                                                .px_3()
-                                                .rounded_md()
-                                                .when(selected, |el| el.bg(theme.surface_raised))
-                                                .hover(|el| el.bg(theme.surface_raised))
+                                            let body = ListItem::new(body_id)
+                                                .selected(selected)
                                                 .cursor_pointer()
+                                                .accessibility_label(accessible_name.clone())
+                                                .size_full()
+                                                .text_size(px(14.))
+                                                .px(px(12.))
+                                                .py(px(0.))
+                                                .rounded(px(6.))
                                                 .on_click(cx.listener(
                                                     move |this, _, window, cx| {
                                                         if this.is_composing(cx)
@@ -2104,41 +2095,42 @@ impl Render for Launcher {
                                                 ))
                                                 .child(
                                                     div()
-                                                        .w(px(44.))
-                                                        .text_size(px(26.))
+                                                        .w_full()
                                                         .flex()
                                                         .items_center()
-                                                        .justify_center()
-                                                        .child(grapheme),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .flex()
-                                                        .flex_col()
-                                                        .child(div().truncate().child(name))
+                                                        .gap(px(12.))
                                                         .child(
                                                             div()
-                                                                .text_xs()
-                                                                .text_color(theme.muted_text)
-                                                                .truncate()
-                                                                .child(accessible_name.clone()),
-                                                        ),
-                                                )
-                                                .when(selected, |el| {
-                                                    el.child(
-                                                        div()
-                                                            .text_color(theme.muted_text)
-                                                            .child("↵ copy"),
-                                                    )
-                                                });
-                                            #[cfg(feature = "upstream-candidate")]
-                                            let body = body
-                                                .role(Role::ListItem)
-                                                .aria_label(accessible_name)
-                                                .aria_selected(selected)
-                                                .aria_position_in_set(index);
+                                                                .w(px(44.))
+                                                                .text_size(px(26.))
+                                                                .flex()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .child(grapheme),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .flex()
+                                                                .flex_col()
+                                                                .child(div().truncate().child(name))
+                                                                .child(
+                                                                    div()
+                                                                        .text_xs()
+                                                                        .text_color(theme.muted_text)
+                                                                        .truncate()
+                                                                        .child(accessible_name.clone()),
+                                                                ),
+                                                        )
+                                                        .when(selected, |el| {
+                                                            el.child(
+                                                                div()
+                                                                    .text_color(theme.muted_text)
+                                                                    .child("↵ copy"),
+                                                            )
+                                                        }),
+                                                );
                                             div()
                                                 .id(row_id)
                                                 .h(px(56.))
@@ -2311,6 +2303,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         if let Err(error) = visual::register_fonts(cx) {
             eprintln!("Could not load Geist fonts: {error}");
         }
+        crate::component_theme::ensure(cx);
         // The pinned X11 backend stops its loop when the last native window
         // closes. Calling quit from inside WM_DELETE_WINDOW reborrows its
         // RefCell while the native handler still holds it.
@@ -2379,6 +2372,9 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         #[cfg(not(target_os = "linux"))]
         let appearance =
             InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
+        let launcher_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Launcher>>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(None));
+        let launcher_slot_for_window = launcher_slot.clone();
         let window_task = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -2403,7 +2399,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 ..Default::default()
             },
             move |window, cx| {
-                cx.new(|cx| {
+                let view = cx.new(|cx| {
                     let mut launcher = Launcher::new(
                         window,
                         cx,
@@ -2419,7 +2415,19 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                         launcher.resync_search();
                     }
                     launcher
-                })
+                });
+                *launcher_slot_for_window.borrow_mut() = Some(view.clone());
+                // On Linux the client-decorated window already owns its
+                // frameless rounded panel; the component Root would add its
+                // own 20px CSD shadow inset and change the anchored geometry.
+                #[cfg(target_os = "linux")]
+                {
+                    view
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    cx.new(|cx| gpui_kit::component::Root::new(view, window, cx))
+                }
             },
         );
         // GPUI 0.3 creates windows from a spawned task; the remaining
@@ -2431,6 +2439,10 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             cx.update(|cx| cx.quit());
             return;
         };
+        let launcher = launcher_slot
+            .borrow_mut()
+            .take()
+            .expect("launcher view was built with the window");
         if startup_smoke {
             eprintln!("Ansa native startup smoke: GPUI window created.");
         }
@@ -2449,12 +2461,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             return;
         }
         #[cfg(target_os = "windows")]
-        let _ = handle.update(cx, |this, window, cx| {
-            this.place_windows_launcher();
-            if this.appearance_notice.is_none() {
-                this.set_glass(glass, window);
-            }
-            cx.notify();
+        let _ = handle.update(cx, |_, window, cx| {
+            launcher.update(cx, |this, cx| {
+                this.place_windows_launcher();
+                if this.appearance_notice.is_none() {
+                    this.set_glass(glass, window);
+                }
+                cx.notify();
+            });
         });
         if a11y_fixture {
             // Built-ins only, no discovery, account state, clipboard writes or
@@ -2475,16 +2489,18 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             #[cfg(windows)]
             {
                 let hwnd = handle
-                    .update(cx, |this, _, _| {
-                        this.local.invocation = this.local.invocation.wrapping_add(1);
-                        this.local.insertion_target = initial_target.as_ref().map(|target| {
-                            ansa_platform_windows::insertion_target_from_focus(
-                                target,
-                                this.local.invocation,
-                            )
-                        });
-                        this.previous_target = initial_target;
-                        this.native_handle
+                    .update(cx, |_, _, cx| {
+                        launcher.update(cx, |this, _| {
+                            this.local.invocation = this.local.invocation.wrapping_add(1);
+                            this.local.insertion_target = initial_target.as_ref().map(|target| {
+                                ansa_platform_windows::insertion_target_from_focus(
+                                    target,
+                                    this.local.invocation,
+                                )
+                            });
+                            this.previous_target = initial_target;
+                            this.native_handle
+                        })
                     })
                     .ok()
                     .flatten();
@@ -2496,18 +2512,21 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                         let _ = sender.try_send((std::time::Instant::now(), captured, event));
                     },
                 );
-                let _ = handle.update(cx, |this, _, cx| {
-                    let chord =
-                        binding.display(ansa_platform_api::host_lifecycle::HostBackend::Windows);
-                    match hotkey.resume() {
-                        Ok(()) => this.status.push_str(&format!(" · {chord} to summon")),
-                        Err(error) => {
-                            this.hotkey_notice = Some(format!("{chord} unavailable: {error}"))
+                let _ = handle.update(cx, |_, _, cx| {
+                    launcher.update(cx, |this, cx| {
+                        let chord =
+                            binding.display(ansa_platform_api::host_lifecycle::HostBackend::Windows);
+                        match hotkey.resume() {
+                            Ok(()) => this.status.push_str(&format!(" · {chord} to summon")),
+                            Err(error) => {
+                                this.hotkey_notice = Some(format!("{chord} unavailable: {error}"))
+                            }
                         }
-                    }
-                    this.hotkey = Some(hotkey);
-                    cx.notify();
+                        this.hotkey = Some(hotkey);
+                        cx.notify();
+                    });
                 });
+                let hotkey_launcher = launcher.clone();
                 cx.spawn(async move |cx| {
                     while let Ok((captured_at, target, event)) = receiver.recv().await {
                         // A blocked UI must not act on a stale summon intent later.
@@ -2515,13 +2534,15 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                             continue;
                         }
                         if handle
-                            .update(cx, |this, window, cx| {
-                                if !this.hotkey.as_ref().is_some_and(|r| r.accepts(event))
-                                    || this.capture_active_shortcut(cx)
-                                {
-                                    return;
-                                }
-                                this.summon_or_dismiss(target, window, cx);
+                            .update(cx, |_, window, cx| {
+                                hotkey_launcher.update(cx, |this, cx| {
+                                    if !this.hotkey.as_ref().is_some_and(|r| r.accepts(event))
+                                        || this.capture_active_shortcut(cx)
+                                    {
+                                        return;
+                                    }
+                                    this.summon_or_dismiss(target, window, cx);
+                                });
                             })
                             .is_err()
                         {
@@ -2543,13 +2564,16 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             if !fixture_run && let Ok(watcher) = ansa_clipboard::ClipboardWatcher::start() {
                 let events = watcher.receiver();
                 let event_handle = handle;
+                let event_launcher = launcher.clone();
                 cx.spawn(async move |cx| {
                     let _watcher = watcher;
                     while events.recv().await.is_ok() {
                         if event_handle
-                            .update(cx, |this, _window, cx| {
-                                this.ensure_local_services();
-                                this.poll_clipboard(cx);
+                            .update(cx, |_, _window, cx| {
+                                event_launcher.update(cx, |this, cx| {
+                                    this.ensure_local_services();
+                                    this.poll_clipboard(cx);
+                                });
                             })
                             .is_err()
                         {
@@ -2565,15 +2589,18 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             #[cfg(windows)]
             if !fixture_run {
                 let focus_handle = handle;
+                let focus_launcher = launcher.clone();
                 cx.spawn(async move |cx| {
                     loop {
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(250))
                             .await;
                         if focus_handle
-                            .update(cx, |this, _window, _cx| {
-                                this.ensure_local_services();
-                                this.note_screenshot_tool_foreground();
+                            .update(cx, |_, _window, cx| {
+                                focus_launcher.update(cx, |this, _| {
+                                    this.ensure_local_services();
+                                    this.note_screenshot_tool_foreground();
+                                });
                             })
                             .is_err()
                         {
@@ -2588,15 +2615,18 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             // a worker. Fixture and smoke runs never observe the real clipboard.
             if !fixture_run {
                 let poll_handle = handle;
+                let poll_launcher = launcher.clone();
                 cx.spawn(async move |cx| {
                     loop {
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(700))
                             .await;
                         if poll_handle
-                            .update(cx, |this, _window, cx| {
-                                this.ensure_local_services();
-                                this.poll_clipboard(cx);
+                            .update(cx, |_, _window, cx| {
+                                poll_launcher.update(cx, |this, cx| {
+                                    this.ensure_local_services();
+                                    this.poll_clipboard(cx);
+                                });
                             })
                             .is_err()
                         {
@@ -2616,18 +2646,22 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 // Start or Explorer still lands on first-run setup.
                 let requested = std::env::args().any(|arg| arg == "--setup");
                 if !fixture_run {
-                    let _ = handle.update(cx, |this, window, cx| {
-                        let Some(driver) = this.driver.as_ref() else {
-                            return;
-                        };
-                        let status = driver.onboarding().status();
-                        let first_run = status == ansa_onboarding::OnboardingStatus::NotStarted;
-                        if !status.is_completed() && (requested || first_run) {
-                            this.open_setup(window, cx);
-                        }
+                    let _ = handle.update(cx, |_, window, cx| {
+                        launcher.update(cx, |this, cx| {
+                            let Some(driver) = this.driver.as_ref() else {
+                                return;
+                            };
+                            let status = driver.onboarding().status();
+                            let first_run = status == ansa_onboarding::OnboardingStatus::NotStarted;
+                            if !status.is_completed() && (requested || first_run) {
+                                this.open_setup(window, cx);
+                            }
+                        });
                     });
                 }
-                let _ = handle.update(cx, |this, _, cx| this.refresh_catalog(cx));
+                let _ = handle.update(cx, |_, _, cx| {
+                    launcher.update(cx, |this, cx| this.refresh_catalog(cx))
+                });
             }
         }
         #[cfg(target_os = "macos")]
@@ -2646,7 +2680,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         }
         #[cfg(debug_assertions)]
         if interaction_smoke {
-            let _ = handle.update(cx, |_, window, cx| smoke::start(cx.entity(), window));
+            let _ = handle.update(cx, |_, window, _| smoke::start(launcher.clone(), window));
         }
         if startup_smoke {
             let _ = handle.update(cx, |_, window, _| {
@@ -2694,7 +2728,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                     Some((driver, preferences, history, binding))
                 })
                 .await;
-            let _ = cx.update(|cx| open_launcher(cx, profile));
+            cx.update(|cx| open_launcher(cx, profile));
         })
         .detach();
     });

@@ -5,7 +5,6 @@
 //! projection already loaded by the shell, never the store on the render path.
 
 use crate::feature_mode::{FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS};
-use crate::launcher_view::empty_state;
 use crate::views::clipboard::{
     ClipboardKind, ClipboardPreview, ClipboardRow, ClipboardTypeFilter, ImagePreview, copied_label,
     day_label,
@@ -13,6 +12,9 @@ use crate::views::clipboard::{
 use crate::visual::tile;
 use crate::*;
 use gpui::{AnyElement, Div, ObjectFit, deferred, img};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::{FocusableExt as _, Sizable as _};
 
 fn type_icon(kind: ClipboardKind) -> Icon {
     match kind {
@@ -85,12 +87,15 @@ pub(crate) fn header_dropdown(
         .clipboard_type_filter()
         .unwrap_or(ClipboardTypeFilter::All);
     let open = launcher.clipboard_type_open();
-    let button = div()
-        .id("clipboard-type")
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap_2()
+    let variant = ButtonCustomVariant::new(cx)
+        .color(if open { theme.accent } else { theme.border })
+        .foreground(theme.text)
+        .hover(theme.surface_raised)
+        .active(theme.surface_raised)
+        .shadow(false);
+    let button = Button::new("clipboard-type")
+        .custom(variant)
+        .small()
         .h(px(34.))
         .px_3()
         .rounded(px(7.))
@@ -104,14 +109,24 @@ pub(crate) fn header_dropdown(
         .text_xs()
         .text_color(theme.text)
         .cursor_pointer()
-        .hover(|el| el.bg(theme.surface_raised))
+        .focus_ring(false)
+        .tab_stop(false)
         .on_click(cx.listener(|this, _, _, cx| {
             this.toggle_clipboard_type_menu();
             cx.notify();
         }))
-        .child(icon(Icon::Layers, 14., palette.subtle))
-        .child(filter.label())
-        .child(icon(Icon::ChevronDown, 12., palette.subtle));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .text_xs()
+                .text_color(theme.text)
+                .child(icon(Icon::Layers, 14., palette.subtle))
+                .child(filter.label())
+                .child(icon(Icon::ChevronDown, 12., palette.subtle)),
+        );
     let menu = div()
         .id("clipboard-type-menu")
         .absolute()
@@ -135,29 +150,31 @@ pub(crate) fn header_dropdown(
             .into_iter()
             .map(|candidate| {
                 let selected = candidate == filter;
-                div()
-                    .id(SharedString::from(format!(
-                        "clipboard-type-{}",
-                        candidate.label()
-                    )))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_2()
-                    .py_2()
-                    .rounded(px(6.))
-                    .when(selected, |el| el.bg(theme.accent.opacity(0.16)))
-                    .hover(|el| el.bg(theme.surface))
-                    .cursor_pointer()
-                    .text_xs()
-                    .child(candidate.label())
-                    .when(selected, |el| {
-                        el.child(icon(Icon::Right, 12., theme.accent))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_clipboard_type_filter(candidate, cx);
-                        cx.notify();
-                    }))
+                ListItem::new(SharedString::from(format!(
+                    "clipboard-type-{}",
+                    candidate.label()
+                )))
+                .selected(selected)
+                .px_2()
+                .py_2()
+                .rounded(px(6.))
+                .text_xs()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_clipboard_type_filter(candidate, cx);
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(candidate.label())
+                        .when(selected, |el| {
+                            el.child(icon(Icon::Right, 12., theme.accent))
+                        }),
+                )
             }),
         );
 
@@ -220,37 +237,40 @@ pub(crate) fn body(
                 let glyph = type_icon(row.kind);
                 let row_id = SharedString::from(format!("clipboard-row:{}", row.id));
                 children.push(
-                    div()
-                        .id(row_id)
+                    ListItem::new(row_id)
+                        .selected(selected)
                         .mx_2()
                         .h(px(34.))
-                        .flex()
-                        .items_center()
-                        .gap_3()
+                        .py(px(0.))
                         .px_3()
                         .rounded(px(7.))
-                        .when(selected, |el| el.bg(theme.surface_raised))
-                        .hover(|el| el.bg(theme.surface))
-                        .cursor_pointer()
                         .text_sm()
-                        .child(icon(
-                            glyph,
-                            15.,
-                            if selected {
-                                theme.accent
-                            } else {
-                                palette.subtle
-                            },
-                        ))
-                        .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
-                        .when(row.pinned, |el| {
-                            el.child(icon(Icon::Pin, 12., palette.subtle))
-                        })
+                        .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.select_feature_row(index, cx);
                             crate::compat::focus(window, &this.input.focus_handle(cx), cx);
                             cx.notify();
                         }))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .child(icon(
+                                    glyph,
+                                    15.,
+                                    if selected {
+                                        theme.accent
+                                    } else {
+                                        palette.subtle
+                                    },
+                                ))
+                                .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
+                                .when(row.pinned, |el| {
+                                    el.child(icon(Icon::Pin, 12., palette.subtle))
+                                }),
+                        )
                         .into_any_element(),
                 );
             }
@@ -703,27 +723,29 @@ fn action_menu(launcher: &Launcher, palette: Palette, cx: &mut Context<Launcher>
                 .enumerate()
                 .map(|(index, (_action, label))| {
                     let selected = index == selected;
-                    div()
-                        .id(SharedString::from(format!("clipboard-action:{index}")))
-                        .flex()
-                        .items_center()
-                        .justify_between()
+                    ListItem::new(SharedString::from(format!("clipboard-action:{index}")))
+                        .selected(selected)
                         .px_2()
                         .py_2()
                         .rounded(px(6.))
-                        .when(selected, |el| el.bg(theme.accent.opacity(0.16)))
-                        .hover(|el| el.bg(theme.surface))
-                        .cursor_pointer()
                         .text_xs()
-                        .child(label)
-                        .when(selected, |el| {
-                            el.child(icon(Icon::Right, 12., theme.accent))
-                        })
+                        .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.local.clipboard_menu = Some(index);
                             this.execute_clipboard_menu(window, cx);
                             cx.notify();
                         }))
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(label)
+                                .when(selected, |el| {
+                                    el.child(icon(Icon::Right, 12., theme.accent))
+                                }),
+                        )
                 }),
         )
         .into_any_element()
@@ -739,42 +761,38 @@ pub(crate) fn footer(launcher: &Launcher, palette: Palette, cx: &mut Context<Lau
         },
         _ => None,
     };
-    let paste = div()
-        .id("clipboard-paste")
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .h(px(28.))
-        .rounded(px(6.))
+    let paste = control("clipboard-paste", palette, cx)
         .cursor_pointer()
-        .hover(|el| el.bg(palette.hover))
         .on_click(cx.listener(|this, _, window, cx| {
             this.feature_activate(window, cx);
         }))
         .child(
             div()
-                .text_xs()
-                .text_color(theme.text)
-                .child("Copy and Close"),
-        )
-        .child(keys(&["↵"], palette));
-    let actions = div()
-        .id("clipboard-actions-button")
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .h(px(28.))
-        .rounded(px(6.))
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text)
+                        .child("Copy and Close"),
+                )
+                .child(keys(&["↵"], palette)),
+        );
+    let actions = control("clipboard-actions-button", palette, cx)
         .cursor_pointer()
-        .hover(|el| el.bg(palette.hover))
         .on_click(cx.listener(|this, _, _, cx| {
             this.toggle_clipboard_menu();
             cx.notify();
         }))
-        .child(div().text_xs().text_color(theme.text).child("Actions"))
-        .child(keys(&["Ctrl", "K"], palette));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().text_xs().text_color(theme.text).child("Actions"))
+                .child(keys(&["Ctrl", "K"], palette)),
+        );
 
     div()
         .h(px(42.))
