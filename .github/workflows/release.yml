@@ -131,7 +131,7 @@ jobs:
           Get-Content dist/SHA256SUMS.txt
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v1
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/ANSA-*-x64-portable.zip
