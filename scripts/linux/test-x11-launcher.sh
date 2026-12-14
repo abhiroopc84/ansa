@@ -19,6 +19,10 @@ export XDG_SESSION_TYPE=x11
 export ANSA_DATA_DIR="$run_dir/profile"
 export XDG_CONFIG_HOME="$run_dir/config"
 export XDG_CACHE_HOME="$run_dir/cache"
+# This fixture exercises launcher lifecycle, not first-run setup: seed a
+# completed onboarding record so the setup card does not own the first Escape.
+mkdir -p "$ANSA_DATA_DIR"
+printf '{"version":1,"status":"completed","step":"done"}\n' >"$ANSA_DATA_DIR/onboarding.json"
 export LIBGL_ALWAYS_SOFTWARE=1
 icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
 if [ -n "$icd" ]; then

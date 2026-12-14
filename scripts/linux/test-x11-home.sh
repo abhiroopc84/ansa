@@ -17,6 +17,10 @@ mkdir -p "$run_dir/screens"
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_SESSION_TYPE=x11
 export ANSA_DATA_DIR="$run_dir/profile"
+# The Home fixture starts from a settled profile; first-run setup has its own
+# capture, so keep the setup card out of the journey.
+mkdir -p "$ANSA_DATA_DIR"
+printf '{"version":1,"status":"completed","step":"done"}\n' >"$ANSA_DATA_DIR/onboarding.json"
 export XDG_CONFIG_HOME="$run_dir/config"
 export XDG_CACHE_HOME="$run_dir/cache"
 export LIBGL_ALWAYS_SOFTWARE=1
