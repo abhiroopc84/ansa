@@ -95,6 +95,12 @@ jobs:
       - name: Check generated dependency inventory
         run: python scripts/dependencies/inventory.py --check
 
+      - name: Check the release version invariant
+        run: python scripts/release/version.py --check
+
+      - name: Run release tooling tests
+        run: python -m unittest discover -s scripts/release/tests -v
+
   search-budget:
     name: Search p95 budget (10k catalog)
     runs-on: ubuntu-latest

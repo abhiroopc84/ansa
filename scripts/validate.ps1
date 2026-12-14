@@ -70,6 +70,11 @@ try {
         Invoke-PythonCheck -Executable $python -PythonArguments $inventoryArguments
     }
 
+    # VERSION drives artifact names, the Windows version resource and the About
+    # surface; the release tooling must agree with the Cargo workspace.
+    Invoke-PythonCheck -Executable $python -PythonArguments @('scripts/release/version.py', '--check')
+    Invoke-PythonCheck -Executable $python -PythonArguments @('-m', 'unittest', 'discover', '-s', 'scripts/release/tests', '-v')
+
     if (-not $SkipReferenceValidation) {
         Invoke-PythonCheck -Executable $python -PythonArguments @('scripts/reference/validate_reference.py', '--root', '.')
         Invoke-PythonCheck -Executable $python -PythonArguments @('scripts/reference/test_validate_reference.py')

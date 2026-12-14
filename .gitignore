@@ -5,3 +5,14 @@
 Thumbs.db
 __pycache__/
 *.py[cod]
+
+# Release output: rebuild with scripts/release/package.ps1, never commit it.
+/dist/
+
+# Local signing material must never enter the repository.
+*.pfx
+*.p12
+*.snk
+
+# Throwaway preview installer built by scripts/installer-preview.
+/outputs/installer/*.exe
