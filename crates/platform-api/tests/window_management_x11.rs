@@ -39,17 +39,30 @@ impl Drop for Fixture {
 }
 
 fn helper_binary() -> PathBuf {
-    let mut path = std::env::current_exe().expect("test executable path");
-    path.pop();
-    path.pop();
-    path.push("examples");
-    path.push("x11_test_window");
+    let exe = std::env::current_exe().expect("test executable path");
+    // Cargo has placed test binaries under both `target/debug/deps/` and
+    // `target/debug/build/<package>/<hash>/out/` across versions, so search
+    // every ancestor of the test executable for the examples directory
+    // populated by `cargo build --example x11_test_window`.
+    let mut dir = exe.parent();
+    while let Some(current) = dir {
+        let candidate = current.join("examples").join("x11_test_window");
+        if candidate.is_file() {
+            return candidate;
+        }
+        dir = current.parent();
+    }
+    let mut fallback = exe;
+    fallback.pop();
+    fallback.pop();
+    fallback.push("examples");
+    fallback.push("x11_test_window");
     assert!(
-        path.is_file(),
+        fallback.is_file(),
         "build the fixture first: {}",
-        path.display()
+        fallback.display()
     );
-    path
+    fallback
 }
 
 fn spawn(title: &str, class: &str, extra: &[&str]) -> Fixture {

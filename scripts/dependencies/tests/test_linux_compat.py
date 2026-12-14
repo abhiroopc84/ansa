@@ -1,10 +1,20 @@
-"""Regression guard for the Linux libc/xattr compatibility pin.
+"""Regression guard for the retired Linux libc/xattr compatibility pin.
 
-``libc`` 0.2.190 removed the deprecated-on-Linux ``ENOATTR`` alias
-(rust-lang/libc#5401). ``xattr`` 0.2.3, which reaches the graph through
-``zed-async-tar``, references ``::libc::ENOATTR`` unconditionally on unix
-targets, so Linux Clippy failed with ``error[E0425]``. The bounded fix is a
-lockfile-only downgrade to the newest libc that still defines Linux ``ENOATTR``.
+History: ``libc`` 0.2.190 removed the deprecated-on-Linux ``ENOATTR`` alias
+(rust-lang/libc#5401). Under GPUI 0.2.2, ``xattr`` 0.2.3 reached the graph
+through ``gpui_http_client`` -> ``zed-async-tar`` and referenced
+``::libc::ENOATTR`` unconditionally on unix targets, so Linux Clippy failed
+with ``error[E0425]``. The bounded fix at the time was a lockfile-only
+downgrade of ``libc`` to 0.2.189.
+
+The GPUI 0.3 migration (2026-12-12) removed ``zed-async-tar`` and ``xattr``
+from Cargo.lock entirely (``gpui_http_client`` 0.3.0 remains but no longer
+depends on zed-async-tar), so the ENOATTR hazard chain is gone and the libc
+pin is retired per the reopen procedure in
+``docs/build/linux-compatibility.md``. This guard now asserts the new
+invariant: the old chain stays absent and ``libc`` is a single crates.io
+entry. If a future dependency update brings ``zed-async-tar``/``xattr 0.2``
+back, these tests fail and the pin question must be revisited.
 
 These tests use only ``Cargo.lock``, ``Cargo.toml`` text and the checked-in
 compatibility record; they never run Cargo and add no dependencies. The
@@ -13,7 +23,6 @@ compatibility record is ``docs/build/linux-compatibility.md``.
 
 from __future__ import annotations
 
-import re
 import tomllib
 import unittest
 from pathlib import Path
@@ -23,33 +32,32 @@ LOCK = ROOT / "Cargo.lock"
 CARGO_TOML = ROOT / "Cargo.toml"
 DOC = ROOT / "docs" / "build" / "linux-compatibility.md"
 
-# Newest libc release verified to still define ENOATTR for Linux targets, and
-# the first release that removed it. Keep these in sync with the record.
-PINNED_LIBC = "0.2.189"
-FIRST_LIBC_WITHOUT_LINUX_ENOATTR = "0.2.190"
-PINNED_LIBC_SHA256 = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 CRATES_IO_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
 
-XATTR_VERSION = "0.2.3"
-ZED_ASYNC_TAR_VERSION = "0.5.0-zed"
+GPUI_VERSION = "0.3.0"
+# First libc release that removed the Linux ENOATTR alias. With the xattr
+# chain gone, libc >= this is expected; a downgrade below it would mean the
+# old hazard analysis may matter again.
+FIRST_LIBC_WITHOUT_LINUX_ENOATTR = "0.2.190"
 
 REMEDIATION = (
-    "xattr {xattr} references ::libc::ENOATTR, which libc {first_bad} removed for "
-    "Linux; keep libc at {pinned} until xattr/zed-async-tar are upgraded. "
-    "Restore with: cargo +stable update -p libc --precise {pinned}"
-).format(xattr=XATTR_VERSION, first_bad=FIRST_LIBC_WITHOUT_LINUX_ENOATTR, pinned=PINNED_LIBC)
+    "the GPUI 0.3 graph must not regain the gpui_http_client -> zed-async-tar "
+    "-> xattr 0.2 chain (xattr references ::libc::ENOATTR, removed in libc "
+    "0.2.190); if it does, revisit the libc pin per "
+    "docs/build/linux-compatibility.md"
+)
 
 REQUIRED_DOC_FRAGMENTS = (
+    "GPUI 0.3",
+    "0.3.0",
+    "gpui_http_client",
+    "zed-async-tar",
+    "xattr",
+    "ENOATTR",
     "0.2.189",
     "0.2.190",
-    "ENOATTR",
     "44072419286",
-    "https://github.com/rust-lang/libc/pull/5401",
-    "https://github.com/rust-lang/libc/releases/tag/0.2.190",
-    "cargo +stable update -p libc --precise 0.2.189",
-    "python scripts/dependencies/inventory.py --toolchain stable",
-    PINNED_LIBC_SHA256,
-    "not executed locally",
+    "2026-12-12",
 )
 
 
@@ -71,88 +79,67 @@ def find_package(packages: list[dict[str, object]], name: str) -> list[dict[str,
     return [package for package in packages if package.get("name") == name]
 
 
-def require_edge(
-    packages: list[dict[str, object]],
-    parent: dict[str, object],
-    child_name: str,
-    child_version: str,
-) -> None:
-    """Assert ``parent`` has a Cargo.lock dependency edge to child_name@child_version."""
-
-    edges = parent.get("dependencies", [])
-    assert isinstance(edges, list), f"{parent['name']} has malformed dependencies"
+def dependency_names(package: dict[str, object]) -> list[str]:
+    edges = package.get("dependencies", [])
+    assert isinstance(edges, list), f"{package['name']} has malformed dependencies"
+    names = []
     for edge in edges:
-        assert isinstance(edge, str), f"{parent['name']} has a non-string dependency edge"
-        parts = edge.split(" ", 1)
-        if parts[0] != child_name:
-            continue
-        if len(parts) == 2 and parts[1] != child_version:
-            continue
-        return
-    raise AssertionError(
-        f"Cargo.lock no longer has {parent['name']} -> {child_name} {child_version}; "
-        "the Linux failure chain changed, so revisit the libc pin and "
-        "docs/build/linux-compatibility.md"
-    )
+        assert isinstance(edge, str), f"{package['name']} has a non-string dependency edge"
+        names.append(edge.split(" ", 1)[0])
+    return names
 
 
 class LinuxCompatibilityLockTests(unittest.TestCase):
     def setUp(self) -> None:
         self.packages = parse_lockfile()
 
-    def test_libc_is_pinned_to_newest_enoattr_release(self) -> None:
+    def test_libc_is_single_registry_entry(self) -> None:
         libc = find_package(self.packages, "libc")
         self.assertEqual(
             len(libc),
             1,
-            "Cargo.lock must contain exactly one libc package; multiple libc "
-            "versions would mean the pin no longer bounds every target. " + REMEDIATION,
+            "Cargo.lock must contain exactly one libc package. " + REMEDIATION,
         )
         entry = libc[0]
-        version = str(entry.get("version"))
-        self.assertEqual(version, PINNED_LIBC, "libc lock version drifted. " + REMEDIATION)
-        self.assertLess(
-            version_tuple(PINNED_LIBC),
-            version_tuple(FIRST_LIBC_WITHOUT_LINUX_ENOATTR),
-            "the pin must precede the release that removed Linux ENOATTR",
-        )
         self.assertEqual(
             entry.get("source"),
             CRATES_IO_SOURCE,
             "libc must come from crates.io, not a git/path/vendored replacement",
         )
         self.assertRegex(str(entry.get("checksum")), r"^[0-9a-f]{64}$")
-        self.assertEqual(
-            entry.get("checksum"),
-            PINNED_LIBC_SHA256,
-            "libc 0.2.189 checksum does not match the reviewed crates.io artifact",
+        version = str(entry.get("version"))
+        self.assertGreaterEqual(
+            version_tuple(version),
+            version_tuple(FIRST_LIBC_WITHOUT_LINUX_ENOATTR),
+            "libc fell below 0.2.190 after the pin was retired; "
+            "confirm no xattr 0.2 chain needs ENOATTR. " + REMEDIATION,
         )
 
-    def test_enoattr_chain_is_still_locked(self) -> None:
+    def test_enoattr_chain_is_gone_under_gpui_0_3(self) -> None:
         gpui = find_package(self.packages, "gpui")
         http_client = find_package(self.packages, "gpui_http_client")
         async_tar = find_package(self.packages, "zed-async-tar")
         xattr = find_package(self.packages, "xattr")
 
         self.assertEqual(len(gpui), 1, "expected one locked gpui package")
-        self.assertEqual(len(http_client), 1, "expected one locked gpui_http_client package")
-        self.assertEqual(len(async_tar), 1, "expected one locked zed-async-tar package")
-        self.assertEqual(len(xattr), 1, "expected one locked xattr package")
-
-        self.assertEqual(gpui[0].get("version"), "0.2.2")
-        self.assertEqual(http_client[0].get("version"), "0.2.2")
-        self.assertEqual(async_tar[0].get("version"), ZED_ASYNC_TAR_VERSION)
+        self.assertEqual(gpui[0].get("version"), GPUI_VERSION)
         self.assertEqual(
-            xattr[0].get("version"),
-            XATTR_VERSION,
-            "xattr changed; if it now uses ENODATA the libc pin can be reconsidered. "
-            + REMEDIATION,
+            len(async_tar),
+            0,
+            "zed-async-tar re-entered Cargo.lock; " + REMEDIATION,
         )
-
-        require_edge(self.packages, gpui[0], "gpui_http_client", "0.2.2")
-        require_edge(self.packages, http_client[0], "zed-async-tar", ZED_ASYNC_TAR_VERSION)
-        require_edge(self.packages, async_tar[0], "xattr", XATTR_VERSION)
-        require_edge(self.packages, xattr[0], "libc", PINNED_LIBC)
+        self.assertEqual(
+            len(xattr),
+            0,
+            "xattr re-entered Cargo.lock; " + REMEDIATION,
+        )
+        self.assertEqual(len(http_client), 1, "expected one locked gpui_http_client package")
+        self.assertEqual(http_client[0].get("version"), GPUI_VERSION)
+        self.assertNotIn(
+            "zed-async-tar",
+            dependency_names(http_client[0]),
+            "gpui_http_client depends on zed-async-tar again; " + REMEDIATION,
+        )
 
     def test_no_patch_or_vendoring_override_masks_the_pin(self) -> None:
         manifest = CARGO_TOML.read_text(encoding="utf-8")
@@ -180,7 +167,7 @@ class LinuxCompatibilityLockTests(unittest.TestCase):
                 fragment,
                 text,
                 f"docs/build/linux-compatibility.md no longer records {fragment!r}; "
-                "keep the pin, the evidence and the upgrade procedure together",
+                "keep the retirement evidence and this guard together",
             )
 
 

@@ -1,7 +1,7 @@
 //! Multiline layout for the form variant of TextInput.
 
 use super::*;
-use gpui::ScrollWheelEvent;
+use gpui::ScrollEvent;
 
 #[derive(Default)]
 pub(super) struct Document {
@@ -128,7 +128,7 @@ impl TextInput {
 
     pub(super) fn scroll_document(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -175,14 +175,6 @@ pub(super) struct PreparedDocument {
     lines: Vec<VisualLine>,
     selection: Vec<PaintQuad>,
     cursor: Option<PaintQuad>,
-}
-
-impl IntoElement for DocumentElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for DocumentElement {

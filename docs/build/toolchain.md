@@ -5,23 +5,24 @@ Ansa pins the exact compiler and component set in
 
 ```toml
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]
 ```
 
-`1.99.1` is the installed and released compiler observed while implementing
-F03 (`rustc 1.99.1 (58cf8f9c3 2026-10-13)`, `cargo 1.99.1 (5f94df478
-2026-08-27)`). It is not a guessed future version. The workspace
-`rust-version = "1.99"` in `Cargo.toml` is the minimum-version declaration;
-`Cargo.toml`/`Cargo.lock` are owned by Sol, so this change does not edit them.
+`1.100.1` is the installed and released compiler (`rustc 1.100.1
+(20ddd0171 2026-11-25)`, `cargo 1.100.1 (3acc79c0c 2026-11-05)`). The pin
+was bumped from `1.99.1` on 2026-12-12 for the GPUI 0.3 migration:
+`gpui-macros 0.3.0` uses `str::trim_prefix`, unstable on `1.99.1`. It is
+not a guessed future version. The workspace
+`rust-version = "1.100"` in `Cargo.toml` is the minimum-version declaration.
 The exact pin and CI's `RUST_VERSION` must remain equal.
 
 ## Why exact
 
 A floating `stable` channel makes Clippy, rustfmt and compiler diagnostics move
 without a reviewable repository change. The lockfile and generated inventory
-would then have an unrecorded toolchain variable. CI installs `1.99.1`
+would then have an unrecorded toolchain variable. CI installs `1.100.1`
 explicitly; it does not rely on the runner's default Rust.
 
 ## Update procedure

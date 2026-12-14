@@ -1,7 +1,8 @@
 //! Native show/hide for the launcher's own top-level window.
 //!
-//! GPUI 0.2.2's Windows `Platform::hide()` is a no-op, so the UI layer must
-//! explicitly hide/show the HWND it owns. This module is that small, checked
+//! GPUI 0.3.0's Windows `Platform::hide()` is still an empty no-op
+//! (`gpui_platform_windows` `platform.rs`: `fn hide(&self) {}`), so the UI
+//! layer must explicitly hide/show the HWND it owns. This module is that small, checked
 //! native path. It does not enumerate or manipulate arbitrary windows, and it
 //! does not restore a previous target; use [`crate::dismiss_launcher`] for the
 //! focus-checked dismissal path.
