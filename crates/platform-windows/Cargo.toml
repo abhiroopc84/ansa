@@ -23,6 +23,7 @@ windows = { version = "=0.61.3", features = [
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Console",
+    "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
@@ -33,6 +34,7 @@ windows = { version = "=0.61.3", features = [
     "Win32_System_WinRT_Graphics_Direct2D",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "=0.61.2"

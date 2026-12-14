@@ -83,7 +83,7 @@ pub(crate) fn enumerate() -> Result<Vec<AppEntry>, String> {
             target: None,
             arguments: None,
             working_directory: None,
-            icon_source: None,
+            icon_source: Some(packaged_launch_path(&app.aumid)),
             packaged: true,
             broken: None,
         })
