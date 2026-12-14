@@ -6,13 +6,18 @@
 //! in `ansa_platform_windows::KeyGrab`; elsewhere the recorder keeps using the
 //! window's own key events and this module is inert.
 
+#[cfg(windows)]
 use std::sync::Mutex;
 
 #[cfg(windows)]
 use ansa_platform_windows::KeyGrab;
 
 /// A key transition captured while recording.
+///
+/// Off Windows the recorder has no camera, so nothing constructs these; the
+/// callers still match on them because the polling path is shared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) enum Recorded {
     /// Escape ends the recording and keeps the current shortcut.
     Escape,
