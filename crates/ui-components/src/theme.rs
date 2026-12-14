@@ -33,8 +33,19 @@ pub struct Theme {
 impl Theme {
     /// Only the background is translucent; text, menus and selected rows
     /// retain their own opaque palette colors.
+    /// The backdrop stays visible, but content has to remain readable over any
+    /// desktop, so the tint is deliberately strong.
     pub fn glass_tint(&self) -> Hsla {
-        self.background.opacity(0.84)
+        self.background.opacity(0.72)
+    }
+
+    /// Secondary text needs more contrast when the backdrop can show through.
+    pub fn glass_muted_text(&self) -> Hsla {
+        if self.background.l > 0.5 {
+            rgb(0x414141).into()
+        } else {
+            rgb(0xd5d5d5).into()
+        }
     }
 
     /// Paint the base tint over the compositor backdrop when glass is enabled.
@@ -54,9 +65,10 @@ impl Theme {
             surface_raised: rgb(0x393939).into(),
             text: rgb(0xf4f4f4).into(),
             muted_text: rgb(0xc6c6c6).into(),
-            accent: rgb(0x4589ff).into(),
-            accent_strong: rgb(0x0f62fe).into(),
-            selection: rgba(0x4589ff40).into(),
+            // Monotone theme: emphasis is a lighter grey, never a hue.
+            accent: rgb(0xf4f4f4).into(),
+            accent_strong: rgb(0xe0e0e0).into(),
+            selection: rgba(0xf4f4f41f).into(),
             border: rgb(0x393939).into(),
             danger: rgb(0xff8389).into(),
         }
@@ -69,9 +81,10 @@ impl Theme {
             surface_raised: rgb(0xe0e0e0).into(),
             text: rgb(0x161616).into(),
             muted_text: rgb(0x525252).into(),
-            accent: rgb(0x0f62fe).into(),
-            accent_strong: rgb(0x0f62fe).into(),
-            selection: rgba(0x0f62fe40).into(),
+            // Monotone theme: emphasis is a darker grey, never a hue.
+            accent: rgb(0x161616).into(),
+            accent_strong: rgb(0x262626).into(),
+            selection: rgba(0x1616161f).into(),
             border: rgb(0xe0e0e0).into(),
             danger: rgb(0xda1e28).into(),
         }
@@ -125,12 +138,19 @@ mod tests {
     fn glass_keeps_text_and_caret_contrast_over_extreme_backdrops() {
         for theme in [Theme::dark(), Theme::light()] {
             let glass = theme.glass_tint();
-            assert!((glass.a - 0.84).abs() < 0.0001);
+            // The tint is a deliberate contract: strong enough that text keeps
+            // its contrast floor over a pure white desktop, weak enough that the
+            // backdrop is still visible.
+            assert!(
+                1.0 - glass.a >= 0.25,
+                "glass hides too much of its backdrop"
+            );
             for backdrop in [0.0, 1.0] {
                 let background = composite(glass, [backdrop; 3]);
-                for text in [theme.text, theme.muted_text] {
+                for text in [theme.text, theme.glass_muted_text()] {
                     assert_eq!(text.a, 1.0);
-                    assert!(contrast(channels(text), background) >= 4.5);
+                    let ratio = contrast(channels(text), background);
+                    assert!(ratio >= 4.5, "glass text contrast {ratio} over {backdrop}");
                 }
                 assert!(contrast(channels(theme.accent), background) >= 3.0);
                 let selected_background = composite(theme.selection, background);
@@ -140,11 +160,19 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_oxocarbon_ibm_carbon_backgrounds_and_accents() {
+    fn the_palette_is_monotone_and_keeps_its_oxocarbon_backgrounds() {
         assert_eq!(Theme::dark().background, rgb(0x161616).into());
-        assert_eq!(Theme::dark().accent, rgb(0x4589ff).into());
         assert_eq!(Theme::light().background, rgb(0xffffff).into());
-        assert_eq!(Theme::light().accent, rgb(0x0f62fe).into());
+        // Emphasis carries no hue in either theme: the accent is a lighter grey on
+        // dark and a darker grey on light, and selection is a neutral wash.
+        for theme in [Theme::dark(), Theme::light()] {
+            let accent = theme.accent;
+            let text = theme.text;
+            assert_eq!(accent.h, text.h, "accent keeps the text hue");
+            assert!(accent.s < 0.02, "accent is desaturated");
+            assert!(theme.selection.s < 0.02, "selection is desaturated");
+            assert!(theme.selection.a < 0.2, "selection stays a subtle wash");
+        }
     }
 
     #[test]
