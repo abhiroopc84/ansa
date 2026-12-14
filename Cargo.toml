@@ -23,7 +23,7 @@ rust-version = "1.99"
 
 [workspace.dependencies]
 gpui = "=0.2.2"
-unicode-segmentation = "=1.13.3"
+unicode-segmentation = "=1.14.0"
 
 [profile.dev]
 debug = 1
