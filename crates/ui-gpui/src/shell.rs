@@ -1292,8 +1292,10 @@ impl InitialAppearance {
             Platform::MacOs if glass => (Blurred, None),
             // Only rounded panel corners are clear, not the opaque themed surface.
             Platform::MacOs => (Transparent, None),
-            // The Win32 composition layer may attach later.
-            Platform::Windows => (Opaque, None),
+            // Windows uses a premultiplied-alpha DirectComposition swap chain.
+            // The launcher paints its own rounded panel and shadow gutter, so the
+            // window clear must stay transparent in both solid and glass modes.
+            Platform::Windows => (Transparent, None),
             Platform::Linux => (Opaque, Some("Linux glass requires Wayland")),
             Platform::Other => (Opaque, Some("No native blur backend is implemented")),
         };
@@ -2879,9 +2881,9 @@ mod platform_appearance_tests {
     }
 
     #[test]
-    pub(crate) fn windows_starts_opaque_until_native_backdrop_attaches() {
+    pub(crate) fn windows_starts_transparent_so_the_rounded_panel_has_no_backdrop() {
         let startup = InitialAppearance::new(Platform::Windows, true, false);
-        assert_eq!(startup.background, WindowBackgroundAppearance::Opaque);
+        assert_eq!(startup.background, WindowBackgroundAppearance::Transparent);
         assert!(startup.unavailable.is_none());
     }
 }
