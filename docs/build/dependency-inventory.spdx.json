@@ -6754,14 +6754,20 @@
       "SPDXID": "SPDXRef-Package-gpui-renderer-d3d11-0.3.0-3ed1951bf1",
       "name": "gpui_renderer_d3d11",
       "versionInfo": "0.3.0",
-      "downloadLocation": "NOASSERTION",
-      "sourceInfo": "path",
+      "downloadLocation": "https://crates.io/api/v1/crates/gpui_renderer_d3d11/0.3.0/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows; Cargo source: path; License verbatim: Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "45d177a9bb51b2ce8ec40209b89bee463d9571e4cb6844546ee8455512e07447"
+        }
+      ],
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
@@ -26945,16 +26951,6 @@
       "relatedSpdxElement": "SPDXRef-Package-windows-0.61.3-7d0b45e1de"
     },
     {
-      "spdxElementId": "SPDXRef-Package-ansa-platform-windows-0.1.0-bf982a08cf",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-windows-core-0.61.2-dee1e89a91"
-    },
-    {
-      "spdxElementId": "SPDXRef-Package-ansa-platform-windows-0.1.0-bf982a08cf",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-windows-numerics-0.2.0-ed29c22051"
-    },
-    {
       "spdxElementId": "SPDXRef-Package-ansa-quicklinks-0.1.0-d554b80913",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
@@ -41048,6 +41044,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-fc89ed12c7932a85e0e3fdf9e013b94f994c875dc7ae4908fe07605002979b64-eaf08ea3a14577c721aa4c3863002913ad1ee89e6fa81d56e1b8f932fd95e9ce",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): fc89ed12c7932a85e0e3fdf9e013b94f994c875dc7ae4908fe07605002979b64. SPDX content digest: eaf08ea3a14577c721aa4c3863002913ad1ee89e6fa81d56e1b8f932fd95e9ce."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-4979d14270ede501e492c942dabb2f5664b2692e983590edc5911fcf187d6da1-54967b7273b0ec9c04d891e8526c50b76b8792e4f1adbe610b17e5d1291c4cba",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 4979d14270ede501e492c942dabb2f5664b2692e983590edc5911fcf187d6da1. SPDX content digest: 54967b7273b0ec9c04d891e8526c50b76b8792e4f1adbe610b17e5d1291c4cba."
 }

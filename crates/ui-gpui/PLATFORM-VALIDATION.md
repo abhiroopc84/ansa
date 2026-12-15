@@ -97,7 +97,7 @@ Run from the worktree root, date 2026-11-23, Windows host:
 | `target\debug\ansa-desktop.exe --interaction-smoke-test` | exit 0; 40 synthetic widget/action stages passed |
 | `target\debug\ansa-desktop.exe --interaction-smoke-test --opaque --light` | exit 0; 40 synthetic widget/action stages passed |
 
-The interaction smoke reports `Ansa appearance smoke: native backdrop attached
+The interaction smoke reports `Ansa appearance smoke: GPUI blurred backdrop attached
 and toggled` on Windows. It exercises synthetic widget/keyboard routing, not a
 physical keyboard, IME, compositor or external application launch.
 

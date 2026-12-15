@@ -6,7 +6,7 @@ This file is generated from `Cargo.lock`, `cargo metadata --locked --offline`
 and `scripts/dependencies/review-status.toml`. It is a build/tooling artifact,
 not a legal review or a claim that every locked package is used on every OS.
 
-- Cargo.lock SHA-256 (LF-normalized): `fc89ed12c7932a85e0e3fdf9e013b94f994c875dc7ae4908fe07605002979b64`
+- Cargo.lock SHA-256 (LF-normalized): `4979d14270ede501e492c942dabb2f5664b2692e983590edc5911fcf187d6da1`
 - Lock identity normalizes CRLF pairs to LF only; lone CR, UTF-8 and all
   other bytes are preserved. Registry artifact checksums below are raw.
 - Lockfile format: v3
@@ -350,7 +350,7 @@ legacy forms are not normalised into a different SPDX expression.
 | gpui_platform_web | 0.3.0 | none (locked only) | registry+https://github.com/rust-lang/crates.io-index | 2d7d976cfb355527f06b3b5733649b0f0403dbf4187b8fb4c28bd2ce835cf5fa | Apache-2.0 | unreviewed |
 | gpui_platform_windows | 0.3.0 | windows | registry+https://github.com/rust-lang/crates.io-index | 95287a8a84146797f782a341fabb59650cb433cb24c5b02711406c3a5b30b700 | Apache-2.0 | unreviewed |
 | gpui_refineable | 0.3.0 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 924741e3deba138f55e8801224f068d6a9c9c5241f05b641d29e1a5589f9c40f | Apache-2.0 | unreviewed |
-| gpui_renderer_d3d11 | 0.3.0 | windows | path | none | Apache-2.0 | unreviewed |
+| gpui_renderer_d3d11 | 0.3.0 | windows | registry+https://github.com/rust-lang/crates.io-index | 45d177a9bb51b2ce8ec40209b89bee463d9571e4cb6844546ee8455512e07447 | Apache-2.0 | unreviewed |
 | gpui_renderer_wgpu | 0.3.0 | linux | registry+https://github.com/rust-lang/crates.io-index | 4e18c61ed6fc8c58788a14d847138a601f80e35298c7a51c03e5063624ab1a60 | Apache-2.0 | unreviewed |
 | gpui_scheduler | 0.3.0 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 888a4074ecd3f9269c411edfa8b57a91cc2c3c10ea241c24d82dcf7ca06eb62d | Apache-2.0 | unreviewed |
 | gpui_shared_string | 0.3.0 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 4c978d41b4790e369ce7b8162a99d4a37eca58e289058caeef73f3d5fe1a2d4c | Apache-2.0 | unreviewed |

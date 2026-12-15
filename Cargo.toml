@@ -27,12 +27,6 @@ gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
 gpui-kit = "=1.0.0"
 unicode-segmentation = "=1.13.3"
 
-[patch.crates-io]
-# GPUI 0.3 changed CreateTargetForHwnd from topmost to bottom, which breaks
-# Ansa's separate WinRT host-backdrop target on Windows glass mode. See
-# vendor/gpui_renderer_d3d11/README.md for the one-line patch.
-gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
-
 [profile.dev]
 debug = 1
 

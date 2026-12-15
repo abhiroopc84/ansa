@@ -282,7 +282,6 @@ fn step(
             );
             #[cfg(target_os = "windows")]
             if let Some(reason) = &this.appearance_notice {
-                assert!(this.backdrop.is_none());
                 assert!(
                     !std::env::args().any(|arg| arg == "--require-frost"),
                     "Native frosted backdrop unavailable: {reason}"
@@ -290,10 +289,10 @@ fn step(
                 println!("Ansa appearance smoke: opaque fallback ({reason})");
             } else {
                 assert!(
-                    this.backdrop.is_some(),
-                    "both toggles must retain the native backdrop"
+                    this.glass,
+                    "both toggles must retain the GPUI blurred background"
                 );
-                println!("Ansa appearance smoke: native backdrop attached and toggled");
+                println!("Ansa appearance smoke: GPUI blurred backdrop attached and toggled");
             }
             #[cfg(target_os = "linux")]
             println!("Ansa appearance smoke: Wayland blur request or X11 opaque fallback checked");

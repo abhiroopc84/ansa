@@ -13,47 +13,6 @@ use gpui::{
 
 pub(crate) const CORNER_RADIUS: f32 = 16.;
 
-#[cfg(target_os = "windows")]
-pub(crate) fn with_launcher_shadow(panel: Div, text: Hsla) -> Div {
-    div()
-        .size_full()
-        .relative()
-        .p(px(ansa_platform_windows::LAUNCHER_SHADOW_INSET))
-        .child(
-            gpui::canvas(
-                |_, _, _| (),
-                |bounds, (), window, _| {
-                    let inset = px(ansa_platform_windows::LAUNCHER_SHADOW_INSET);
-                    let panel = bounds.dilate(-inset);
-                    // Cumulative, fading outlines share one inner boundary.
-                    // A filled box shadow sits under the translucent panel and
-                    // occludes the Windows host-backdrop brush in its interior.
-                    for layer in (1..=16).rev() {
-                        let spread = px(layer as f32);
-                        let falloff = 1. - (layer - 1) as f32 / 16.;
-                        window.paint_quad(gpui::quad(
-                            panel.dilate(spread),
-                            px(CORNER_RADIUS) + spread,
-                            gpui::transparent_black(),
-                            spread,
-                            gpui::black().opacity(0.022 * falloff),
-                            gpui::BorderStyle::default(),
-                        ));
-                    }
-                },
-            )
-            .absolute()
-            .inset_0(),
-        )
-        .child(
-            panel
-                // Low contrast rim on the same quad: a black shadow alone
-                // cannot separate the panel from near-black wallpaper.
-                .border_1()
-                .border_color(text.opacity(0.09)),
-        )
-}
-
 pub(crate) const ROW_HEIGHT: f32 = 40.;
 /// Two-line result rows (title plus operation metadata).
 pub(crate) const ROW_HEIGHT_METADATA: f32 = 46.;

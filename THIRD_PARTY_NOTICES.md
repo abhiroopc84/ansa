@@ -59,14 +59,6 @@ under Apache-2.0 (<https://github.com/longbridge/gpui-kit>, <https://gpui-kit.co
 GPUI Kit's bundled icon set is Lucide (ISC). Full package license metadata is
 recorded in the generated inventory above.
 
-## Patched dependency
-
-`gpui_renderer_d3d11` 0.3.0 (Zed Industries, Apache-2.0) is vendored in
-[`vendor/gpui_renderer_d3d11`](vendor/gpui_renderer_d3d11) with a documented
-one-line patch so GPUI's DirectComposition target stays topmost, allowing
-Ansa's Windows host-backdrop glass layer to coexist behind it. See
-[`vendor/gpui_renderer_d3d11/README.md`](vendor/gpui_renderer_d3d11/README.md).
-
 ## Adapted code
 
 `crates/ui-components/src/text_input.rs` adapts the single-line editor from the

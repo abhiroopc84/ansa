@@ -48,11 +48,9 @@ pub(crate) struct Launcher {
     #[cfg(target_os = "macos")]
     pub(crate) glass_request: MacGlassRequest,
     pub(crate) light: bool,
-    #[cfg(target_os = "windows")]
-    pub(crate) backdrop: Option<ansa_platform_windows::LauncherBackdrop>,
     pub(crate) appearance_notice: Option<String>,
     #[cfg(target_os = "windows")]
-    pub(crate) native_shape: Option<(i32, i32, i32, i32)>,
+    pub(crate) native_shape: Option<(i32, i32, i32, i32, bool)>,
     #[cfg(windows)]
     pub(crate) native_handle: Option<isize>,
     #[cfg(windows)]
@@ -273,13 +271,10 @@ impl Launcher {
             #[cfg(windows)]
             hotkey_notice: None,
             visible: true,
-            // Windows enables tint only after its separate native layer attaches.
             glass: appearance.background == WindowBackgroundAppearance::Blurred,
             #[cfg(target_os = "macos")]
             glass_request: MacGlassRequest::new(appearance.requested),
             light,
-            #[cfg(target_os = "windows")]
-            backdrop: None,
             appearance_notice: appearance.unavailable.map(str::to_owned),
             #[cfg(target_os = "windows")]
             native_shape: None,
@@ -367,23 +362,12 @@ impl Launcher {
 
     #[cfg(target_os = "windows")]
     pub(crate) fn set_glass(&mut self, enabled: bool, window: &Window) {
-        let result = if let Some(backdrop) = &self.backdrop {
-            backdrop.set_visible(enabled)
-        } else if enabled {
-            let (width, height, radius, inset) = launcher_shape(window);
-            self.native_handle
-                .ok_or_else(|| "Launcher HWND is unavailable".into())
-                .and_then(|hwnd| {
-                    ansa_platform_windows::LauncherBackdrop::new(hwnd, width, height, radius, inset)
-                })
-                .map(|backdrop| self.backdrop = Some(backdrop))
+        window.set_background_appearance(if enabled {
+            WindowBackgroundAppearance::Blurred
         } else {
-            Ok(())
-        };
-        match result {
-            Ok(()) => self.glass = enabled,
-            Err(error) => self.glass_unavailable(error),
-        }
+            WindowBackgroundAppearance::Transparent
+        });
+        self.glass = enabled;
     }
 
     #[cfg(target_os = "macos")]
@@ -401,7 +385,6 @@ impl Launcher {
     #[cfg(target_os = "windows")]
     pub(crate) fn glass_unavailable(&mut self, error: String) {
         self.glass = false;
-        self.backdrop = None;
         eprintln!("Launcher frosted glass unavailable: {error}");
         self.appearance_notice = Some(error);
     }
@@ -1292,9 +1275,10 @@ impl InitialAppearance {
             Platform::MacOs if glass => (Blurred, None),
             // Only rounded panel corners are clear, not the opaque themed surface.
             Platform::MacOs => (Transparent, None),
-            // Windows uses a premultiplied-alpha DirectComposition swap chain.
-            // The launcher paints its own rounded panel and shadow gutter, so the
-            // window clear must stay transparent in both solid and glass modes.
+            // GPUI's native blurred backdrop (acrylic on Windows, vibrancy on
+            // macOS, compositor blur on Wayland). The window region clips the
+            // Windows blurred rectangle to the rounded panel while glass is on.
+            Platform::Windows if glass => (Blurred, None),
             Platform::Windows => (Transparent, None),
             Platform::Linux => (Opaque, Some("Linux glass requires Wayland")),
             Platform::Other => (Opaque, Some("No native blur backend is implemented")),
@@ -1333,13 +1317,23 @@ impl MacGlassRequest {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn macos_reduce_transparency() -> bool {
     #[cfg(target_os = "macos")]
     return objc2_app_kit::NSWorkspace::sharedWorkspace()
         .accessibilityDisplayShouldReduceTransparency();
     #[cfg(not(target_os = "macos"))]
     false
+}
+
+#[cfg(target_os = "windows")]
+fn windows_initial_appearance(glass: bool) -> InitialAppearance {
+    let mut appearance = InitialAppearance::new(Platform::Windows, glass, false);
+    if glass && let Some(reason) = ansa_platform_windows::glass_support() {
+        appearance.background = WindowBackgroundAppearance::Transparent;
+        appearance.unavailable = Some(reason);
+    }
+    appearance
 }
 
 #[cfg(target_os = "linux")]
@@ -1403,11 +1397,15 @@ impl Render for Launcher {
             self.displayed_catalog_generation = self.catalog_generation;
         }
         #[cfg(target_os = "windows")]
-        if let Some(backdrop) = &self.backdrop {
-            let shape @ (width, height, radius, inset) = launcher_shape(window);
-            if self.native_shape != Some(shape) {
-                self.native_shape = Some(shape);
-                if let Err(error) = backdrop.resize(width, height, radius, inset) {
+        if let Some(handle) = self.native_handle {
+            let (width, height, radius, inset) = launcher_shape(window);
+            let key = (width, height, radius, inset, self.glass);
+            if self.native_shape != Some(key) {
+                self.native_shape = Some(key);
+                if let Err(error) = ansa_platform_windows::set_glass_region(
+                    handle, width, height, radius, inset, self.glass,
+                ) {
+                    window.set_background_appearance(WindowBackgroundAppearance::Transparent);
                     self.glass_unavailable(error);
                 }
             }
@@ -2215,15 +2213,11 @@ impl Render for Launcher {
             })
         };
         #[cfg(target_os = "windows")]
-        let panel = visual::with_launcher_shadow(
-            // Clicks in the shadow gutter are outside the interactive panel.
-            panel.on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                if this.visible {
-                    this.dismiss(true, window, cx);
-                }
-            })),
-            theme.text,
-        );
+        let panel = panel.on_mouse_down_out(cx.listener(|this, _, window, cx| {
+            if this.visible {
+                this.dismiss(true, window, cx);
+            }
+        }));
         panel
     }
 }
@@ -2361,17 +2355,11 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         }) {
             bounds.size.height = px(crate::home::Presentation::SearchOnly.height());
         }
-        #[cfg(target_os = "windows")]
-        {
-            let gutter = px(2. * ansa_platform_windows::LAUNCHER_SHADOW_INSET);
-            bounds.size.width += gutter;
-            bounds.size.height += gutter;
-            bounds.origin.x -= gutter / 2.;
-            bounds.origin.y -= gutter / 2.;
-        }
         #[cfg(target_os = "linux")]
         let appearance = InitialAppearance::for_linux(glass, linux_wayland());
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        let appearance = windows_initial_appearance(glass);
+        #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
         let appearance =
             InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
         let launcher_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Launcher>>>> =
@@ -2881,9 +2869,12 @@ mod platform_appearance_tests {
     }
 
     #[test]
-    pub(crate) fn windows_starts_transparent_so_the_rounded_panel_has_no_backdrop() {
-        let startup = InitialAppearance::new(Platform::Windows, true, false);
-        assert_eq!(startup.background, WindowBackgroundAppearance::Transparent);
-        assert!(startup.unavailable.is_none());
+    pub(crate) fn windows_uses_gpui_blurred_glass_and_transparent_solid_backgrounds() {
+        let glass = InitialAppearance::new(Platform::Windows, true, false);
+        assert_eq!(glass.background, WindowBackgroundAppearance::Blurred);
+        assert!(glass.unavailable.is_none());
+        let solid = InitialAppearance::new(Platform::Windows, false, false);
+        assert_eq!(solid.background, WindowBackgroundAppearance::Transparent);
+        assert!(solid.unavailable.is_none());
     }
 }

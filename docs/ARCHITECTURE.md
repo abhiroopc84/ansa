@@ -96,9 +96,10 @@ surface and manual override:
 | `FavoritesStrip` | header + strip | field, favourites row |
 | `Expanded` | full | field, home or results, footer |
 
-Native resize is a platform call, not a CSS trick: the Windows backend sets the
-window region and clips children to the rounded corners; the glass backdrop is a
-compositor layer, with an opaque fallback when unavailable.
+Native resize is a platform call, not a CSS trick. Glass uses GPUI's
+`WindowBackgroundAppearance::Blurred` across Windows, macOS and Wayland (with a
+transparent, clipped window region on Windows and an opaque fallback when
+unavailable); the window is the rounded panel itself.
 
 ## Trust boundaries
 

@@ -43,8 +43,6 @@
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 #[cfg(windows)]
-mod backdrop;
-#[cfg(windows)]
 mod console;
 #[cfg(windows)]
 mod grab;
@@ -85,8 +83,6 @@ mod win_tap;
 pub mod window;
 
 #[cfg(windows)]
-pub use backdrop::LauncherBackdrop;
-#[cfg(windows)]
 pub use console::attach_parent_console;
 pub use focus::{
     capture_foreground_target, dismiss_launcher, launcher_is_foreground, FocusRestoreOutcome,
@@ -113,8 +109,8 @@ pub use types::{
 };
 #[cfg(windows)]
 pub use visibility::{
-    make_launcher_frameless, place_launcher, resize_launcher_height, set_launcher_visible,
-    LAUNCHER_SHADOW_INSET,
+    glass_support, make_launcher_frameless, place_launcher, resize_launcher_height,
+    set_glass_region, set_launcher_visible, LAUNCHER_SHADOW_INSET,
 };
 #[cfg(windows)]
 pub use watch::{

@@ -20,13 +20,15 @@ use windows::Win32::{
         DWMWCP_DONOTROUND,
     },
     Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        CreateRoundRectRgn, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn,
+        MONITORINFO, MONITOR_DEFAULTTONEAREST,
     },
     UI::{
         HiDpi::{GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI},
         WindowsAndMessaging::GetCursorPos,
     },
 };
+use windows::UI::ViewManagement::UISettings;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -46,8 +48,9 @@ struct Margins {
 }
 
 const LAUNCHER_SUBCLASS: usize = 0x414e5341;
-/// Transparent space for the GPU shadow; not part of the launcher panel.
-pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
+/// No extra transparent gutter: the window is the rounded launcher panel so
+/// GPUI's blurred window backdrop covers exactly the panel silhouette.
+pub const LAUNCHER_SHADOW_INSET: f32 = 0.;
 
 thread_local! {
     // SetWindowPos can synchronously deliver WM_DPICHANGED. During a summon,
@@ -289,15 +292,62 @@ fn launcher_frame_extent(panel_extent: f32, dpi: u32) -> i32 {
     logical_to_native(panel_extent, dpi) + 2 * logical_to_native(LAUNCHER_SHADOW_INSET, dpi)
 }
 
-/// Validate that the launcher has GPUI's premultiplied-alpha swap chain.
-pub(super) fn composition_window(hwnd: isize) -> Result<*mut c_void, String> {
-    let window = owned_window(hwnd)?;
-    // SAFETY: validated own-thread HWND. GPUI only sets this style when it
-    // creates the window with its DirectComposition renderer enabled.
-    if unsafe { GetWindowLongW(window, -20) } as u32 & 0x00200000 == 0 {
-        return Err("Glass needs GPUI DirectComposition; it is disabled in this process".into());
+/// Whether the Windows compositor can supply GPUI's blurred window backdrop.
+///
+/// Returns a user-facing reason when transparency effects are disabled or the
+/// setting cannot be read; `None` means glass is available.
+pub fn glass_support() -> Option<&'static str> {
+    match UISettings::new().and_then(|settings| settings.AdvancedEffectsEnabled()) {
+        Ok(true) => None,
+        Ok(false) => Some("Windows transparency effects are turned off"),
+        Err(_) => Some("Cannot read Windows transparency settings"),
     }
-    Ok(window)
+}
+
+/// Clip the launcher window region to its rounded panel while glass is active,
+/// or restore the rectangular region for solid mode.
+///
+/// The window is already sized to the panel (there is no shadow gutter), so
+/// this keeps hit testing inside the rounded silhouette while GPUI's blurred
+/// window backdrop covers the whole panel. Dimensions are in physical pixels.
+pub fn set_glass_region(
+    hwnd: isize,
+    width: i32,
+    height: i32,
+    radius: i32,
+    inset: i32,
+    enabled: bool,
+) -> Result<(), String> {
+    let window = owned_window(hwnd)?;
+    if !enabled {
+        // SAFETY: owned live HWND on its UI thread; a null region restores the
+        // full window rectangle.
+        if unsafe { SetWindowRgn(HWND(window as _), None, true) } == 0 {
+            return Err("Windows could not restore the launcher window region".into());
+        }
+        return Ok(());
+    }
+    let inset = inset.max(0);
+    let right = (width - inset).max(inset + 1);
+    let bottom = (height - inset).max(inset + 1);
+    let diameter = (radius.max(0) * 2).max(1);
+    // SAFETY: pure GDI region creation with bounded coordinates.
+    let region = unsafe { CreateRoundRectRgn(inset, inset, right, bottom, diameter, diameter) };
+    if region.is_invalid() {
+        return Err("Windows could not create the launcher glass region".into());
+    }
+    // SAFETY: owned live HWND; on success Windows owns the region.
+    let applied = unsafe { SetWindowRgn(HWND(window as _), Some(region), true) };
+    if applied == 0 {
+        // SAFETY: SetWindowRgn failed, so ownership of the region stayed here.
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::DeleteObject(
+                windows::Win32::Graphics::Gdi::HGDIOBJ(region.0),
+            );
+        }
+        return Err("Windows could not clip the launcher glass region".into());
+    }
+    Ok(())
 }
 
 /// Remove native chrome from a live window owned by the calling UI thread.
