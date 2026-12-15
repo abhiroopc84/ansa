@@ -6754,20 +6754,14 @@
       "SPDXID": "SPDXRef-Package-gpui-renderer-d3d11-0.3.0-3ed1951bf1",
       "name": "gpui_renderer_d3d11",
       "versionInfo": "0.3.0",
-      "downloadLocation": "https://crates.io/api/v1/crates/gpui_renderer_d3d11/0.3.0/download",
-      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "downloadLocation": "NOASSERTION",
+      "sourceInfo": "path",
       "filesAnalyzed": false,
       "licenseConcluded": "NOASSERTION",
       "licenseDeclared": "Apache-2.0",
       "copyrightText": "NOASSERTION",
-      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: Apache-2.0",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: windows; Cargo source: path; License verbatim: Apache-2.0",
       "comment": "Review status: unreviewed; platform scope: declared-ci-target",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "45d177a9bb51b2ce8ec40209b89bee463d9571e4cb6844546ee8455512e07447"
-        }
-      ],
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
@@ -41054,6 +41048,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-09d3495782a46975bb056965a7266f916c193a028e5cef49b4fedab612970d59-b8cf6b11c80f218fe4f891bf0ac529c322b9cf1f1d70a383d907d6ca84a367c5",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 09d3495782a46975bb056965a7266f916c193a028e5cef49b4fedab612970d59. SPDX content digest: b8cf6b11c80f218fe4f891bf0ac529c322b9cf1f1d70a383d907d6ca84a367c5."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-fc89ed12c7932a85e0e3fdf9e013b94f994c875dc7ae4908fe07605002979b64-eaf08ea3a14577c721aa4c3863002913ad1ee89e6fa81d56e1b8f932fd95e9ce",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): fc89ed12c7932a85e0e3fdf9e013b94f994c875dc7ae4908fe07605002979b64. SPDX content digest: eaf08ea3a14577c721aa4c3863002913ad1ee89e6fa81d56e1b8f932fd95e9ce."
 }
