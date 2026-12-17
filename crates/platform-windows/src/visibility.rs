@@ -269,7 +269,8 @@ pub fn resize_launcher_height(hwnd: isize, logical_height: f32) -> Result<(), St
         {
             return Err("Could not resize launcher height".into());
         }
-        // GPUI 0.2.2's Windows backend only updates its renderer from WM_SIZE.
+        // GPUI 0.3.0's Windows backend only updates its renderer from WM_SIZE
+        // (events.rs handles WM_SIZE; there is no WM_WINDOWPOSCHANGED branch).
         // Our frameless SetWindowPos can leave that message unobserved, which
         // would keep the DirectComposition surface at the old compact height.
         let width = bounds.right - bounds.left;

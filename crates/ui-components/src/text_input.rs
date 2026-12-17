@@ -1485,8 +1485,9 @@ unsafe extern "C" {
 
 /// Ring the platform's standard attention sound for a refused edit.
 ///
-/// GPUI 0.2.2 exposes no bell API, so this calls the native primitive directly
-/// and does nothing on platforms without one.
+/// GPUI 0.3.0 exposes `Window::play_system_bell`, but this helper is called
+/// from edit paths that hold no `Window`, so it calls the native primitive
+/// directly and does nothing on platforms without one.
 #[cfg(target_os = "windows")]
 fn ring_bell() {
     // `u32::MAX` asks Windows to play the default system sound.

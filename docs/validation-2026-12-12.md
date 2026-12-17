@@ -6,6 +6,9 @@ X11 Openbox fixtures and native smoke). The pre-existing human
 acceptance gates (real IME, screen reader) remain OPEN.**
 Every command below exited 0 except the first Clippy run, whose two errors
 were fixed in this change and re-verified.
+`main` later moved to `42dac1c`; the merge into `gpui-0.3-migration` was resolved
+and re-validated locally on Windows — see "Post-merge resolution" at the end.
+macOS/Linux hosted CI for the merge commit is pending until it is pushed.
 
 ## Environment and worktree
 
@@ -85,3 +88,44 @@ cargo 1.100.1 (3acc79c0c 2026-11-05)
 - Cleanup follow-up: delete the `upstream-candidate` feature and the dead
   pre-0.3 branches (~90 `cfg` sites) now that 0.3 is the only pin, and
   retire the `experiments/gpui-accessibility` pinned-Zed workspace.
+
+## Post-merge resolution (main @ `42dac1c`, 2026-12-17)
+
+`main` advanced 13 commits after the migration started (Home rebuild, release
+packaging, storage preferences, Geist fonts). `origin/main` was merged into
+`gpui-0.3-migration` and the conflicts resolved:
+
+- `crates/ui-gpui/src/shell.rs`: kept main's `open_launcher` closure and
+  profile loading, and re-applied the 0.3 startup changes (window `Task` +
+  `cx.spawn(...).detach()`, `AsyncApp` `update` wrappers,
+  `gpui_platform::application()`).
+- `crates/ui-gpui/src/dispatch.rs`, `lib.rs`: kept main's `about_text()` helper
+  and updated its GPUI version string to 0.3.0.
+- `crates/ui-components/src/text_input.rs`: main's new right-click handler
+  called the 0.2 `focus(window)`; updated to `focus(window, cx)`.
+- `crates/platform-windows/src/visibility.rs`,
+  `crates/platform-api/src/window/x11_native.rs`, `text_input.rs` bell
+  comment: updated stale 0.2.2 claims in comments to the 0.3.0 behaviour.
+- `docs/alpha/README.md`, `docs/framework-gate.md`: accepted main's deletion
+  from the repository (files remain on disk, ignored).
+- `README.md`, `CONTRIBUTING.md`: kept main's rewrite; bumped Rust 1.99.1 to
+  1.100.1.
+- `docs/build/dependency-inventory.md` / `.spdx.json`: regenerated from the
+  merged lockfile (688 packages).
+
+Commands re-run on Windows after resolution:
+
+| Command | Result |
+|---|---|
+| `cargo fmt --all -- --check` | exit 0 |
+| `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | exit 0 |
+| `cargo test --workspace --lib --bins --tests --locked --offline` | exit 0 |
+| `cargo test --workspace --doc --locked --offline` | exit 0 |
+| `cargo build -p ansa-desktop --locked --offline` | exit 0 |
+| `target/debug/ansa-desktop.exe --smoke-test` | exit 0 (window created, two frame callbacks; opaque glass fallback on this host) |
+| `target/debug/ansa-desktop.exe --interaction-smoke-test` | exit 0 — `102 synthetic widget/action stages passed` |
+| `python scripts/dependencies/inventory.py --check` | exit 0 — `688 packages checked; 54 not observed for declared CI targets` |
+| `python -m unittest discover -s scripts/dependencies/tests` | 31 tests OK |
+| `python scripts/release/version.py --check` | exit 0 |
+| `python -m unittest discover -s scripts/release/tests` | 10 tests OK |
+| `python -m unittest discover -s scripts/build/tests` | 14 tests OK |
