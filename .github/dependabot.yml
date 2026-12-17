@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    # The renderer is pinned to GPUI 0.2.2 on purpose: the toolchain pin,
+    # the adapted text input and the window/backdrop paths are verified against
+    # it. A GPUI bump is a deliberate migration, not a bot pull request.
+    ignore:
+      - dependency-name: gpui
+      - dependency-name: gpui_macros
+      - dependency-name: gpui_util
+    groups:
+      rust-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci(deps)"
+    open-pull-requests-limit: 3

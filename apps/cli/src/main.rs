@@ -613,6 +613,8 @@ fn setting_label(value: &SettingValue) -> String {
         SettingValue::LaunchMode(mode) => format!("{mode:?}").to_lowercase(),
         SettingValue::MaximumResults(limit) => limit.to_string(),
         SettingValue::Bool(value) => value.to_string(),
+        SettingValue::LauncherPreferences(value) => format!("{value:?}"),
+        SettingValue::LauncherHistory(_) => "Local launcher history".into(),
     }
 }
 

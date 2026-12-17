@@ -3,6 +3,12 @@ use super::*;
 use ansa_onboarding::Step;
 use gpui::EntityInputHandler;
 
+#[cfg(windows)]
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetWindowRect(hwnd: isize, rect: *mut [i32; 4]) -> i32;
+}
+
 fn replace(input: &Entity<TextInput>, text: &str, window: &mut Window, cx: &mut App) {
     input.update(cx, |input, cx| {
         let length = input.text().encode_utf16().count();
@@ -51,7 +57,7 @@ fn step(
             assert!(this.panel.is_some(), "Ctrl+K action must open the panel");
             assert!(this.action_input.focus_handle(cx).is_focused(window));
             let input = this.action_input.clone();
-            replace(&input, "pin", window, cx);
+            replace(&input, "add to favorites", window, cx);
         }
         2 => {
             let this = view.read(cx);
@@ -343,16 +349,11 @@ fn step(
             );
             view.update(cx, |this, cx| {
                 this.replace_catalog(daily::builtin_commands());
-                let index = this
-                    .engine
-                    .catalog()
-                    .iter()
-                    .position(|command| command.id.as_str() == daily::SETUP_COMMAND_ID)
-                    .expect("Start Setup in fixture catalog");
-                this.engine.select_index(index);
+                let result = this.registry.search("Start Setup", 1).remove(0);
+                assert_eq!(result.command.id.as_str(), daily::SETUP_COMMAND_ID);
+                this.execute_root_command(result.command, window, cx);
                 cx.notify();
             });
-            window.dispatch_action(Box::new(Execute), cx);
         }
         33 => {
             let this = view.read(cx);
@@ -360,6 +361,12 @@ fn step(
             assert_eq!(setup.onboarding().step(), Step::Welcome);
             assert_eq!(setup.focused(), Some(daily::SetupControl::Continue));
             assert!(this.setup_focus.is_focused(window));
+            key("down", window, cx);
+            assert_eq!(
+                view.read(cx).setup.as_ref().unwrap().focused(),
+                Some(daily::SetupControl::Close)
+            );
+            key("up", window, cx);
             key("space", window, cx);
         }
         34 => {
@@ -367,63 +374,60 @@ fn step(
             let setup = this.setup.as_ref().expect("setup must stay open");
             assert_eq!(setup.onboarding().step(), Step::Shortcut);
             assert_eq!(setup.focused(), Some(daily::SetupControl::Continue));
-            key("tab", window, cx);
-            key("tab", window, cx);
-            let setup = view.read(cx).setup.as_ref().expect("setup");
-            assert_eq!(setup.focused(), Some(daily::SetupControl::Skip));
+            for _ in 0..3 {
+                key("tab", window, cx);
+            }
+            assert_eq!(
+                view.read(cx).setup.as_ref().unwrap().focused(),
+                Some(daily::SetupControl::RecordShortcut)
+            );
             key("enter", window, cx);
         }
         35 => {
-            let this = view.read(cx);
-            let setup = this.setup.as_ref().expect("setup");
-            assert_eq!(setup.onboarding().step(), Step::TryLaunch);
-            assert!(
-                setup
-                    .onboarding()
-                    .warning_for(Step::Shortcut)
-                    .is_some_and(|warning| warning.contains("Shortcut setup was skipped"))
-            );
-            assert_eq!(setup.focused(), Some(daily::SetupControl::Continue));
-            key("tab", window, cx);
-            let setup = view.read(cx).setup.as_ref().expect("setup");
-            assert_eq!(setup.focused(), Some(daily::SetupControl::TestLaunch));
-            key("tab", window, cx);
-            let setup = view.read(cx).setup.as_ref().expect("setup");
-            assert_eq!(setup.focused(), Some(daily::SetupControl::Skip));
-            key("space", window, cx);
-        }
-        36 => {
-            let this = view.read(cx);
-            let setup = this.setup.as_ref().expect("setup");
-            assert_eq!(setup.onboarding().step(), Step::Integrations);
-            assert!(
-                setup
-                    .onboarding()
-                    .warning_for(Step::TryLaunch)
-                    .is_some_and(|warning| warning.contains("No successful application launch"))
-            );
-            assert_eq!(setup.focused(), Some(daily::SetupControl::Continue));
+            assert!(view.read(cx).recording_shortcut());
+            key("escape", window, cx);
+            assert!(!view.read(cx).recording_shortcut());
             key("enter", window, cx);
         }
+        36 => {
+            assert!(view.read(cx).recording_shortcut());
+            key("ctrl-alt-k", window, cx);
+            let setup = view.read(cx).setup.as_ref().unwrap();
+            assert_eq!(setup.candidate.display(), "Ctrl+Alt+K");
+            assert!(!setup.recording);
+        }
         37 => {
-            let this = view.read(cx);
-            let setup = this.setup.as_ref().expect("setup");
-            assert_eq!(setup.onboarding().step(), Step::Done);
-            assert!(!setup.onboarding().status().is_completed());
-            assert_eq!(setup.focused(), Some(daily::SetupControl::Finish));
+            key("shift-tab", window, cx);
+            key("shift-tab", window, cx);
+            assert_eq!(
+                view.read(cx).setup.as_ref().unwrap().focused(),
+                Some(daily::SetupControl::Skip)
+            );
             key("enter", window, cx);
         }
         38 => {
-            let this = view.read(cx);
-            let setup = this.setup.as_ref().expect("setup");
-            assert!(setup.onboarding().status().is_completed());
-            assert_eq!(setup.focused(), Some(daily::SetupControl::Reset));
+            let setup = view.read(cx).setup.as_ref().unwrap();
+            assert_eq!(setup.onboarding().step(), Step::TryLaunch);
+            assert!(setup.onboarding().is_skipped(Step::Shortcut));
+            assert_eq!(setup.focused(), Some(daily::SetupControl::Finish));
+            key("escape", window, cx);
+            assert_eq!(
+                view.read(cx)
+                    .setup
+                    .as_ref()
+                    .expect("Back keeps setup open")
+                    .onboarding()
+                    .step(),
+                Step::Shortcut
+            );
+            key("shift-tab", window, cx);
+            key("shift-tab", window, cx);
             key("enter", window, cx);
-            let setup = view.read(cx).setup.as_ref().expect("setup");
-            assert_eq!(setup.onboarding().step(), Step::Welcome);
+            key("enter", window, cx);
+            assert!(view.read(cx).setup.is_none());
         }
         39 => {
-            assert!(view.read(cx).setup.is_some());
+            view.update(cx, |this, cx| this.open_setup(window, cx));
             key("escape", window, cx);
             let this = view.read(cx);
             assert!(this.setup.is_none());
@@ -1092,13 +1096,25 @@ fn step(
         }
         #[cfg(windows)]
         96 => {
-            finish(window, cx, view, 97);
+            let current = native_geometry(view.read(cx));
+            view.update(cx, |this, cx| {
+                this.home.preferences.window_mode = ansa_storage::WindowMode::Compact;
+                this.input.update(cx, |input, cx| input.clear(window, cx));
+                cx.notify();
+            });
+            home_geometry_step(view, current, 0, 0, window);
             return;
         }
         _ => unreachable!(),
     }
     let next = stage + 1;
     let capture = match next {
+        // The first-run setup stages are captured too: they are the only way to
+        // photograph the onboarding surface without driving global input.
+        33 | 34 => Some("setup-welcome"),
+        35 => Some("setup-shortcut"),
+        36 => Some("setup-integrations"),
+        37 => Some("setup-done"),
         47 => Some("snippets-empty"),
         48 => Some("scripts-empty"),
         51 => Some("snippets-populated"),
@@ -1142,12 +1158,14 @@ fn finish(window: &mut Window, cx: &mut App, view: Entity<Launcher>, stages: u8)
     // Escape at the root either hides the launcher or tells the truth
     // about the missing global summon route. No real hotkey
     // registration is required for this assertion.
+    if !view.read(cx).engine.query().is_empty() {
+        key("escape", window, cx);
+        window.on_next_frame(move |window, cx| finish(window, cx, view, stages));
+        return;
+    }
     key("escape", window, cx);
     let this = view.read(cx);
-    #[cfg(any(windows, target_os = "macos"))]
     let hidden = !this.visible && this.engine.is_hidden();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let hidden = false;
     assert!(
         hidden
             || this.status.contains("Global summon unavailable")
@@ -1159,6 +1177,151 @@ fn finish(window: &mut Window, cx: &mut App, view: Entity<Launcher>, stages: u8)
         "Ansa interaction smoke: {stages} synthetic widget/action stages passed. No native global-hotkey simulation, clipboard writes, or external process launches."
     );
     cx.quit();
+}
+
+#[cfg(windows)]
+fn native_geometry(launcher: &Launcher) -> [i32; 4] {
+    let mut rect = [0; 4];
+    let hwnd = launcher
+        .native_handle
+        .expect("test launcher is a native HWND");
+    // SAFETY: only read the retained launcher's live HWND into a Win32 RECT.
+    assert_ne!(unsafe { GetWindowRect(hwnd, &mut rect) }, 0);
+    let [left, top, right, bottom] = rect;
+    [left, top, right - left, bottom - top]
+}
+
+#[cfg(windows)]
+fn home_geometry_step(
+    view: Entity<Launcher>,
+    anchor: [i32; 4],
+    stage: usize,
+    attempts: u8,
+    window: &mut Window,
+) {
+    // The anchor is the top-left of the frame captured when the launcher was
+    // placed from the expanded height. Every stage asserts it is unchanged, so a
+    // resize that re-centres either presentation fails immediately.
+    use crate::home::{EXPANDED_HEIGHT, HOME_MIN_HEIGHT, Presentation};
+    window.on_next_frame(move |window, cx| {
+        let this = view.read(cx);
+        let bounds = native_geometry(this);
+        let presentation = this.presentation();
+        let logical = this.launcher_height();
+        let inset = ansa_platform_windows::LAUNCHER_SHADOW_INSET;
+        let viewport = f32::from(window.viewport_size().height) - 2. * inset;
+        if (viewport - logical).abs() > 1.0 && attempts < 20 {
+            home_geometry_step(view, anchor, stage, attempts + 1, window);
+            return;
+        }
+        assert_eq!(
+            &bounds[..3],
+            &anchor[..3],
+            "stage {stage} changed the native search anchor or width: {bounds:?} vs {anchor:?}"
+        );
+        assert_eq!(
+            bounds[3] - 2 * (inset * window.scale_factor()).round() as i32,
+            (logical * window.scale_factor()).round() as i32,
+            "stage {stage} native height does not match the presentation"
+        );
+        assert!(
+            (viewport - logical).abs() <= 1.0,
+            "GPUI viewport height {viewport} did not follow native height {logical}"
+        );
+        match stage {
+            0 => {
+                // Summoned compact: the input owns focus before any keystroke.
+                assert_eq!(presentation, Presentation::SearchOnly);
+                assert_eq!(logical, Presentation::SearchOnly.height());
+                assert!(this.input.focus_handle(cx).is_focused(window));
+                replace(&this.input.clone(), "s", window, cx);
+            }
+            1 => {
+                // Typing expanded the frame without dropping the character.
+                assert_eq!(presentation, Presentation::Expanded);
+                assert_eq!(logical, EXPANDED_HEIGHT);
+                assert_eq!(this.input.read(cx).text(), "s");
+                assert!(this.input.focus_handle(cx).is_focused(window));
+                key("escape", window, cx);
+            }
+            2 => {
+                // Clearing the query returned to the original compact bounds.
+                assert_eq!(presentation, Presentation::SearchOnly);
+                assert_eq!(logical, Presentation::SearchOnly.height());
+                assert!(
+                    this.engine.query().is_empty(),
+                    "escape must clear the query"
+                );
+                assert_eq!(this.home.manual, None, "query clearing reset manual state");
+                assert!(this.input.focus_handle(cx).is_focused(window));
+                key("down", window, cx);
+            }
+            3 => {
+                // Down Arrow opens Home, whose frame is content-aware: never
+                // shorter than the compact minimum and never taller than the
+                // standard expanded class.
+                assert_eq!(presentation, Presentation::Expanded);
+                assert_eq!(this.home.manual, Some(true));
+                assert_eq!(this.engine.selected_index(), Some(0));
+                let slots = this.result_slots().len();
+                let expected = (crate::home::HEADER_HEIGHT
+                    + crate::home::FOOTER_HEIGHT
+                    + this.list_top_inset()
+                    + crate::views::results::LIST_INSET
+                    + slots as f32 * this.results_row_height())
+                .clamp(HOME_MIN_HEIGHT, EXPANDED_HEIGHT);
+                assert!(
+                    (logical - expected).abs() < 0.5,
+                    "home height {logical} is not sized to its {slots} slots"
+                );
+                assert!((HOME_MIN_HEIGHT..=EXPANDED_HEIGHT).contains(&logical));
+                key("down", window, cx);
+                key("down", window, cx);
+                key("ctrl-shift-h", window, cx);
+            }
+            4 => {
+                // Manual collapse restored the exact compact frame again.
+                assert_eq!(presentation, Presentation::SearchOnly);
+                assert_eq!(this.home.manual, Some(false));
+                assert_eq!(logical, Presentation::SearchOnly.height());
+                assert!(this.input.focus_handle(cx).is_focused(window));
+                key("ctrl-k", window, cx);
+            }
+            5 => {
+                // The Action Panel is an expansion reason of its own, but it only
+                // needs the frame tall enough to hold the overlay — it must not
+                // stretch Home to the standard expanded class.
+                assert!(this.panel.is_some());
+                assert_eq!(presentation, Presentation::Expanded);
+                assert!(
+                    (HOME_MIN_HEIGHT..=EXPANDED_HEIGHT).contains(&logical),
+                    "panel opened a {logical} px frame"
+                );
+                assert!(
+                    logical >= this.panel_height_hint(),
+                    "panel overlay ({}) does not fit in {logical} px",
+                    this.panel_height_hint()
+                );
+                assert!(this.action_input.focus_handle(cx).is_focused(window));
+                key("escape", window, cx);
+            }
+            6 => {
+                assert!(this.panel.is_none());
+                assert_eq!(presentation, Presentation::SearchOnly);
+                assert_eq!(logical, Presentation::SearchOnly.height());
+                assert!(this.input.focus_handle(cx).is_focused(window));
+                println!(
+                    "Ansa native HWND geometry: anchor {anchor:?} stable across \
+                     compact/expanded/content-home/action-panel stages"
+                );
+                finish(window, cx, view, 102);
+                return;
+            }
+            _ => unreachable!(),
+        }
+        home_geometry_step(view, anchor, stage + 1, 0, window);
+    });
+    window.refresh();
 }
 
 fn semantic_search_fixture(launcher: &mut Launcher, cx: &mut Context<Launcher>) {

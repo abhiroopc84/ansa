@@ -44,6 +44,10 @@
 
 #[cfg(windows)]
 mod backdrop;
+#[cfg(windows)]
+mod console;
+#[cfg(windows)]
+mod grab;
 #[cfg(not(windows))]
 use std::path::Path;
 
@@ -76,14 +80,20 @@ mod watch;
 #[cfg(windows)]
 mod win32;
 #[cfg(windows)]
+mod win_tap;
+#[cfg(windows)]
 pub mod window;
 
 #[cfg(windows)]
 pub use backdrop::LauncherBackdrop;
+#[cfg(windows)]
+pub use console::attach_parent_console;
 pub use focus::{
     capture_foreground_target, dismiss_launcher, launcher_is_foreground, FocusRestoreOutcome,
     FocusTarget,
 };
+#[cfg(windows)]
+pub use grab::{GrabEvent, KeyGrab};
 #[cfg(windows)]
 pub use hotkey::{HotkeyError, HotkeyManager, HotkeyRegistration};
 #[cfg(windows)]
@@ -102,11 +112,16 @@ pub use types::{
     AppEntry, CapabilityStatus, HostCapabilities, IconCacheEntry, LaunchOutcome, Platform,
 };
 #[cfg(windows)]
-pub use visibility::{make_launcher_frameless, round_launcher_window, set_launcher_visible};
+pub use visibility::{
+    make_launcher_frameless, place_launcher, resize_launcher_height, set_launcher_visible,
+    LAUNCHER_SHADOW_INSET,
+};
 #[cfg(windows)]
 pub use watch::{
     default_watch_roots, CatalogDelta, CatalogPoll, CatalogWatcher, DEFAULT_WATCH_INTERVAL,
 };
+#[cfg(windows)]
+pub use win_tap::WinTap;
 
 /// Returns a deterministic, multi-line structured identity for an entry.
 ///

@@ -2,7 +2,7 @@ use super::*;
 use gpui::{Div, FontWeight, Hsla, SharedString, Stateful, div};
 use visual::{Icon, Palette, SANS, command_tile, icon, keys, tile};
 
-pub(super) fn control(id: &'static str, palette: Palette) -> Stateful<Div> {
+pub(super) fn control(id: impl Into<gpui::ElementId>, palette: Palette) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -220,6 +220,13 @@ impl Launcher {
                                 ActionId::Primary => Icon::Open,
                                 ActionId::CopyTarget => Icon::Copy,
                                 ActionId::ToggleFavorite => Icon::Pin,
+                                ActionId::MoveFavoriteUp | ActionId::MoveFavoriteDown => {
+                                    Icon::WindowMove
+                                }
+                                ActionId::AssignAlias | ActionId::AssignHotkey => Icon::Doc,
+                                ActionId::EditScript => Icon::Code,
+                                ActionId::ResetRanking => Icon::Refresh,
+                                ActionId::CancelRun => Icon::WindowClose,
                                 ActionId::ConfigureWindowCommand
                                 | ActionId::WindowManagementSettings => Icon::Settings,
                                 ActionId::DuplicateWindowCommand => Icon::Copy,
@@ -315,9 +322,9 @@ impl Launcher {
     }
 }
 
-pub(super) struct Caption(pub &'static str, pub Theme);
+pub(super) struct Caption<T = &'static str>(pub T, pub Theme);
 
-impl Render for Caption {
+impl<T: Clone + Into<SharedString> + 'static> Render for Caption<T> {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .px_2()
@@ -329,6 +336,6 @@ impl Render for Caption {
             .font_family(SANS)
             .text_size(px(12.))
             .text_color(self.1.text)
-            .child(self.0)
+            .child(self.0.clone().into())
     }
 }

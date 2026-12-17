@@ -1,66 +1,122 @@
 //! Search/result list rendering.
 //!
-//! Owns the result list itself, including the favorites divider and per-row
+//! Owns the result list itself, including section headings and per-row
 //! hit-testing. Selection state lives in the engine; this view only renders it.
 
-use crate::visual::{MONO, ROW_HEIGHT, ScrollThumb, highlight, section};
+use crate::result_groups::ResultSlot;
+use crate::visual::{MONO, ROW_HEIGHT, ROW_HEIGHT_METADATA, ScrollThumb, highlight, section};
 use crate::*;
 
-const LIST_INSET: f32 = 8.;
+pub(crate) const LIST_INSET: f32 = 8.;
 const ROW_PADDING: f32 = 10.;
 const ROW_GAP: f32 = 12.;
 const ARTWORK_SIZE: f32 = 30.;
 const CATEGORY_WIDTH: f32 = 80.;
 const ALIAS_WIDTH: f32 = 92.;
 
+/// Description shown under a title, when it adds information.
+///
+/// Application and quicklink rows carry a provider description that only
+/// restates the row's own kind and platform ("Packaged application · Windows").
+/// Repeating it on every row costs a line and squeezes the title, so it is
+/// dropped. Window-management commands keep their operation description, and
+/// clipboard, snippet and script rows keep theirs.
+fn row_description(command: &Command) -> Option<&str> {
+    let subtitle = command.subtitle.as_deref()?.trim();
+    if subtitle.is_empty() {
+        return None;
+    }
+    match &command.kind {
+        CommandKind::Application { .. } | CommandKind::Quicklink { .. } => None,
+        _ => Some(subtitle),
+    }
+}
+
 impl Launcher {
-    /// Empty-query ranking already puts all pinned commands first.
-    fn favorite_count(&self) -> usize {
-        if !self.engine.query().is_empty() {
-            return 0;
-        }
+    /// A trailing category label is only worth a column when kinds are mixed.
+    fn results_have_mixed_categories(&self) -> bool {
+        let mut first = None;
         self.engine
             .results()
-            .partition_point(|command| self.engine.signals().is_favorite(&command.id))
+            .iter()
+            .map(|command| result_presentation::command(command).category)
+            .any(|category| match first {
+                None => {
+                    first = Some(category);
+                    false
+                }
+                Some(known) => known != category,
+            })
     }
 
-    pub(crate) fn results_slot(&self, index: usize) -> usize {
-        let favorites = self.favorite_count();
-        index
-            + usize::from(
-                favorites > 0 && favorites < self.engine.results().len() && index >= favorites,
-            )
+    /// Metadata rows need more vertical room than single-line home rows.
+    pub(crate) fn results_row_height(&self) -> f32 {
+        if self
+            .engine
+            .results()
+            .iter()
+            .any(|command| row_description(command).is_some())
+        {
+            ROW_HEIGHT_METADATA
+        } else {
+            ROW_HEIGHT
+        }
+    }
+
+    /// Top padding of the results list.
+    ///
+    /// A leading section heading already carries its own vertical rhythm, so the
+    /// list must not add a second gap above it.
+    pub(crate) fn list_top_inset(&self) -> f32 {
+        match self.result_slots().first() {
+            Some(ResultSlot::Heading(_)) => 0.,
+            _ => LIST_INSET,
+        }
     }
 
     pub(crate) fn render_results(&self, palette: Palette, cx: &Context<Self>) -> impl IntoElement {
         let count = self.engine.results().len();
-        let favorites = self.favorite_count();
-        let show_divider = favorites > 0 && favorites < count;
-        let has_query = !self.engine.query().is_empty();
-        let heading = if has_query {
-            "Search Results"
-        } else if favorites > 0 {
-            "Favorites"
-        } else {
-            "Applications & Commands"
-        };
+        let has_query = !self.engine.query().trim().is_empty();
+        let show_category = self.results_have_mixed_categories();
+        let slots_now = self.result_slots();
+        // Grouped results already carry a section heading, so the "Search Results"
+        // strip would only repeat a label and add a second heading's worth of
+        // space. The count then rides on the first heading instead.
+        let strip = has_query && !matches!(slots_now.first(), Some(ResultSlot::Heading(_)));
         let list = uniform_list(
             "results",
-            count + usize::from(show_divider),
+            slots_now.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                let slots = this.result_slots();
+                let row_height = this.results_row_height();
+                let total = this.engine.results().len();
                 range
-                    .map(|slot| {
-                        if show_divider && slot == favorites {
-                            return div()
-                                .h(px(ROW_HEIGHT))
+                    .map(|slot| match slots.get(slot) {
+                        Some(ResultSlot::Heading(label)) => {
+                            let label = *label;
+                            let heading = section(label, palette).w_full();
+                            // The first heading carries the result count when the
+                            // strip is omitted, so nothing is lost.
+                            let heading = if has_query && slot == 0 {
+                                heading.child(format!(
+                                    "{total} {}",
+                                    if total == 1 { "result" } else { "results" }
+                                ))
+                            } else {
+                                heading
+                            };
+                            div()
+                                .h(px(row_height))
+                                .w_full()
                                 .flex()
-                                .items_end()
-                                .child(section("Applications & Commands", palette))
-                                .into_any_element();
+                                .items_center()
+                                .child(heading)
+                                .into_any_element()
                         }
-                        let index = slot - usize::from(show_divider && slot > favorites);
-                        this.result_row(index, palette, window, cx)
-                            .into_any_element()
+                        Some(ResultSlot::Row(index)) => this
+                            .result_row(*index, row_height, show_category, palette, window, cx)
+                            .into_any_element(),
+                        None => div().into_any_element(),
                     })
                     .collect::<Vec<_>>()
             }),
@@ -77,25 +133,48 @@ impl Launcher {
             .size_full()
             .flex()
             .flex_col()
-            .p(px(LIST_INSET));
+            .px(px(LIST_INSET))
+            .pt(px(self.list_top_inset()))
+            .pb(px(LIST_INSET));
         #[cfg(feature = "upstream-candidate")]
         let results = results
             .role(Role::List)
-            .aria_label("Search results")
+            .aria_label(if has_query {
+                "Search results"
+            } else {
+                "Launcher home"
+            })
             .aria_size_of_set(count);
         results
-            .child(section(heading, palette).when(has_query, |el| {
-                el.child(format!(
-                    "{count} {}",
-                    if count == 1 { "result" } else { "results" }
-                ))
-            }))
+            .when(strip, |el| {
+                // Flat result lists have no section heading, so the strip is the
+                // only label. It uses a row-height band so it is not squeezed
+                // under the header rule.
+                let strip_height = self.results_row_height();
+                el.child(
+                    div()
+                        .h(px(strip_height))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .child(
+                            // The wrapper is a row, so the strip has to claim the
+                            // full width for the count to sit at the right edge.
+                            section("Search Results", palette).w_full().child(format!(
+                                "{count} {}",
+                                if count == 1 { "result" } else { "results" }
+                            )),
+                        ),
+                )
+            })
             .child(div().flex_1().min_h_0().child(list))
     }
 
     fn result_row(
         &self,
         index: usize,
+        row_height: f32,
+        show_category: bool,
         palette: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -109,12 +188,13 @@ impl Launcher {
         let pinned = self.engine.signals().is_favorite(&command.id);
         let presentation = result_presentation::command(command);
         let artwork = self.result_artwork(command, ARTWORK_SIZE, palette, window, cx);
+        let description = row_description(command).map(str::to_owned);
         // GPUI 0.2 measures nowrap text before the flex column's width
         // resolves. Give both lines a definite width for ellipsis measurement.
         let reserved = 2.
             + 2. * (LIST_INSET + ROW_PADDING + ROW_GAP)
             + ARTWORK_SIZE
-            + CATEGORY_WIDTH
+            + if show_category { CATEGORY_WIDTH } else { 0. }
             + if command.alias.is_some() {
                 ALIAS_WIDTH + 8.
             } else {
@@ -123,24 +203,27 @@ impl Launcher {
             + if pinned { 14. + 8. } else { 0. };
         let text_width = (window.viewport_size().width - px(reserved)).max(px(0.));
         let title = command.title.clone();
-        let subtitle = command.subtitle.clone().unwrap_or_default();
         #[cfg(feature = "upstream-candidate")]
-        let label = if subtitle.is_empty() {
-            title.clone()
-        } else {
-            format!("{title}. {subtitle}")
+        let label = match description.as_deref() {
+            Some(description) => format!("{title}. {description}"),
+            None => title.clone(),
         };
         let row = div()
             .id(SharedString::from(format!("result-body:{command_id}")))
             .size_full()
             .flex()
             .items_center()
-            .line_height(px(20.))
+            .line_height(px(18.))
             .gap(px(ROW_GAP))
             .px(px(ROW_PADDING))
             .rounded(px(8.))
-            .when(selected, |el| el.bg(theme.surface_raised))
-            .hover(|el| el.bg(palette.hover))
+            // A low-opacity accent wash reads as "keyboard selection" without
+            // detaching the row from the panel the way a saturated fill does.
+            .when(selected, |el| el.bg(theme.accent.opacity(0.16)))
+            // Hover is never layered on top of the selection highlight.
+            .when(!selected, |el| {
+                el.hover(move |style| style.bg(palette.hover))
+            })
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.panel.is_none()
@@ -194,24 +277,26 @@ impl Launcher {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .line_height(px(17.))
                     .child(
                         div()
                             .w(text_width)
                             .min_w_0()
                             .truncate()
                             .text_size(px(14.))
+                            .line_height(px(18.))
                             .child(highlight(title, self.engine.query(), palette.accent_text)),
                     )
-                    .when(!subtitle.is_empty(), |el| {
+                    .when_some(description, |el, description| {
                         el.child(
                             div()
+                                .mt(px(1.))
                                 .w(text_width)
                                 .min_w_0()
                                 .truncate()
                                 .text_size(px(11.))
+                                .line_height(px(14.))
                                 .text_color(palette.subtle)
-                                .child(subtitle),
+                                .child(description),
                         )
                     }),
             )
@@ -239,12 +324,14 @@ impl Launcher {
                                 .child(alias),
                         )
                     })
-                    .child(
-                        div()
-                            .w(px(CATEGORY_WIDTH))
-                            .text_right()
-                            .child(presentation.category),
-                    ),
+                    .when(show_category, |el| {
+                        el.child(
+                            div()
+                                .w(px(CATEGORY_WIDTH))
+                                .text_right()
+                                .child(presentation.category),
+                        )
+                    }),
             );
         #[cfg(feature = "upstream-candidate")]
         let row = row
@@ -254,7 +341,7 @@ impl Launcher {
             .aria_position_in_set(index);
         div()
             .id(SharedString::from(format!("result-row:{}", command.id)))
-            .h(px(ROW_HEIGHT))
+            .h(px(row_height))
             .child(row)
     }
 }

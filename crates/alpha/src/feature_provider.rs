@@ -39,6 +39,10 @@ impl FeatureCommandProvider {
 }
 
 impl SearchProvider for FeatureCommandProvider {
+    fn commands(&self) -> &[Command] {
+        &self.commands
+    }
+
     fn name(&self) -> &str {
         &self.name
     }

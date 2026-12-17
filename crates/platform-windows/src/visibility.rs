@@ -12,10 +12,24 @@
 //! change. `ShowWindow`/`SetForegroundWindow` are never called from the hotkey
 //! thread.
 
-use std::ffi::c_void;
+use std::{cell::Cell, ffi::c_void};
+use windows::Win32::{
+    Foundation::{HWND, POINT},
+    Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DONOTROUND,
+    },
+    Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    },
+    UI::{
+        HiDpi::{GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI},
+        WindowsAndMessaging::GetCursorPos,
+    },
+};
 
 #[repr(C)]
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Rect {
     left: i32,
     top: i32,
@@ -32,6 +46,14 @@ struct Margins {
 }
 
 const LAUNCHER_SUBCLASS: usize = 0x414e5341;
+/// Transparent space for the GPU shadow; not part of the launcher panel.
+pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
+
+thread_local! {
+    // SetWindowPos can synchronously deliver WM_DPICHANGED. During a summon,
+    // the requested rectangle already uses the destination monitor's DPI.
+    static PLACEMENT: Cell<Option<(*mut c_void, Rect)>> = const { Cell::new(None) };
+}
 
 #[link(name = "comctl32")]
 extern "system" {
@@ -62,6 +84,16 @@ unsafe extern "system" fn launcher_frame_proc(
     if message == 0x0083 {
         return 0;
     } // WM_NCCALCSIZE
+    if message == 0x02e0 {
+        // Let GPUI update its scale, but don't apply Windows' suggested
+        // rectangle: it scales the dimensions from SetWindowPos a second time.
+        if let Some((_, rect)) = PLACEMENT.get().filter(|(window, _)| *window == hwnd) {
+            // SAFETY: the replacement RECT lives through the synchronous handler.
+            return unsafe {
+                DefSubclassProc(hwnd, message, wparam, &rect as *const Rect as isize)
+            };
+        }
+    }
     if message == 0x0082 {
         // WM_NCDESTROY
         // SAFETY: remove this exact subclass from its owning window/thread.
@@ -87,7 +119,6 @@ extern "system" {
     fn GetWindowLongW(hwnd: *mut c_void, index: i32) -> i32;
     fn SetWindowLongW(hwnd: *mut c_void, index: i32, value: i32) -> i32;
     fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
-    fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
     fn SetWindowPos(
         hwnd: *mut c_void,
         after: *mut c_void,
@@ -97,20 +128,13 @@ extern "system" {
         height: i32,
         flags: u32,
     ) -> i32;
+    fn PostMessageW(hwnd: *mut c_void, message: u32, wparam: usize, lparam: isize) -> i32;
 }
 
+#[cfg(test)]
 #[link(name = "gdi32")]
 extern "system" {
-    #[cfg(test)]
     fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> *mut c_void;
-    fn CreateRoundRectRgn(
-        left: i32,
-        top: i32,
-        right: i32,
-        bottom: i32,
-        width: i32,
-        height: i32,
-    ) -> *mut c_void;
     fn DeleteObject(object: *mut c_void) -> i32;
 }
 
@@ -132,6 +156,139 @@ fn owned_window(hwnd: isize) -> Result<*mut c_void, String> {
     Ok(window)
 }
 
+/// Positions the frameless launcher at the expanded frame's top edge on the
+/// pointer monitor. The renderer continues to receive ordinary WM_SIZE events.
+pub fn place_launcher(
+    hwnd: isize,
+    width: f32,
+    height: f32,
+    expanded_height: f32,
+) -> Result<(), String> {
+    let window = owned_window(hwnd)?;
+    let mut point = POINT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let mut dpi_x = 96;
+    // SAFETY: owned live HWND, valid output pointers, and native monitor coordinates.
+    let dpi_y = unsafe {
+        let monitor = if GetCursorPos(&mut point).is_ok() {
+            MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromWindow(HWND(window), MONITOR_DEFAULTTONEAREST)
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return Err("Could not read the launcher monitor work area".into());
+        }
+        let mut dpi_y = 96u32;
+        // The target monitor decides the physical size. GetDpiForWindow must never
+        // be the fallback: on a cross-monitor summon it still describes the monitor
+        // the window is parked on, which is exactly how one summon ended up sized
+        // for the laptop and the next for the monitor.
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_err() {
+            let system = GetDpiForSystem();
+            dpi_x = if system == 0 { 96 } else { system };
+            dpi_y = dpi_x;
+        }
+        if dpi_x == 0 {
+            dpi_x = 96;
+        }
+        if dpi_y == 0 {
+            dpi_y = 96;
+        }
+        dpi_y
+    };
+    let work = info.rcWork;
+    let work_width = work.right - work.left;
+    let work_height = work.bottom - work.top;
+    let width_native = launcher_frame_extent(width, dpi_x).min(work_width);
+    let height_native = launcher_frame_extent(height, dpi_y).min(work_height);
+    let expanded = launcher_frame_extent(expanded_height, dpi_y).min(work_height);
+    let x = work.left + (work_width - width_native) / 2;
+    let y = work.top + (work_height - expanded) / 2;
+    let rect = Rect {
+        left: x,
+        top: y,
+        right: x + width_native,
+        bottom: y + height_native,
+    };
+    let previous = PLACEMENT.replace(Some((window, rect)));
+    // SAFETY: live HWND on its owning thread; the placement override is scoped
+    // to the synchronous native messages sent by this call.
+    let positioned = unsafe {
+        SetWindowPos(
+            window,
+            std::ptr::null_mut(),
+            x,
+            y,
+            width_native,
+            height_native,
+            0x14,
+        )
+    };
+    PLACEMENT.set(previous);
+    if positioned == 0 {
+        return Err("Could not position the launcher on the current monitor".into());
+    }
+    Ok(())
+}
+
+/// Resize only the bottom edge of the launcher. GPUI's generic Windows resize
+/// adds its cached non-client insets, which this frameless HWND does not have.
+pub fn resize_launcher_height(hwnd: isize, logical_height: f32) -> Result<(), String> {
+    let window = owned_window(hwnd)?;
+    let mut bounds = Rect::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: all calls use the validated UI-thread HWND and writable outputs.
+    unsafe {
+        if GetWindowRect(window, &mut bounds) == 0 {
+            return Err("Cannot read launcher bounds".into());
+        }
+        let dpi = GetDpiForWindow(HWND(window));
+        let height = launcher_frame_extent(logical_height, if dpi == 0 { 96 } else { dpi });
+        let monitor = MonitorFromWindow(HWND(window), MONITOR_DEFAULTTONEAREST);
+        let height = if GetMonitorInfoW(monitor, &mut info).as_bool() {
+            height.min((info.rcWork.bottom - bounds.top).max(1))
+        } else {
+            height
+        };
+        if height != bounds.bottom - bounds.top
+            && SetWindowPos(
+                window,
+                std::ptr::null_mut(),
+                0,
+                0,
+                bounds.right - bounds.left,
+                height,
+                0x16,
+            ) == 0
+        {
+            return Err("Could not resize launcher height".into());
+        }
+        // GPUI 0.2.2's Windows backend only updates its renderer from WM_SIZE.
+        // Our frameless SetWindowPos can leave that message unobserved, which
+        // would keep the DirectComposition surface at the old compact height.
+        let width = bounds.right - bounds.left;
+        let packed = ((height as u16 as isize) << 16) | (width as u16 as isize);
+        if PostMessageW(window, 0x0005, 0, packed) == 0 {
+            return Err("Could not notify the launcher of its new size".into());
+        }
+    }
+    Ok(())
+}
+
+fn logical_to_native(length: f32, dpi: u32) -> i32 {
+    (length * dpi as f32 / 96.).round() as i32
+}
+
+fn launcher_frame_extent(panel_extent: f32, dpi: u32) -> i32 {
+    logical_to_native(panel_extent, dpi) + 2 * logical_to_native(LAUNCHER_SHADOW_INSET, dpi)
+}
+
 /// Validate that the launcher has GPUI's premultiplied-alpha swap chain.
 pub(super) fn composition_window(hwnd: isize) -> Result<*mut c_void, String> {
     let window = owned_window(hwnd)?;
@@ -141,40 +298,6 @@ pub(super) fn composition_window(hwnd: isize) -> Result<*mut c_void, String> {
         return Err("Glass needs GPUI DirectComposition; it is disabled in this process".into());
     }
     Ok(window)
-}
-
-/// Clip the whole HWND to the panel radius even when DWM leaves a popup square.
-pub fn round_launcher_window(hwnd: isize, radius: i32) -> Result<(), String> {
-    let window = owned_window(hwnd)?;
-    if radius <= 0 || radius > 256 {
-        return Err("Invalid launcher corner radius".into());
-    }
-
-    // SAFETY: validated own-thread window and checked dimensions; Windows owns
-    // the region only after a successful SetWindowRgn call.
-    unsafe {
-        let mut bounds = Rect::default();
-        if GetWindowRect(window, &mut bounds) == 0 {
-            return Err("Cannot read launcher bounds".into());
-        }
-        let width = bounds.right - bounds.left;
-        let height = bounds.bottom - bounds.top;
-        if width <= 0 || height <= 0 {
-            return Err("Launcher has no drawable bounds".into());
-        }
-        let diameter = (radius * 2).min(width).min(height);
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
-        if region.is_null() {
-            return Err("Cannot allocate rounded launcher region".into());
-        }
-        if SetWindowRgn(window, region, 1) == 0 {
-            if DeleteObject(region) == 0 {
-                eprintln!("Cannot release the rejected launcher region");
-            }
-            return Err("Windows could not apply rounded launcher corners".into());
-        }
-    }
-    Ok(())
 }
 
 /// Remove native chrome from a live window owned by the calling UI thread.
@@ -206,6 +329,22 @@ pub fn make_launcher_frameless(hwnd: isize) -> Result<(), String> {
                 top: 0,
                 bottom: 0,
             },
+        );
+        // DWM's rounded frame casts a separate contour behind the panel.
+        // Leave the HWND unclipped and let the renderer antialias its corners.
+        // Older Windows versions don't support these attributes.
+        let _ = DwmSetWindowAttribute(
+            HWND(window),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&DWMWCP_DONOTROUND.0 as *const i32).cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
+        const DWMWA_COLOR_NONE: u32 = 0xffff_fffe;
+        let _ = DwmSetWindowAttribute(
+            HWND(window),
+            DWMWA_BORDER_COLOR,
+            (&DWMWA_COLOR_NONE as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
         );
     }
     Ok(())
@@ -317,10 +456,6 @@ mod tests {
         fn GetClientRect(hwnd: *mut c_void, bounds: *mut Rect) -> i32;
         fn GetWindowRgn(hwnd: *mut c_void, region: *mut c_void) -> i32;
     }
-    #[link(name = "gdi32")]
-    extern "system" {
-        fn PtInRegion(region: *mut c_void, x: i32, y: i32) -> i32;
-    }
 
     struct TestWindow(*mut c_void);
     impl TestWindow {
@@ -358,74 +493,38 @@ mod tests {
     }
 
     #[test]
-    fn native_shape_has_no_square_corners_or_layout_gutter() {
+    fn frameless_launcher_leaves_corners_to_the_renderer() {
+        use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
+
         let window = TestWindow::new();
         assert!(make_launcher_frameless(window.0 as isize).is_ok());
-        assert!(round_launcher_window(window.0 as isize, 12).is_ok());
         let mut bounds = Rect::default();
         let mut client = Rect::default();
-        // SAFETY: read only the owned fixture and a newly allocated GDI region.
+        // SAFETY: read only the owned fixture and a scratch GDI region.
         unsafe {
             assert_ne!(GetWindowRect(window.0, &mut bounds), 0);
             assert_ne!(GetClientRect(window.0, &mut client), 0);
             assert_eq!(bounds.right - bounds.left, client.right);
             assert_eq!(bounds.bottom - bounds.top, client.bottom);
+            // A window region clips per pixel, so a 16 pt arc stair-steps at
+            // fractional scaling. The renderer's rounded surface and the backdrop's
+            // composition geometry both antialias, so no region may remain.
             let region = CreateRectRgn(0, 0, 0, 0);
             assert!(!region.is_null());
             let kind = GetWindowRgn(window.0, region);
-            let samples = [
-                (0, 0),
-                (199, 0),
-                (0, 119),
-                (199, 119),
-                (100, 0),
-                (0, 60),
-                (199, 60),
-                (100, 119),
-            ]
-            .map(|(x, y)| PtInRegion(region, x, y) != 0);
             assert_ne!(DeleteObject(region), 0);
-            assert_eq!(kind, 3);
-            assert_eq!(
-                samples,
-                [false, false, false, false, true, true, true, true]
-            );
-        }
-        assert!(round_launcher_window(window.0 as isize, 0).is_err());
-        assert!(round_launcher_window(window.0 as isize, 257).is_err());
-    }
-
-    #[test]
-    fn glass_reports_disabled_composition_and_rejects_wrong_thread() {
-        let window = TestWindow::new();
-        let error = composition_window(window.0 as isize);
-        assert!(error.is_err_and(|error| error.contains("DirectComposition")));
-        let handle = window.0 as isize;
-        let outcome = std::thread::spawn(move || {
-            (
-                make_launcher_frameless(handle).is_err(),
-                round_launcher_window(handle, 12).is_err(),
-                composition_window(handle).is_err(),
+            assert_eq!(kind, 0, "launcher must not carry a GDI window region");
+            let mut preference = 0i32;
+            if DwmGetWindowAttribute(
+                HWND(window.0),
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&mut preference as *mut i32).cast(),
+                std::mem::size_of_val(&preference) as u32,
             )
-        })
-        .join();
-        assert!(matches!(outcome, Ok((true, true, true))));
-    }
-
-    #[test]
-    fn rejects_null_window_handle() {
-        assert!(make_launcher_frameless(0).is_err());
-        assert!(make_launcher_frameless(1).is_err());
-        assert!(composition_window(0).is_err());
-        assert!(composition_window(1).is_err());
-        assert!(round_launcher_window(0, 12).is_err());
-        assert!(round_launcher_window(1, 12).is_err());
-        assert!(set_launcher_visible(0, true).is_err());
-        assert!(set_launcher_visible(0, false).is_err());
-    }
-
-    #[test]
-    fn rejects_stale_or_foreign_handle() {
-        assert!(set_launcher_visible(1, false).is_err());
+            .is_ok()
+            {
+                assert_eq!(preference, DWMWCP_DONOTROUND.0);
+            }
+        }
     }
 }

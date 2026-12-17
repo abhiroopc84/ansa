@@ -58,7 +58,12 @@ pub(super) fn is_focused(handle: WindowHandle<'_>) -> Result<bool, &'static str>
     })
 }
 
-pub(super) fn position(handle: WindowHandle<'_>) -> PositionOutcome {
+pub(super) fn position(
+    handle: WindowHandle<'_>,
+    width: f64,
+    height: f64,
+    expanded: f64,
+) -> PositionOutcome {
     with_window(handle, |mtm, window| {
         let mouse = NSEvent::mouseLocation();
         let screens = NSScreen::screens(mtm);
@@ -77,16 +82,18 @@ pub(super) fn position(handle: WindowHandle<'_>) -> PositionOutcome {
             return PositionOutcome::Degraded("AppKit did not report a screen");
         };
         let work = WorkArea::from(screen.visibleFrame());
-        let frame = window.frame();
         let minimum = window.minSize();
         if minimum.width > work.width || minimum.height > work.height {
             return PositionOutcome::Degraded(
                 "The screen work area is smaller than the launcher minimum",
             );
         }
-        let Some(target) = work.fit_centered(frame.size.width, frame.size.height) else {
+        let Some(mut target) = work.fit_centered(width, expanded) else {
             return PositionOutcome::Degraded("AppKit reported invalid screen or window bounds");
         };
+        let actual_height = height.min(target.height);
+        target.y += target.height - actual_height;
+        target.height = actual_height;
         window.setFrame_display(
             NSRect::new(
                 NSPoint::new(target.x, target.y),
@@ -107,4 +114,23 @@ pub(super) fn position(handle: WindowHandle<'_>) -> PositionOutcome {
         }
     })
     .unwrap_or_else(PositionOutcome::Unsupported)
+}
+
+pub(super) fn resize_height(handle: WindowHandle<'_>, height: f64) -> Result<(), &'static str> {
+    with_window(handle, |_, window| {
+        let frame = window.frame();
+        let top = frame.origin.y + frame.size.height;
+        let height = window.screen().map_or(height, |screen| {
+            height.min(top - screen.visibleFrame().origin.y)
+        });
+        if height > 0. && (frame.size.height - height).abs() > 0.5 {
+            window.setFrame_display(
+                NSRect::new(
+                    NSPoint::new(frame.origin.x, top - height),
+                    NSSize::new(frame.size.width, height),
+                ),
+                false,
+            );
+        }
+    })
 }

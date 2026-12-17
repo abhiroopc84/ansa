@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Ansa: a local-first keyboard launcher for Windows">
+  <title>Ansa</title>
+  <desc>Dark social card: the "&gt;&gt;" mark on a tile, the Ansa wordmark, the tagline and the platform line.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#161616"/>
+      <stop offset="1" stop-color="#0a0a0a"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262626"/>
+      <stop offset="1" stop-color="#101010"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6a6a6a" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.6"/>
+    </linearGradient>
+
+    <!-- The application tile drawn at 512 units, reused at 192 px below. -->
+    <g id="tile-mark">
+      <rect x="0" y="0" width="512" height="512" rx="114.5" fill="url(#tile)"/>
+      <rect x="0" y="0" width="512" height="512" rx="114.5" fill="none" stroke="url(#edge)" stroke-width="4"/>
+      <g fill="#f7f7f7">
+        <rect x="66.56" y="174.81" width="108.25" height="54.13"/>
+        <rect x="283.06" y="174.81" width="108.25" height="54.13"/>
+        <rect x="174.81" y="228.94" width="54.13" height="54.13"/>
+        <rect x="391.31" y="228.94" width="54.13" height="54.13"/>
+        <rect x="66.56" y="283.06" width="108.25" height="54.13"/>
+        <rect x="283.06" y="283.06" width="108.25" height="54.13"/>
+      </g>
+    </g>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="1279" height="639" fill="none" stroke="#2a2a2a"/>
+
+  <use href="#tile-mark" transform="translate(96, 168) scale(0.375)"/>
+
+  <text x="336" y="238" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="96" font-weight="600" fill="#f7f7f7" letter-spacing="-2">Ansa</text>
+  <text x="336" y="300" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="34" fill="#a8a8a8">A little less friction. A little more flow.</text>
+
+  <text x="96" y="448" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="30" fill="#ededed">An open-source, local-first keyboard launcher for Windows</text>
+
+  <g font-family="Consolas, 'Cascadia Mono', monospace" font-size="24" fill="#b4b4b4">
+    <text x="96" y="512">Ctrl+Space summon</text>
+    <text x="368" y="512">·</text>
+    <text x="400" y="512">Rust + native renderer</text>
+    <text x="724" y="512">·</text>
+    <text x="756" y="512">no account · no telemetry</text>
+  </g>
+
+  <text x="96" y="588" font-family="Consolas, 'Cascadia Mono', monospace" font-size="21" fill="#8a8a8a">github.com/ansalabs/ansa · Apache-2.0 · Windows 11 x64 · v0.1.0-alpha.1</text>
+</svg>

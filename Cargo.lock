@@ -405,6 +405,7 @@ dependencies = [
  "ansa-platform-windows",
  "ansa-quicklinks",
  "ansa-scripts",
+ "ansa-search",
  "ansa-snippets",
  "ansa-storage",
  "ansa-ui-components",

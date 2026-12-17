@@ -89,6 +89,10 @@ impl CatalogSearchProvider {
 }
 
 impl SearchProvider for CatalogSearchProvider {
+    fn commands(&self) -> &[Command] {
+        &self.commands
+    }
+
     fn name(&self) -> &str {
         CATALOG_PROVIDER_NAME
     }

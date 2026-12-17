@@ -1,0 +1,18 @@
+# Reviewers for this repository.
+#
+# Keep this file small: a CODEOWNERS entry that names nobody active is worse
+# than none, because GitHub silently stops requesting review from an account
+# without write access.
+*               @abhiroopc84
+
+# Security-sensitive paths: one owner, mandatory review before merge.
+/crates/vault/           @abhiroopc84
+/crates/clipboard/       @abhiroopc84
+/crates/storage/         @abhiroopc84
+/crates/registry/        @abhiroopc84
+/crates/platform-windows/ @abhiroopc84
+/.github/workflows/      @abhiroopc84
+/installer/              @abhiroopc84
+/scripts/release/        @abhiroopc84
+/SECURITY.md             @abhiroopc84
+/PRIVACY.md              @abhiroopc84

@@ -14,6 +14,13 @@ pub(crate) struct Presentation {
 }
 
 pub(crate) fn command(command: &Command) -> Presentation {
+    if command.id.namespace() == "launcher-run" {
+        return Presentation {
+            glyph: Icon::Terminal,
+            category: "Script",
+            primary: Some("View Output"),
+        };
+    }
     if command.search_role == SearchRole::WindowManagement {
         if let Some(definition) = management::command(command.id.local()) {
             return Presentation {
@@ -49,7 +56,7 @@ pub(crate) fn command(command: &Command) -> Presentation {
         return feature(command.search_role);
     }
     let (glyph, category, primary) = match &command.kind {
-        CommandKind::Application { .. } => (Icon::App, "Application", Some("Open")),
+        CommandKind::Application { .. } => (Icon::App, "Application", Some("Open Application")),
         CommandKind::Quicklink { .. } => (Icon::Link, "Quicklink", Some("Open Link")),
         CommandKind::Builtin(BuiltinCommand::Settings) => {
             (Icon::Settings, "Command", Some("Open Settings"))

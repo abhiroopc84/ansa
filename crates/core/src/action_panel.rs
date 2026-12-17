@@ -27,6 +27,13 @@ pub enum ActionId {
     CopyTarget,
     /// Pins or unpins the selected command.
     ToggleFavorite,
+    MoveFavoriteUp,
+    MoveFavoriteDown,
+    AssignAlias,
+    AssignHotkey,
+    EditScript,
+    ResetRanking,
+    CancelRun,
     /// Opens preferences for the selected window command.
     ConfigureWindowCommand,
     /// Opens a copy of the selected layout preset for editing.

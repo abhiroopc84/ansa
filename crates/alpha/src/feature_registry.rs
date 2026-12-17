@@ -109,6 +109,11 @@ impl SearchResult {
 /// Expensive refreshes belong in a background task that updates the provider's
 /// cached state; [`SearchProvider::ready`] reports whether that state is usable.
 pub trait SearchProvider {
+    /// Stable command snapshot, when the provider owns one. Home never issues a query.
+    fn commands(&self) -> &[Command] {
+        &[]
+    }
+
     /// Stable diagnostic name, for example `catalog` or `snippets`.
     fn name(&self) -> &str;
 
@@ -195,6 +200,7 @@ pub trait CommandHandler {
 #[derive(Default)]
 pub struct FeatureRegistry {
     providers: Vec<Box<dyn SearchProvider>>,
+    catalog_revision: u64,
     handlers: BTreeMap<String, Box<dyn CommandHandler>>,
     tools: Vec<Box<dyn Tool>>,
 }
@@ -214,7 +220,36 @@ impl FeatureRegistry {
         let name = provider.name().to_owned();
         self.providers.retain(|existing| existing.name() != name);
         self.providers.push(Box::new(provider));
+        self.catalog_revision = self.catalog_revision.wrapping_add(1);
         self
+    }
+
+    /// Invalidates consumers of the provider snapshots.
+    pub fn catalog_revision(&self) -> u64 {
+        self.catalog_revision
+    }
+
+    /// Commands from ready providers in the same precedence order as search.
+    pub fn commands(&self) -> Vec<&Command> {
+        self.commands_except("")
+    }
+
+    /// Resolves the base snapshot without an optional decorating provider.
+    pub fn commands_except(&self, excluded: &str) -> Vec<&Command> {
+        let mut providers: Vec<_> = self
+            .providers
+            .iter()
+            .filter(|provider| provider.ready() && provider.name() != excluded)
+            .collect();
+        providers.sort_by(|a, b| {
+            a.priority()
+                .cmp(&b.priority())
+                .then_with(|| a.name().cmp(b.name()))
+        });
+        providers
+            .into_iter()
+            .flat_map(|provider| provider.commands())
+            .collect()
     }
 
     /// Registers a command handler, replacing any handler with the same name.
@@ -319,6 +354,12 @@ impl FeatureRegistry {
         if !browse {
             use std::cmp::Reverse;
             merged.sort_by_cached_key(|hit| {
+                // A deterministic tie-break that does not depend on provider
+                // order. Without the normalized title and stable id, results
+                // inside one tier kept whatever order the providers happened to
+                // emit, so every built-in command was listed before every
+                // application that matched the same tier.
+                let title = ansa_search::normalize(&hit.command.title);
                 let Some((mut tier, mut quality)) = hit.relevance else {
                     return (
                         true,
@@ -327,6 +368,8 @@ impl FeatureRegistry {
                         Reverse(false),
                         Reverse(0),
                         Reverse(0),
+                        title,
+                        hit.command.id.clone(),
                     );
                 };
                 // Clipboard excerpts can include arbitrary prose. An exact
@@ -346,6 +389,8 @@ impl FeatureRegistry {
                     Reverse(signals.is_favorite(id)),
                     Reverse(signals.recency(id)),
                     Reverse(signals.usage(id)),
+                    title,
+                    id.clone(),
                 )
             });
             merged.truncate(limit);

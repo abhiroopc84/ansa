@@ -1,7 +1,116 @@
-# Security
+# Security policy
 
-Ansa is an unreviewed development prototype. Do not use it for secrets or treat it as a sandbox. There is no extension runtime or automatic clipboard capture in this slice.
+Ansa is an alpha desktop launcher that runs with your normal user privileges. It
+is not a sandbox, it has not had an external security audit, and the binaries are
+not code-signed. Treat it as software you are evaluating, not as a security
+boundary for secrets.
 
-Do not include queries, clipboard data, credentials, private paths or full memory dumps in public bug reports. No private security contact has been established; until maintainers publish one, do not disclose exploitable details in public issues. Production distribution is blocked on an actual private disclosure channel, threat-model review, dependency audit, signing and recovery tests.
+## Reporting a vulnerability
 
-The application must run without elevation. Native OS restrictions must not be bypassed by running it as administrator. App discovery does not execute discovered shortcuts; explicit user invocation can execute the target with the user's normal privileges.
+**Do not open a public issue for an exploitable problem.**
+
+Use GitHub's private vulnerability reporting for this repository:
+
+1. Open <https://github.com/abhiroopc84/ansa/security/advisories/new>.
+2. Describe the issue and its impact.
+3. Include a minimal reproduction: version (`About Ansa` or the artifact name),
+   Windows version, and the steps that trigger it.
+
+That advisory is the only private channel that exists today. There is no
+dedicated security e-mail address, no PGP key and no bug bounty. If the advisory
+form is unavailable to you, open a *public* issue that says only "I need a
+private security contact" and nothing about the vulnerability, and a maintainer
+will open an advisory thread.
+
+## What to expect
+
+Ansa is maintained by volunteers. There is no SLA and no guaranteed response
+time. A realistic expectation:
+
+| Stage | Target |
+|---|---|
+| Acknowledgement that the report arrived | 7 days |
+| Triage and severity assessment | 14 days |
+| Fix in a prerelease build | best effort, dependent on severity |
+| Public advisory and credit | after a fixed build is available |
+
+You will be credited in the advisory unless you ask not to be.
+
+## Supported versions
+
+Only the newest prerelease receives fixes. There are no long-term support
+branches, and there is no auto-update, so a fix only reaches you when you
+download the next build.
+
+| Version | Supported |
+|---|---|
+| `0.1.0-alpha.1` | yes, while it is the newest prerelease |
+| anything older | no |
+
+## Known limitations that are not vulnerabilities
+
+These are documented, deliberate states, not reports to file:
+
+- **The vault is user-bound, not passphrase-bound.** Clipboard history and
+  secrets are sealed with DPAPI (Windows), Keychain or Secret Service (macOS,
+  Linux). Any process already running as you can ask the OS to unseal them.
+  `lock()` is a session gate, not cryptographic re-authentication.
+- **Scripts are trusted local code.** A script you add runs with your privileges
+  and is not sandboxed. Ansa does not ship a script runtime the user did not
+  write.
+- **Snippets and quicklink records are unencrypted.** They must not hold secrets.
+- **The binary is unsigned.** SmartScreen may warn. That is a distribution
+  property, not a vulnerability.
+- **Link preview performs an outbound request** to the host of a copied or
+  selected link, under the bounds in [PRIVACY.md](PRIVACY.md). DNS rebinding and
+  a hostile origin remain residual risks; there is no per-site opt-out yet.
+- **Packaged (MSIX) application switching is unsupported** and reported as such.
+- **Accessibility is unverified** (no screen-reader acceptance run).
+
+The full engineering list is maintained with the release records.
+
+## Security properties the code does try to hold
+
+- **Never build a shell command from metadata.** Application launch passes one
+  validated `.lnk`/`.exe` path, or a validated `shell:AppsFolder\<AUMID>`, to the
+  shell. Quicklinks resolve inert target data and never invoke a shell; unknown
+  and executable extensions are denied for the `DefaultApp` opener.
+- **No elevation.** Ansa refuses to require administrator rights and never
+  instructs the user to bypass an OS restriction by running elevated. If a
+  feature needs elevation, that feature does not run.
+- **Secrets have one store.** Credentials go through the vault (DPAPI /
+  Keychain / Secret Service with XChaCha20-Poly1305); there is no plaintext
+  fallback. Storage keeps secret *references*, not secret values.
+- **Uncertain effects are not retried.** The action registry reconciles an
+  ambiguous outcome instead of repeating a consequential action, and requires an
+  explicit confirmation for application and quicklink launches.
+- **Previews are untrusted input.** Fetched text is display-only; images are
+  decoded, resized and re-encoded; private, loopback and link-local hosts are
+  refused on the first request and on every redirect.
+- **Logs carry no content.** No query text, clipboard body or file content is
+  written to a log.
+- **Dependency inventory is generated and checked.** `scripts/dependencies/inventory.py`
+  emits and verifies an SPDX document from `Cargo.lock`; CI fails when it is
+  stale.
+
+## Supply chain
+
+- CI runs from a locked dependency graph (`--locked`) and does not persist
+  checkout credentials.
+- `cargo-audit`/`cargo-deny` are **not** wired into CI yet, and there is no
+  `rustsec` advisory gate; dependency advisories are reviewed by hand. This is a
+  known release gap.
+- Release artifacts are built by GitHub Actions from a tagged commit and
+  published with SHA-256 checksums. Verify before running:
+
+  ```powershell
+  Get-FileHash .\ANSA-Setup-0.1.0-alpha.1-x64.exe -Algorithm SHA256
+  ```
+
+  Compare the value with `SHA256SUMS.txt` in the same release.
+- No code signing certificate exists yet, so there is no signature to verify.
+
+## Changes to this policy
+
+This file is versioned with the code; security-relevant changes are noted in
+[CHANGELOG.md](CHANGELOG.md).

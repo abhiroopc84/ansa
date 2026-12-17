@@ -19,6 +19,10 @@ export XDG_SESSION_TYPE=x11
 export ANSA_DATA_DIR="$run_dir/profile"
 export XDG_CONFIG_HOME="$run_dir/config"
 export XDG_CACHE_HOME="$run_dir/cache"
+# This fixture exercises launcher lifecycle, not first-run setup: seed a
+# completed onboarding record so the setup card does not own the first Escape.
+mkdir -p "$ANSA_DATA_DIR"
+printf '{"version":1,"status":"completed","step":"done"}\n' >"$ANSA_DATA_DIR/onboarding.json"
 export LIBGL_ALWAYS_SOFTWARE=1
 icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
 if [ -n "$icd" ]; then
@@ -241,8 +245,9 @@ await 'second anchor focused after the contextual move' active_is "$second_ancho
 sleep 0.8
 xdotool key ctrl+space
 await 'launcher reopened for Previous Workspace' active_is "$launcher"
-xdotool key Escape
-sleep 0.2
+# No Escape here: root Escape now clears a query before it dismisses, so it is
+# only safe when a query is present. `search_command` clears any retained query
+# itself and is the documented way to start a new command.
 search_command 'Previous Workspace'
 await 'Previous Workspace switches back' desktop_is 0
 await 'Previous Workspace dismisses launcher' hidden "$launcher"

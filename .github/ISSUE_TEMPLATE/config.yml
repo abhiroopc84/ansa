@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/abhiroopc84/ansa/security/advisories/new
+    about: Report privately. Do not open a public issue for an exploitable problem.
+  - name: Documentation
+    url: https://github.com/abhiroopc84/ansa/tree/main/docs
+    about: Installation, user guide, FAQ, troubleshooting, architecture, releasing.
+  - name: Support and known limitations
+    url: https://github.com/abhiroopc84/ansa/blob/main/SUPPORT.md
+    about: Where to ask, what to include, and what never to paste into an issue.

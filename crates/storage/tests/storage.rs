@@ -282,6 +282,59 @@ fn settings_are_revisioned_with_compare_and_swap() {
 }
 
 #[test]
+fn launcher_preferences_and_order_survive_reopening_storage() {
+    use ansa_storage::{LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let preferences = LauncherPreferences {
+        window_mode: WindowMode::Compact,
+        compact_favorites: true,
+        reset: RootReset::After30Seconds,
+        ..LauncherPreferences::default()
+    };
+    let mut history = LauncherHistory::default();
+    assert!(history.toggle_favorite("app:editor"));
+    assert!(history.toggle_favorite("snippet:email"));
+    assert!(history.toggle_favorite("window:layout-saved"));
+    assert!(history.swap_favorites("window:layout-saved", "app:editor"));
+    assert!(!history.toggle_favorite("snippet:email"));
+    assert_eq!(history.favorites, ["window:layout-saved", "app:editor"]);
+    history.usage.insert(
+        "app:editor".into(),
+        LauncherUse {
+            count: 4,
+            last_used_hour: 100,
+        },
+    );
+    let values = [
+        (
+            SettingKey::LauncherPreferences,
+            SettingValue::LauncherPreferences(preferences),
+        ),
+        (
+            SettingKey::LauncherHistory,
+            SettingValue::LauncherHistory(history),
+        ),
+    ];
+    {
+        let store = open(&dir);
+        for (key, value) in &values {
+            store
+                .set_setting(*key, value, None)
+                .expect("persist setting");
+        }
+    }
+    let store = open(&dir);
+    for (key, expected) in values {
+        let value = store
+            .get_setting(key)
+            .expect("read setting")
+            .expect("saved row");
+        assert_eq!(value.value, expected);
+    }
+}
+
+#[test]
 fn settings_validation_corpus() {
     let dir = tempfile::tempdir().expect("temp dir");
     let store = open(&dir);

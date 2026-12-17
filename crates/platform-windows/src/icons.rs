@@ -58,13 +58,38 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// it does not exist. The returned file name is derived only from a normalized
 /// source key, so the same source always maps to the same file.
 pub fn extract_icon_to_ico(icon_source: &str, cache_dir: &Path) -> Result<IconCacheEntry, String> {
+    // Packaged applications have no file to point `ExtractIconExW` at, so their
+    // artwork comes from the shell's image factory for the AppsFolder item.
+    if let Some(aumid) = icon_source
+        .trim()
+        .strip_prefix(PACKAGED_ICON_PREFIX)
+        .map(str::trim)
+        .filter(|aumid| !aumid.is_empty())
+    {
+        let canonical_source = format!("{PACKAGED_ICON_PREFIX}{aumid}");
+        let key = format!("icon:aumid:{}", aumid.to_ascii_lowercase());
+        let image = build_packaged_ico(&canonical_source)?;
+        return write_icon_cache(cache_dir, &key, canonical_source, image);
+    }
+
     let (path, index) = parse_icon_source(icon_source)?;
     validate_icon_source(&path)?;
     let canonical_source = format!("{},{}", path.display(), index);
 
     // Extract and validate the pixels before touching the cache directory, so
     // a failed extraction cannot leave a partially created cache tree.
-    let (width, height, ico) = build_ico(&path, index)?;
+    let image = build_ico(&path, index)?;
+    let key = format!("icon:{}#{}", normalize_path_key(&path), index);
+    write_icon_cache(cache_dir, &key, canonical_source, image)
+}
+
+/// Validates one extracted image and writes it into the deterministic cache.
+fn write_icon_cache(
+    cache_dir: &Path,
+    key: &str,
+    canonical_source: String,
+    (width, height, ico): (u32, u32, Vec<u8>),
+) -> Result<IconCacheEntry, String> {
     if ico.len() > MAX_ICO_BYTES {
         return Err(format!(
             "extracted icon is {} bytes, above the {MAX_ICO_BYTES}-byte cache limit",
@@ -92,8 +117,7 @@ pub fn extract_icon_to_ico(icon_source: &str, cache_dir: &Path) -> Result<IconCa
         ));
     }
 
-    let key = format!("icon:{}#{}", normalize_path_key(&path), index);
-    let file_name = format!("{}.ico", stable_id_for_key(&key).replace(':', "-"));
+    let file_name = format!("{}.ico", stable_id_for_key(key).replace(':', "-"));
     let cache_path = cache_dir.join(file_name);
 
     write_cache_file(cache_dir, &cache_path, &ico)?;
@@ -109,6 +133,66 @@ pub fn extract_icon_to_ico(icon_source: &str, cache_dir: &Path) -> Result<IconCa
         height,
         bytes,
     })
+}
+
+/// Shell namespace prefix used for packaged application identities.
+pub const PACKAGED_ICON_PREFIX: &str = "shell:AppsFolder\\";
+
+/// Edge requested from the shell image factory. The UI draws the artwork at
+/// 24 logical px, so 64 px covers 200 % scaling without upscaling.
+const PACKAGED_ICON_SIZE: i32 = 64;
+
+/// Extracts a packaged application's logo through `IShellItemImageFactory`.
+///
+/// `ExtractIconExW` cannot open a shell namespace path, so the AppsFolder item
+/// is created with `SHCreateItemFromParsingName` and rendered by the shell at a
+/// fixed edge. COM is initialised on this worker thread for the call and
+/// released only when this call initialized it.
+fn build_packaged_ico(source: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK,
+        SIIGBF_ICONONLY,
+    };
+
+    // SAFETY: standard COM initialisation for this thread. A changed-mode result
+    // means another caller already initialised COM, which is usable here.
+    let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let result = (|| {
+        // SAFETY: the parsing name is a live HSTRING for the duration of the
+        // call and the returned interface is owned by this closure.
+        let factory: IShellItemImageFactory =
+            unsafe { SHCreateItemFromParsingName(&HSTRING::from(source), None) }
+                .map_err(|error| format!("cannot open the packaged application item: {error}"))?;
+        let flags = SIIGBF(SIIGBF_ICONONLY.0 | SIIGBF_BIGGERSIZEOK.0);
+        let size = SIZE {
+            cx: PACKAGED_ICON_SIZE,
+            cy: PACKAGED_ICON_SIZE,
+        };
+        // SAFETY: `GetImage` returns an owned HBITMAP that `OwnedBitmap` releases.
+        let handle = unsafe { factory.GetImage(size, flags) }
+            .map_err(|error| format!("the shell returned no artwork: {error}"))?;
+        let bitmap = OwnedBitmap(handle.0);
+        let shape = read_bitmap(bitmap.0)
+            .ok_or_else(|| "the shell artwork has no usable bitmap".to_owned())?;
+        if shape.width == 0 || shape.height == 0 || shape.width > MAX_ICON_DIMENSION {
+            return Err("the shell artwork has unsupported dimensions".to_owned());
+        }
+        let mut device_context = OwnedDeviceContext::new()
+            .ok_or_else(|| "cannot acquire a device context for the shell artwork".to_owned())?;
+        let xor = bitmap.xor_pixels(device_context.0, shape.width, shape.height)?;
+        device_context.release_now();
+        let mask = synthesize_mask(&xor, shape.width, shape.height);
+        let ico = assemble_ico(shape.width, shape.height, &xor, &mask)?;
+        Ok((shape.width, shape.height, ico))
+    })();
+    if initialized.0 == 0 {
+        // SAFETY: balances the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    result
 }
 
 /// Validates the structural invariants of an ICO file.
@@ -280,7 +364,7 @@ fn build_ico(path: &Path, index: u32) -> Result<(u32, u32, Vec<u8>), String> {
     let mut device_context = OwnedDeviceContext::new()
         .ok_or_else(|| "cannot acquire a device context for icon pixel extraction".to_owned())?;
 
-    let xor = color.xor_pixels(device_context.0, width, height)?;
+    let mut xor = color.xor_pixels(device_context.0, width, height)?;
     let mask_bits = if mask.0.is_null() {
         synthesize_mask(&xor, width, height)
     } else {
@@ -289,12 +373,27 @@ fn build_ico(path: &Path, index: u32) -> Result<(u32, u32, Vec<u8>), String> {
             Err(_) => synthesize_mask(&xor, width, height),
         }
     };
+    // Classic icons carry their transparency in the monochrome AND mask, not in
+    // an alpha channel. `GetDIBits` on such a bitmap returns either all-opaque
+    // or all-zero alpha, and a decoder that honours the alpha byte then paints an
+    // opaque square (or nothing at all) instead of the icon shape. Rebuild alpha
+    // from the mask so the cached ICO composites correctly.
+    apply_mask_transparency(&mut xor, &mask_bits, width, height);
     // Keep the device context alive until both GetDIBits calls complete.
     device_context.release_now();
 
+    let ico = assemble_ico(width, height, &xor, &mask_bits)?;
+    Ok((width, height, ico))
+}
+
+/// Assembles a single-image 32-bit ICO from BGRA pixels and a 1bpp AND mask.
+///
+/// Shared by the `ExtractIconExW` path and the packaged-application shell image
+/// path so both produce byte-identical structure and the same size caps.
+fn assemble_ico(width: u32, height: u32, xor: &[u8], mask_bits: &[u8]) -> Result<Vec<u8>, String> {
     let xor_bytes = xor.len();
-    let mask_stride = mask_stride(width);
-    let mask_bytes = mask_stride
+    let stride = mask_stride(width);
+    let mask_bytes = stride
         .checked_mul(height as usize)
         .ok_or_else(|| "icon mask size overflows".to_owned())?;
     if mask_bits.len() != mask_bytes {
@@ -340,9 +439,10 @@ fn build_ico(path: &Path, index: u32) -> Result<(u32, u32, Vec<u8>), String> {
     output.extend_from_slice(&0_u32.to_le_bytes());
     output.extend_from_slice(&0_u32.to_le_bytes());
 
-    output.extend_from_slice(&xor);
-    output.extend_from_slice(&mask_bits);
-    Ok((width, height, output))
+    output.extend_from_slice(xor);
+    output.extend_from_slice(mask_bits);
+    validate_ico(&output)?;
+    Ok(output)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -482,8 +582,36 @@ fn mask_stride(width: u32) -> usize {
     (width as usize).div_ceil(32) * 4
 }
 
-/// Builds an AND mask from the alpha channel when the icon has no mask
-/// bitmap or the mask read fails. Alpha 0 becomes transparent (bit 1).
+/// Rebuilds the alpha channel of a 32-bit DIB from its AND mask.
+///
+/// A mask bit set means "transparent". When the source bitmap carries no alpha
+/// information (every pixel opaque or every pixel fully clear) the mask decides
+/// the whole alpha channel; otherwise existing per-pixel alpha is preserved and
+/// only the masked pixels are cleared.
+fn apply_mask_transparency(xor: &mut [u8], mask: &[u8], width: u32, height: u32) {
+    let stride = mask_stride(width);
+    if stride == 0 || xor.len() < width as usize * height as usize * 4 {
+        return;
+    }
+    let opaque = xor.chunks_exact(4).all(|pixel| pixel[3] == 255);
+    let clear = xor.chunks_exact(4).all(|pixel| pixel[3] == 0);
+    for y in 0..height as usize {
+        for x in 0..width as usize {
+            let masked = mask
+                .get(y * stride + x / 8)
+                .is_some_and(|byte| byte & (1 << (7 - (x % 8))) != 0);
+            let alpha = &mut xor[(y * width as usize + x) * 4 + 3];
+            if masked {
+                *alpha = 0;
+            } else if opaque || clear {
+                *alpha = 255;
+            }
+        }
+    }
+}
+
+/// Builds an AND mask from the alpha channel when the icon has no mask bitmap
+/// or the mask read fails. Alpha 0 becomes transparent (bit 1).
 fn synthesize_mask(xor: &[u8], width: u32, height: u32) -> Vec<u8> {
     let stride = mask_stride(width);
     let mut mask = vec![0_u8; stride * height as usize];
@@ -826,5 +954,94 @@ mod tests {
         let mut altered = bytes.clone();
         altered[2] = 2;
         assert!(validate_ico(&altered).is_err());
+    }
+}
+
+#[cfg(test)]
+mod transparency_tests {
+    use super::*;
+
+    /// A classic icon is a shape on a transparent background. Extracting it with
+    /// an all-opaque alpha channel is what made every native application render
+    /// as a white square or a generic tile instead of its own artwork.
+    #[test]
+    fn extracted_classic_icons_keep_their_mask_transparency() {
+        let windir = std::env::var("windir").expect("windir is set on Windows");
+        let cache = std::env::temp_dir().join(format!("ansa-icon-alpha-{}", std::process::id()));
+        let entry = extract_icon_to_ico(&format!(r"{windir}\system32\charmap.exe,0"), &cache)
+            .expect("extract the Character Map icon");
+        let bytes = fs::read(&entry.cache_path).expect("read the cached icon");
+        let pixels = &bytes[ICO_IMAGE_OFFSET as usize + BITMAPINFOHEADER_BYTES..];
+        assert_eq!(pixels[3], 0, "the top-left corner must be transparent");
+        assert!(
+            pixels.chunks_exact(4).any(|pixel| pixel[3] == 255),
+            "the icon body must stay opaque"
+        );
+        assert!(
+            pixels.chunks_exact(4).any(|pixel| pixel[3] == 0),
+            "the AND mask must clear the icon background"
+        );
+        let _ = fs::remove_dir_all(&cache);
+    }
+}
+
+#[cfg(test)]
+mod packaged_tests {
+    use super::*;
+
+    /// Well-known packaged identities. Whichever of these is installed is
+    /// resolved through the shell; a machine without any of them cannot
+    /// exercise this path and says so instead of failing.
+    const SAMPLE_AUMIDS: [&str; 3] = [
+        "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+        "Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
+        "E2B691C9.C-Media6549AudioControlPanel_y9kx1840xc4zw!CMEDIAAUDIOCONTROLPANEL",
+    ];
+
+    #[test]
+    fn packaged_applications_resolve_shell_artwork() {
+        let cache = std::env::temp_dir().join(format!("ansa-packaged-{}", std::process::id()));
+        let mut resolved = 0;
+        for aumid in SAMPLE_AUMIDS {
+            let source = format!("{PACKAGED_ICON_PREFIX}{aumid}");
+            let Ok(entry) = extract_icon_to_ico(&source, &cache) else {
+                continue;
+            };
+            resolved += 1;
+            assert!(
+                (16..=MAX_ICON_DIMENSION).contains(&entry.width),
+                "{}: unexpected artwork edge {}",
+                entry.source,
+                entry.width
+            );
+            assert_eq!(
+                entry.width, entry.height,
+                "{}: artwork must be square",
+                entry.source
+            );
+            let bytes = fs::read(&entry.cache_path).expect("read the cached icon");
+            let pixels = &bytes[ICO_IMAGE_OFFSET as usize + BITMAPINFOHEADER_BYTES..];
+            assert!(
+                pixels.chunks_exact(4).any(|pixel| pixel[3] == 255),
+                "{}: the logo body must stay opaque",
+                entry.source
+            );
+            assert!(
+                pixels.chunks_exact(4).any(|pixel| pixel[3] == 0),
+                "{}: the logo background must be transparent",
+                entry.source
+            );
+            assert_eq!(
+                entry.source, source,
+                "the cache entry must keep the packaged identity"
+            );
+        }
+        let _ = fs::remove_dir_all(&cache);
+        if resolved == 0 {
+            eprintln!(
+                "no packaged identity from the sample list is installed; \
+                 the shell artwork path was not exercised on this machine"
+            );
+        }
     }
 }

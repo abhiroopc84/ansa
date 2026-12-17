@@ -25,10 +25,21 @@ impl Launcher {
         if self.panel.is_some() {
             self.close_actions(window, cx);
         }
+        if self.home.alias_target.is_some() {
+            self.close_alias(window, cx);
+        }
         self.local.clipboard_type_open = false;
         self.local.collection_notice = None;
+        self.home.manual = None;
+        self.home.strip_focus = None;
         let token = self.engine.set_query(query);
         self.refresh_provider_results(token);
+        // A new query is a new result set: Enter must act on the row the user
+        // sees at the top, not on whatever was selected for the previous query.
+        // Grouping can put a lower-ranked row first, so ask the layout.
+        if let Some(first) = self.first_result_row() {
+            self.engine.select_index(first);
+        }
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.emoji_scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.detail = None;
@@ -63,11 +74,17 @@ impl Launcher {
     /// The token must be the one returned by the mutation that invalidated the
     /// previous results, so a stale batch can never overwrite newer state.
     pub(crate) fn refresh_provider_results(&mut self, token: ansa_core::QueryToken) {
-        let limit = if self.engine.query().trim().is_empty() {
-            self.engine.catalog().len()
-        } else {
-            self.engine.catalog().len().max(32)
-        };
+        self.sync_alias_provider();
+        if self.engine.query().trim().is_empty() {
+            let rows = self.home_results();
+            self.engine.apply_batch(token, rows);
+            return;
+        }
+        let limit = self
+            .persisted_settings
+            .as_ref()
+            .and_then(|settings| settings.maximum_results.parse().ok())
+            .unwrap_or(50);
         let results = self
             .registry
             .search_with(self.engine.query(), self.engine.signals(), limit);

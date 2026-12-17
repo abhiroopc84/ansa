@@ -109,7 +109,7 @@ pub fn setup_command() -> Command {
     builtin(
         SETUP_COMMAND_ID,
         "Start Setup",
-        "First-run setup, shortcut check and a real launch test",
+        "Set your launcher shortcut and try an app",
         BuiltinCommand::Settings,
     )
     .with_search_role(ansa_domain::SearchRole::Setup)
@@ -126,8 +126,8 @@ pub fn builtin_commands() -> Vec<Command> {
         ),
         builtin(
             "ansa:settings",
-            "Integration Status",
-            "See what this alpha build supports",
+            "Settings",
+            "Launcher appearance, behavior and platform integration",
             BuiltinCommand::Settings,
         )
         .with_alias("settings"),
@@ -255,20 +255,6 @@ pub struct PersistedSettings {
     pub diagnostics: Vec<String>,
 }
 
-impl PersistedSettings {
-    /// Compact multi-line summary for Integration Status.
-    pub fn summary(&self) -> String {
-        let mut text = format!(
-            "hotkey={} · theme={} · maximum_results={} · launch_mode={} · alias_prefix={}",
-            self.hotkey, self.theme, self.maximum_results, self.launch_mode, self.alias_prefix
-        );
-        if !self.diagnostics.is_empty() {
-            text.push_str(&format!(" · issues: {}", self.diagnostics.join("; ")));
-        }
-        text
-    }
-}
-
 /// Reads typed settings with their safe defaults.
 pub fn read_persisted_settings(driver: &DailyDriver) -> PersistedSettings {
     let mut diagnostics = Vec::new();
@@ -306,6 +292,8 @@ fn describe_setting_value(value: &SettingValue) -> String {
         SettingValue::LaunchMode(LaunchMode::Show) => "show".to_owned(),
         SettingValue::MaximumResults(limit) => limit.to_string(),
         SettingValue::Bool(value) => value.to_string(),
+        SettingValue::LauncherPreferences(value) => format!("{:?}", value.window_mode),
+        SettingValue::LauncherHistory(_) => "Local launcher history".into(),
     }
 }
 
@@ -551,10 +539,7 @@ pub fn describe_onboarding(onboarding: &Onboarding, hotkey_registered: bool) -> 
             choice.shortcut().display(),
             choice.verification().label()
         ),
-        None if hotkey_registered => {
-            "Ctrl+Space is registered; continue to record it for setup".to_owned()
-        }
-        None => format!("Ctrl+Space is not registered · {session}"),
+        None => session.to_owned(),
     };
     let launch = match onboarding.verified_launch() {
         Some(verification) => {
@@ -597,8 +582,9 @@ pub enum SetupControl {
     Continue,
     /// Finish onboarding at the Done step.
     Finish,
-    /// Probe and record the live shortcut.
-    CheckShortcut,
+    /// Capture a replacement shortcut without applying it yet.
+    RecordShortcut,
+    Preset(Shortcut),
     /// Run the real launch test.
     TestLaunch,
     /// Skip the current optional step with a warning when needed.
@@ -614,10 +600,11 @@ impl SetupControl {
     pub fn label(self) -> &'static str {
         match self {
             Self::Continue => "Continue",
-            Self::Finish => "Finish setup",
-            Self::CheckShortcut => "Check Ctrl+Space",
+            Self::Finish => "Finish",
+            Self::RecordShortcut => "Record your own…",
+            Self::Preset(_) => "Select",
             Self::TestLaunch => "Test launch",
-            Self::Skip => "Skip step",
+            Self::Skip => "Skip",
             Self::Reset => "Reset setup",
             Self::Close => "Close",
         }
@@ -628,7 +615,8 @@ impl SetupControl {
         match self {
             Self::Continue => "setup-continue",
             Self::Finish => "setup-finish",
-            Self::CheckShortcut => "setup-check-shortcut",
+            Self::RecordShortcut => "setup-record-shortcut",
+            Self::Preset(_) => "setup-preset",
             Self::TestLaunch => "setup-test-launch",
             Self::Skip => "setup-skip",
             Self::Reset => "setup-reset",
@@ -642,40 +630,16 @@ impl SetupControl {
 /// Completed setup keeps Reset and Close reachable so the surface is never
 /// keyboard-trapped.
 pub fn setup_controls(step: Step, completed: bool) -> Vec<SetupControl> {
+    use SetupControl::*;
     if completed {
-        return vec![SetupControl::Reset, SetupControl::Close];
+        return vec![Continue, RecordShortcut, Reset, Close];
     }
     match step {
-        Step::Welcome => vec![
-            SetupControl::Continue,
-            SetupControl::Reset,
-            SetupControl::Close,
-        ],
-        Step::Shortcut => vec![
-            SetupControl::Continue,
-            SetupControl::CheckShortcut,
-            SetupControl::Skip,
-            SetupControl::Reset,
-            SetupControl::Close,
-        ],
-        Step::TryLaunch => vec![
-            SetupControl::Continue,
-            SetupControl::TestLaunch,
-            SetupControl::Skip,
-            SetupControl::Reset,
-            SetupControl::Close,
-        ],
-        Step::Integrations => vec![
-            SetupControl::Continue,
-            SetupControl::Skip,
-            SetupControl::Reset,
-            SetupControl::Close,
-        ],
-        Step::Done => vec![
-            SetupControl::Finish,
-            SetupControl::Reset,
-            SetupControl::Close,
-        ],
+        Step::Welcome => vec![Continue, Close],
+        Step::Shortcut => vec![Continue, RecordShortcut, Skip, Close],
+        Step::TryLaunch => vec![Finish, TestLaunch, Close],
+        // Old profiles may have stopped on either of the former review pages.
+        Step::Integrations | Step::Done => vec![Finish, Close],
     }
 }
 
@@ -688,7 +652,8 @@ pub struct SetupSession {
     onboarding: Onboarding,
     focus_index: usize,
     message: Option<String>,
-    launch_target: Option<CommandId>,
+    pub recording: bool,
+    pub candidate: Shortcut,
 }
 
 impl SetupSession {
@@ -698,7 +663,8 @@ impl SetupSession {
             onboarding,
             focus_index: 0,
             message: None,
-            launch_target: None,
+            recording: false,
+            candidate: Shortcut::documented_default(),
         }
     }
 
@@ -714,15 +680,20 @@ impl SetupSession {
 
     /// Keyboard-reachable controls in traversal order.
     pub fn controls(&self) -> Vec<SetupControl> {
-        setup_controls(
+        let mut controls = setup_controls(
             self.onboarding.step(),
             self.onboarding.status().is_completed(),
-        )
-    }
-
-    /// Focused control index.
-    pub fn focus_index(&self) -> usize {
-        self.focus_index
+        );
+        if controls.contains(&SetupControl::RecordShortcut) {
+            controls.splice(
+                1..1,
+                Shortcut::CANDIDATES
+                    .into_iter()
+                    .filter(|chord| *chord != self.candidate)
+                    .map(SetupControl::Preset),
+            );
+        }
+        controls
     }
 
     /// Focused control, clamped to the current step's controls.
@@ -757,11 +728,6 @@ impl SetupSession {
         self.message.as_deref()
     }
 
-    /// Application identity used by the last launch test.
-    pub fn launch_target(&self) -> Option<&CommandId> {
-        self.launch_target.as_ref()
-    }
-
     /// True when onboarding recorded a launch.
     pub fn launch_verified(&self) -> bool {
         self.onboarding.verified_launch().is_some()
@@ -778,21 +744,22 @@ impl SetupSession {
     /// exists. A stored "Registered" value must never bypass the current
     /// session's live registration.
     pub fn continue_setup(&mut self, probe: &dyn ShortcutProbe) {
-        if self.onboarding.status().is_completed() {
-            self.message = Some("Setup is already complete. Reset setup to run it again.".into());
-            return;
-        }
         let step = self.onboarding.step();
         let result = match step {
-            Step::Shortcut => {
-                match self
-                    .onboarding
-                    .select_shortcut(&Shortcut::documented_default(), probe)
-                {
-                    Ok(outcome) if outcome.is_available() => self.onboarding.next(),
+            Step::Shortcut | Step::Done
+                if step == Step::Shortcut || self.onboarding.status().is_completed() =>
+            {
+                match self.onboarding.select_shortcut(&self.candidate, probe) {
+                    Ok(outcome) if outcome.is_available() => {
+                        if step == Step::Done {
+                            Ok(())
+                        } else {
+                            self.onboarding.next()
+                        }
+                    }
                     Ok(outcome) => {
                         self.message = Some(format!(
-                            "Cannot continue: {}. Fix the conflict and check again, or skip this step with a warning.",
+                            "Cannot continue: {}.",
                             outcome
                                 .explanation()
                                 .unwrap_or_else(|| "the shortcut is unavailable".into())
@@ -802,51 +769,80 @@ impl SetupSession {
                     Err(error) => Err(error),
                 }
             }
-            Step::TryLaunch => {
-                if self.onboarding.verified_launch().is_none() {
-                    self.message = Some(
-                        "Run Test launch before continuing, or skip this step with a warning."
-                            .into(),
-                    );
-                    return;
-                }
-                self.onboarding.next()
-            }
-            Step::Done => self.onboarding.complete(),
-            _ => self.onboarding.next(),
+            Step::Welcome => self.onboarding.next(),
+            _ => self.finish(),
         };
         match result {
             Ok(()) => {
                 self.focus_index = 0;
-                self.message = Some(format!(
-                    "Step: {} ({}).",
-                    self.onboarding.step(),
-                    self.onboarding.status().label()
-                ));
+                self.message = None;
             }
             Err(error) => self.message = Some(error.to_string()),
         }
     }
 
-    /// Probes the live host shortcut and records it only when available.
-    pub fn check_shortcut(&mut self, probe: &dyn ShortcutProbe) {
-        match self
-            .onboarding
-            .select_shortcut(&Shortcut::documented_default(), probe)
-        {
-            Ok(outcome) if outcome.is_available() => {
-                self.message = Some("Ctrl+Space is registered; the shortcut was recorded.".into());
+    // Keep older saved states readable while folding review into the launch page.
+    fn finish(&mut self) -> Result<(), ansa_onboarding::FlowError> {
+        if self.onboarding.step() == Step::TryLaunch {
+            if self.launch_verified() {
+                self.onboarding.next()?;
+            } else {
+                self.onboarding.skip()?;
             }
-            Ok(outcome) => {
-                self.message = Some(format!(
-                    "Shortcut not recorded: {}.",
-                    outcome
-                        .explanation()
-                        .unwrap_or_else(|| "the shortcut is unavailable".into())
-                ));
-            }
-            Err(error) => self.message = Some(error.to_string()),
         }
+        if self.onboarding.step() == Step::Integrations {
+            self.onboarding.next()?;
+        }
+        self.onboarding.complete()
+    }
+
+    pub fn record(&mut self, stroke: &gpui::Keystroke) {
+        if stroke.key == "escape" {
+            self.recording = false;
+            self.message = None;
+            return;
+        }
+        let m = stroke.modifiers;
+        let mut parts = Vec::new();
+        for (pressed, name) in [
+            (m.control, "Ctrl"),
+            (m.alt, "Alt"),
+            (m.shift, "Shift"),
+            (m.platform, "Super"),
+        ] {
+            if pressed {
+                parts.push(name);
+            }
+        }
+        parts.push(&stroke.key);
+        self.record_text(&parts.join("+"));
+    }
+
+    /// Records a chord the platform camera captured, for example `Win+Space`.
+    ///
+    /// The camera path exists because the shell consumes the Windows key before
+    /// a window sees it; both paths share this one validation step.
+    pub fn record_text(&mut self, text: &str) {
+        match Shortcut::parse(text) {
+            Ok(chord) => {
+                self.candidate = chord;
+                self.recording = false;
+                self.focus_index = 0;
+                self.message = None;
+            }
+            Err(_) => {
+                self.set_message("Use a modifier with a letter, number, function key or Space.")
+            }
+        }
+    }
+
+    /// Explains a press the shortcut grammar cannot accept, without ending the
+    /// recording — a lone modifier is a common first attempt, not a failure.
+    pub fn record_unusable(&mut self) {
+        self.set_message(
+            "A modifier alone is not a global shortcut. Hold it and press a letter, \
+             number, function key or Space.",
+        );
     }
 
     /// Runs a real launch test through the supplied probe.
@@ -856,7 +852,6 @@ impl SetupSession {
     pub fn test_launch(&mut self, title: &str, id: CommandId, probe: &dyn LaunchProbe) {
         match self.onboarding.try_launch(&id, probe) {
             Ok(outcome) => {
-                self.launch_target = Some(id);
                 self.message = Some(format!(
                     "{title}: {}. Launch verification: {}.",
                     outcome.label(),
@@ -871,21 +866,39 @@ impl SetupSession {
         }
     }
 
-    /// Skips the current optional step, reporting any recorded warning.
+    /// Skips the optional shortcut. The model retains its warning.
     pub fn skip(&mut self) {
-        let step = self.onboarding.step();
         match self.onboarding.skip() {
             Ok(()) => {
                 self.focus_index = 0;
-                self.message = Some(match self.onboarding.warning_for(step) {
-                    Some(warning) => format!("Skipped with warning: {warning}"),
-                    None => format!(
-                        "Skipped {step}. No new warning was needed because this step already had a result."
-                    ),
-                });
+                self.message = None;
             }
             Err(error) => self.message = Some(error.to_string()),
         }
+    }
+
+    pub fn back_label(&self) -> &'static str {
+        if self.recording {
+            "Cancel"
+        } else if self.onboarding.can_go_back() && !self.onboarding.status().is_completed() {
+            "Back"
+        } else {
+            "Close"
+        }
+    }
+
+    /// Returns false when Escape should leave the surface entirely.
+    pub fn back(&mut self) -> bool {
+        if self.recording {
+            self.recording = false;
+            self.message = None;
+        } else if self.onboarding.can_go_back() && !self.onboarding.status().is_completed() {
+            self.focus_index = 0;
+            self.message = self.onboarding.back().err().map(|error| error.to_string());
+        } else {
+            return false;
+        }
+        true
     }
 
     /// Clears onboarding state and returns to Welcome.
@@ -893,10 +906,7 @@ impl SetupSession {
         match self.onboarding.reset() {
             Ok(()) => {
                 self.focus_index = 0;
-                self.launch_target = None;
-                self.message = Some(
-                    "Setup reset. The saved onboarding state was cleared; step Welcome.".into(),
-                );
+                self.message = None;
             }
             Err(error) => self.message = Some(error.to_string()),
         }
@@ -1211,7 +1221,6 @@ mod tests {
         assert_eq!(settings.launch_mode, "toggle");
         assert_eq!(settings.alias_prefix, "go");
         assert!(settings.diagnostics.is_empty());
-        assert!(settings.summary().contains("hotkey=Ctrl+Space"));
     }
 
     #[test]
@@ -1471,11 +1480,44 @@ mod tests {
             assert!(controls.contains(&SetupControl::Close));
         }
         let try_launch = setup_controls(Step::TryLaunch, false);
-        assert!(try_launch.contains(&SetupControl::TestLaunch));
-        assert!(try_launch.contains(&SetupControl::Skip));
-        assert!(try_launch.contains(&SetupControl::Reset));
+        assert_eq!(
+            try_launch,
+            vec![
+                SetupControl::Finish,
+                SetupControl::TestLaunch,
+                SetupControl::Close
+            ]
+        );
+        assert_eq!(
+            setup_controls(Step::Welcome, false),
+            vec![SetupControl::Continue, SetupControl::Close]
+        );
         let completed = setup_controls(Step::Done, true);
-        assert_eq!(completed, vec![SetupControl::Reset, SetupControl::Close]);
+        assert_eq!(
+            completed,
+            vec![
+                SetupControl::Continue,
+                SetupControl::RecordShortcut,
+                SetupControl::Reset,
+                SetupControl::Close
+            ]
+        );
+    }
+
+    #[test]
+    fn recording_requires_modifiers_and_keeps_unconfirmed_changes_local() {
+        let mut session = session_at_shortcut();
+        session.recording = true;
+        session.record(&gpui::Keystroke::parse("k").unwrap());
+        assert!(session.recording);
+        session.record(&gpui::Keystroke::parse("ctrl-alt-k").unwrap());
+        assert!(!session.recording);
+        assert!(session.onboarding().chosen_shortcut().is_none());
+        session.continue_setup(&Available);
+        assert_eq!(
+            session.onboarding().chosen_shortcut(),
+            Some(Shortcut::parse("Ctrl+Alt+K").unwrap())
+        );
     }
 
     #[test]
@@ -1483,7 +1525,10 @@ mod tests {
         let mut session = session_at_shortcut();
         assert_eq!(session.focused(), Some(SetupControl::Continue));
         session.focus_next(true);
-        assert_eq!(session.focused(), Some(SetupControl::CheckShortcut));
+        assert_eq!(
+            session.focused(),
+            Some(SetupControl::Preset(Shortcut::CANDIDATES[1]))
+        );
         session.focus_next(false);
         assert_eq!(session.focused(), Some(SetupControl::Continue));
         session.focus_next(false);
@@ -1497,7 +1542,10 @@ mod tests {
     #[test]
     fn persisted_shortcut_does_not_bypass_the_live_probe() {
         let mut session = session_at_shortcut();
-        session.check_shortcut(&Available);
+        session
+            .onboarding
+            .select_shortcut(&Shortcut::documented_default(), &Available)
+            .unwrap();
         assert!(session.onboarding().shortcut_registered());
 
         session.continue_setup(&Unavailable);
@@ -1537,11 +1585,10 @@ mod tests {
                 .contains("not recorded")
         );
 
-        // Test again, then continue with Enter on Continue.
         session.test_launch("Demo", CommandId::parse("app:demo").unwrap(), &Launched);
-        session.focus_control(SetupControl::Continue);
+        session.focus_control(SetupControl::Finish);
         session.continue_setup(&Unavailable);
-        assert_eq!(session.onboarding().step(), Step::Integrations);
+        assert!(session.onboarding().status().is_completed());
     }
 
     struct FailedProbe;
@@ -1557,24 +1604,21 @@ mod tests {
     #[test]
     fn try_launch_skip_records_a_warning_and_advances() {
         let mut session = session_at_try_launch();
-        session.focus_control(SetupControl::Skip);
-        session.skip();
-        assert_eq!(session.onboarding().step(), Step::Integrations);
+        session.continue_setup(&Unavailable);
+        assert!(session.onboarding().status().is_completed());
         let warning = session
             .onboarding()
             .warning_for(Step::TryLaunch)
             .expect("skip warning");
         assert!(warning.contains("No successful application launch"));
-        assert!(session.message().unwrap_or_default().contains(warning));
+        assert!(!session.launch_verified());
     }
 
     #[test]
     fn setup_can_complete_and_reset_by_keyboard_actions() {
         let mut session = session_at_shortcut();
         session.skip(); // Shortcut -> TryLaunch with a warning.
-        session.test_launch("Demo", CommandId::parse("app:demo").unwrap(), &Launched);
-        session.continue_setup(&Unavailable); // -> Integrations
-        session.continue_setup(&Unavailable); // -> Done
+        session.continue_setup(&Unavailable);
         session.continue_setup(&Unavailable); // complete
         assert!(session.onboarding().status().is_completed());
 

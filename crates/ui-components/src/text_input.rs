@@ -50,10 +50,11 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    Render, ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
-    actions, div, fill, point, prelude::*, px, relative, size,
+    Render, ShapedLine, SharedString, Style, Task, TextRun, UTF16Selection, UnderlineStyle, Window,
+    actions, deferred, div, fill, point, prelude::*, px, relative, size,
 };
 use model::TextModel;
+use std::time::Duration;
 
 #[cfg(feature = "upstream-candidate")]
 pub use a11y::DEFAULT_ACCESSIBILITY_LABEL;
@@ -135,6 +136,12 @@ pub struct TextInput {
     last_bounds: Option<Bounds<Pixels>>,
     scroll_x: Pixels,
     is_selecting: bool,
+    /// Caret blink phase. Reset to visible on every edit or pointer interaction.
+    caret_visible: bool,
+    focused: bool,
+    blink_task: Option<Task<()>>,
+    /// Right-click position, in window coordinates, while the edit menu is open.
+    context_menu: Option<Point<Pixels>>,
     document: document::Document,
     #[cfg(feature = "upstream-candidate")]
     accessibility_label: SharedString,
@@ -157,6 +164,10 @@ impl TextInput {
             last_bounds: None,
             scroll_x: px(0.),
             is_selecting: false,
+            caret_visible: true,
+            focused: false,
+            blink_task: None,
+            context_menu: None,
             document: document::Document::default(),
             #[cfg(feature = "upstream-candidate")]
             accessibility_label: DEFAULT_ACCESSIBILITY_LABEL.into(),
@@ -530,6 +541,162 @@ impl TextInput {
         self.replace_text_in_range(None, "", window, cx);
     }
 
+    /// Start the caret blink loop. Dropping the task (on blur) cancels it.
+    fn start_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_visible = true;
+        self.blink_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(530))
+                    .await;
+                let keep_going = this.update(cx, |input, cx| {
+                    if !input.focused {
+                        return false;
+                    }
+                    input.caret_visible = !input.caret_visible;
+                    cx.notify();
+                    true
+                });
+                if !keep_going.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Keep the caret solid for a moment after an edit, so it never blinks mid-key.
+    fn hold_caret(&mut self, cx: &mut Context<Self>) {
+        if !self.caret_visible {
+            self.caret_visible = true;
+            cx.notify();
+        }
+    }
+
+    fn on_right_click(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_handle.focus(window, cx);
+        // Native inputs keep an existing selection when the right-click lands inside
+        // it, and move the caret when it does not.
+        let offset = self.index_for_mouse_position(event.position);
+        let range = self.model.selected_range();
+        if offset < range.start || offset > range.end {
+            self.model.move_to(offset);
+        }
+        // Mouse events arrive in window coordinates, the menu is laid out inside the
+        // field, so the click has to be expressed relative to the field's own origin.
+        let origin = self.last_bounds.map_or(point(px(0.), px(0.)), |b| b.origin);
+        self.context_menu = Some(point(
+            event.position.x - origin.x,
+            event.position.y - origin.y,
+        ));
+        self.start_blink(cx);
+        cx.notify();
+    }
+
+    fn menu_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.copy(&Copy, window, cx);
+        self.context_menu = None;
+        cx.notify();
+    }
+
+    fn menu_cut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cut(&Cut, window, cx);
+        self.context_menu = None;
+        cx.notify();
+    }
+
+    fn menu_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.paste(&Paste, window, cx);
+        self.context_menu = None;
+        cx.notify();
+    }
+
+    fn menu_select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_all(&SelectAll, window, cx);
+        self.context_menu = None;
+        cx.notify();
+    }
+
+    fn dismiss_context_menu(&mut self, cx: &mut Context<Self>) {
+        if self.context_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Copy / cut / paste / select-all at the pointer, because a launcher field is
+    /// still a text field: users reach for the mouse menu long before Control-C.
+    fn render_context_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let has_selection = !self.model.selected_range().is_empty();
+        let item = |id: &'static str, label: &'static str, enabled: bool, theme: crate::Theme| {
+            let mut row = div()
+                .id(id)
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .px(px(10.))
+                .h(px(26.))
+                .rounded(px(5.))
+                .text_size(px(12.))
+                .text_color(if enabled {
+                    theme.text
+                } else {
+                    theme.muted_text
+                });
+            if enabled {
+                row = row.cursor_pointer().hover(|el| el.bg(theme.surface_raised));
+            }
+            row.child(label)
+        };
+        let position = self.context_menu.unwrap_or_default();
+        deferred(
+            div()
+                .absolute()
+                .left(position.x)
+                .top(position.y)
+                .w(px(168.))
+                .p(px(4.))
+                .flex()
+                .flex_col()
+                .rounded(px(7.))
+                .bg(theme.surface)
+                .border_1()
+                .border_color(theme.border)
+                .shadow_md()
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    // The menu owns this click; do not move the caret underneath it.
+                    cx.stop_propagation();
+                })
+                .child(
+                    item("text-menu-copy", "Copy", has_selection, theme).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.menu_copy(window, cx)),
+                    ),
+                )
+                .child(
+                    item("text-menu-cut", "Cut", has_selection, theme).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.menu_cut(window, cx)),
+                    ),
+                )
+                .child(item("text-menu-paste", "Paste", true, theme).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.menu_paste(window, cx)),
+                ))
+                .child(
+                    item("text-menu-select-all", "Select All", true, theme).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.menu_select_all(window, cx)),
+                    ),
+                ),
+        )
+    }
+
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -537,6 +704,20 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) {
         self.is_selecting = true;
+        self.caret_visible = true;
+        self.context_menu = None;
+
+        if event.click_count >= 2 {
+            // Double click selects the word, triple click the whole field.
+            let offset = self.index_for_mouse_position(event.position);
+            if event.click_count >= 3 {
+                self.model.select_all();
+            } else {
+                self.select_word_at(offset);
+            }
+            cx.notify();
+            return;
+        }
 
         if event.modifiers.shift {
             let offset = self.index_for_mouse_position(event.position);
@@ -599,12 +780,42 @@ impl TextInput {
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.model.move_to(offset);
+        self.hold_caret(cx);
         cx.notify();
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.model.select_to(offset);
+        self.hold_caret(cx);
         cx.notify();
+    }
+
+    /// Select the word around `offset`, the way a double click does everywhere else.
+    fn select_word_at(&mut self, offset: usize) {
+        let content = self.model.content();
+        let offset = offset.min(content.len());
+        let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        let mut start = offset;
+        while let Some(previous) = content[..start].chars().next_back() {
+            if !is_word(previous) {
+                break;
+            }
+            start -= previous.len_utf8();
+        }
+        let mut end = offset;
+        while let Some(next) = content[end..].chars().next() {
+            if !is_word(next) {
+                break;
+            }
+            end += next.len_utf8();
+        }
+        if start == end {
+            self.model.move_to(offset);
+            return;
+        }
+        self.model.move_to(start);
+        self.model.select_to(end);
+        self.model.select_to(end);
     }
 
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
@@ -938,7 +1149,8 @@ impl Element for TextElement {
             .min(cursor_pos)
             .max(cursor_pos - (bounds.size.width - px(4.)).max(px(0.)));
         let left = bounds.left() - scroll_x;
-        let (selection, cursor) = if selected_range.is_empty() {
+        let caret_visible = input.caret_visible;
+        let (selection, cursor) = if selected_range.is_empty() && caret_visible {
             (
                 None,
                 Some(fill(
@@ -949,7 +1161,7 @@ impl Element for TextElement {
                     theme.accent,
                 )),
             )
-        } else {
+        } else if !selected_range.is_empty() {
             (
                 Some(fill(
                     Bounds::from_corners(
@@ -960,6 +1172,8 @@ impl Element for TextElement {
                 )),
                 None,
             )
+        } else {
+            (None, None)
         };
 
         PrepaintState {
@@ -980,7 +1194,22 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.input.read(cx).focus_handle.clone();
+        let focus = self.input.read(cx).focus_handle.clone();
+        let focused = focus.is_focused(window);
+        self.input.update(cx, |input, cx| {
+            if focused != input.focused {
+                input.focused = focused;
+                input.caret_visible = true;
+                if focused {
+                    input.start_blink(cx);
+                } else {
+                    // Dropping the task cancels the blink loop.
+                    input.blink_task = None;
+                    input.context_menu = None;
+                }
+            }
+        });
+        let focus_handle = focus;
         window.handle_input(
             &focus_handle,
             ElementInputHandler::new(bounds, self.input.clone()),
@@ -1064,6 +1293,8 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_click))
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_context_menu(cx)))
             .w_full()
             .when_else(
                 self.document.fill,
@@ -1148,7 +1379,13 @@ impl Render for TextInput {
                 .on_scroll(cx.listener(Self::scroll_document))
                 .child(document::DocumentElement(cx.entity()))
         } else {
-            root.child(TextElement { input: cx.entity() })
+            let root = root.child(TextElement { input: cx.entity() });
+            if self.context_menu.is_some() {
+                let menu = self.render_context_menu(cx);
+                root.child(menu)
+            } else {
+                root
+            }
         }
     }
 }

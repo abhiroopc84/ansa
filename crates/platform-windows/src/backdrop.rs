@@ -23,7 +23,7 @@ use windows::UI::Composition::{
 };
 use windows::UI::ViewManagement::UISettings;
 use windows_core::{implement, Interface, Result, BOOL, GUID, HSTRING, PCWSTR};
-use windows_numerics::Vector2;
+use windows_numerics::{Vector2, Vector3};
 
 thread_local! {
     // If GPUI doesn't already have a queue, keep ours for the desktop UI
@@ -123,17 +123,29 @@ pub struct LauncherBackdrop {
 impl LauncherBackdrop {
     /// Keep the blur inside GPUI's rounded panel, even when DWM declines to
     /// round a popup. The dimensions are in physical pixels.
-    pub fn resize(&self, width: i32, height: i32, radius: i32) -> std::result::Result<(), String> {
-        self.update_shape(width, height, radius)
+    pub fn resize(
+        &self,
+        width: i32,
+        height: i32,
+        radius: i32,
+        inset: i32,
+    ) -> std::result::Result<(), String> {
+        self.update_shape(width, height, radius, inset)
             .map_err(|error| format!("Cannot size live backdrop: {error}"))
     }
 
-    fn update_shape(&self, width: i32, height: i32, radius: i32) -> Result<()> {
+    fn update_shape(&self, width: i32, height: i32, radius: i32, inset: i32) -> Result<()> {
         let size = Vector2 {
-            X: width.max(0) as f32,
-            Y: height.max(0) as f32,
+            X: (width - 2 * inset).max(0) as f32,
+            Y: (height - 2 * inset).max(0) as f32,
         };
         let radius = radius.max(0) as f32;
+        let inset = inset as f32;
+        self.sprite.SetOffset(Vector3 {
+            X: inset,
+            Y: inset,
+            Z: 0.,
+        })?;
         self.sprite.SetSize(size)?;
         self.clip.SetSize(size)?;
         self.clip.SetCornerRadius(Vector2 {
@@ -154,6 +166,7 @@ impl LauncherBackdrop {
         width: i32,
         height: i32,
         radius: i32,
+        inset: i32,
     ) -> std::result::Result<Self, String> {
         let window = super::visibility::composition_window(hwnd)?;
         let settings = UISettings::new().and_then(|settings| settings.AdvancedEffectsEnabled());
@@ -168,7 +181,7 @@ impl LauncherBackdrop {
         }
         let backdrop = Self::attach(HWND(window))
             .map_err(|error| format!("Cannot create live backdrop: {error}"))?;
-        backdrop.resize(width, height, radius)?;
+        backdrop.resize(width, height, radius, inset)?;
         Ok(backdrop)
     }
 

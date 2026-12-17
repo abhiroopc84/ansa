@@ -47,6 +47,13 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
+        if self.home.alias_target.is_some() {
+            self.save_alias(window, cx);
+            return;
+        }
+        if self.activate_launcher_setting(window, cx) || self.activate_compact(window, cx) {
+            return;
+        }
         if let Some(form) = self.local.form.as_ref() {
             if let Some(index) = form.placeholder {
                 self.insert_placeholder(index, window, cx);
@@ -124,6 +131,19 @@ impl Launcher {
         let Some(command) = self.engine.selected().cloned() else {
             return;
         };
+        self.execute_root_command(command, window, cx);
+    }
+
+    pub(crate) fn execute_root_command(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if command.id.namespace() == "launcher-run" {
+            self.view_active_script(window, cx);
+            return;
+        }
         if command.id.as_str() == daily::SETUP_COMMAND_ID {
             self.open_setup(window, cx);
             return;
@@ -149,12 +169,15 @@ impl Launcher {
                 return;
             }
             DispatchTarget::Builtin(BuiltinCommand::Settings) => {
-                self.detail = Some(self.settings_detail());
+                self.record_launcher_use(&command.id, cx);
+                self.detail = Some(crate::home::SETTINGS_TITLE.to_owned());
+                self.home.settings_focus = 0;
                 cx.notify();
                 return;
             }
             DispatchTarget::Builtin(BuiltinCommand::About) => {
-                self.detail = Some("Ansa\n\nA little less friction. A little more flow.\n\nA free, open-source keyboard launcher built in Rust. An original interface, an offline core, and no account required.\n\nFoundation prototype · 0.1.0\nApache-2.0 · GPUI 0.3.0\n\nThis build starts the feasibility phase; it does not claim Raycast extension compatibility or production readiness.".into());
+                self.record_launcher_use(&command.id, cx);
+                self.detail = Some(crate::about_text());
                 cx.notify();
                 return;
             }
@@ -162,13 +185,14 @@ impl Launcher {
         match result {
             Ok(()) => {
                 self.status = format!("Open requested: {}", command.title);
-                self.engine.record_use(&command.id);
-                self.resync_search();
+                self.record_launcher_use(&command.id, cx);
                 self.dismiss(false, window, cx);
             }
             Err(error) => self.notify_collection(format!("Could not open: {error}"), cx),
         }
-        compat::focus(window, &self.input.focus_handle(cx), cx);
+        if self.visible {
+            compat::focus(window, &self.input.focus_handle(cx), cx);
+        }
         cx.notify();
     }
 
@@ -219,13 +243,14 @@ impl Launcher {
             }
         }
         if outcome.is_success() {
-            self.engine.record_use(&id);
-            self.resync_search();
+            self.record_launcher_use(&id, cx);
             self.dismiss(false, window, cx);
         } else {
             self.notify_collection(self.status.clone(), cx);
         }
-        compat::focus(window, &self.input.focus_handle(cx), cx);
+        if self.visible {
+            compat::focus(window, &self.input.focus_handle(cx), cx);
+        }
         cx.notify();
     }
 

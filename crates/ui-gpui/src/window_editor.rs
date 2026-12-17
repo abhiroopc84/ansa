@@ -269,13 +269,22 @@ impl Launcher {
                     }
                 }
                 config.install(settings, staged);
-                for (id, preference) in &config.settings.commands {
-                    if preference.favorite
-                        && let Ok(id) = CommandId::from_parts("window", id)
-                    {
-                        self.engine.set_favorite(&id, true);
-                    }
-                }
+                let legacy = config
+                    .settings
+                    .commands
+                    .iter()
+                    .filter_map(|(id, preference)| {
+                        preference
+                            .favorite
+                            .then(|| {
+                                CommandId::from_parts("window", id)
+                                    .ok()
+                                    .map(|id| id.to_string())
+                            })
+                            .flatten()
+                    })
+                    .collect();
+                self.migrate_window_favorites(legacy, cx);
                 if let Some(error) = failure {
                     self.notify_collection(format!("Window hotkey unavailable: {error}"), cx);
                 }
@@ -318,9 +327,15 @@ impl Launcher {
                 {
                     self.notify_collection("This window command is disabled.".into(), cx);
                 } else if let Some(layout) = settings.layouts.get(id).cloned() {
-                    self.apply_saved_layout(layout, window, cx);
+                    self.apply_saved_layout(id, layout, window, cx);
                 } else if let Some(operation) = settings.operation(id) {
-                    self.run_window_operation(self.previous_target.clone(), operation, window, cx);
+                    self.run_window_operation(
+                        self.previous_target.clone(),
+                        operation,
+                        CommandId::from_parts("window", id).ok(),
+                        window,
+                        cx,
+                    );
                 }
             }
         }
@@ -403,28 +418,8 @@ impl Launcher {
     }
 
     pub(crate) fn toggle_window_favorite(&mut self, id: &str, cx: &mut Context<Self>) {
-        let mut next = self.local.window_config.settings.clone();
-        let preferences = next.commands.entry(id.to_owned()).or_default();
-        preferences.favorite = !preferences.favorite;
-        let favorite = preferences.favorite;
-        match self.commit_window_settings(next) {
-            Ok(()) => {
-                if let Ok(id) = CommandId::from_parts("window", id) {
-                    self.engine.set_favorite(&id, favorite);
-                    self.resync_search();
-                }
-                self.update_window_catalog();
-                self.notify_collection(
-                    if favorite {
-                        "Added to favorites"
-                    } else {
-                        "Removed from favorites"
-                    }
-                    .into(),
-                    cx,
-                );
-            }
-            Err(error) => self.notify_collection(error, cx),
+        if let Ok(id) = CommandId::from_parts("window", id) {
+            self.change_favorite(&id, 0, cx);
         }
     }
 
@@ -457,6 +452,7 @@ impl Launcher {
 
     fn apply_saved_layout(
         &mut self,
+        id: &str,
         layout: SavedLayout,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -468,16 +464,23 @@ impl Launcher {
         let task = cx
             .background_executor()
             .spawn(async move { window_settings::apply_layout(&layout) });
+        let command = CommandId::from_parts("window", id).ok();
         cx.spawn(async move |this, cx| {
-            if let Err(message) = task.await {
-                let _ = this.update(cx, |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(()) => {
+                    if let Some(id) = command.as_ref() {
+                        this.record_launcher_use(id, cx);
+                    }
+                }
+                Err(message) => {
                     if this.visible {
                         this.notify_collection(message, cx);
                     } else {
                         this.local.window_notice = Some(message);
                     }
-                });
-            }
+                }
+            });
         })
         .detach();
     }
@@ -840,7 +843,7 @@ impl Launcher {
             match result {
                 Ok(operation) => {
                     self.close_window_editor(window, cx);
-                    self.run_window_operation(Some(target), operation, window, cx);
+                    self.run_window_operation(Some(target), operation, None, window, cx);
                 }
                 Err(error) => {
                     if let Some(editor) = self.local.window_config.editor.as_mut() {

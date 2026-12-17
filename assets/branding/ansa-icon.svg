@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Ansa">
+  <title>Ansa</title>
+  <desc>Two pixel chevrons: the "&gt;&gt;" mark, set in Micro 5, on a dark rounded tile.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262626"/>
+      <stop offset="1" stop-color="#101010"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a4a4a"/>
+      <stop offset="1" stop-color="#0a0a0a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Tile: 22.37% corner radius, the Windows 11 square-tile proportion. -->
+  <rect x="0" y="0" width="512" height="512" rx="114.5" fill="url(#tile)"/>
+  <rect x="0" y="0" width="512" height="512" rx="114.5" fill="none" stroke="url(#edge)" stroke-width="4"/>
+
+  <!-- The mark: a 7x3 unit grid, mark width 74% of the tile, centred.
+       Unit 54.126; origin (66.56, 174.81). -->
+  <g fill="#f7f7f7">
+    <rect x="66.56" y="174.81" width="108.25" height="54.13"/>
+    <rect x="283.06" y="174.81" width="108.25" height="54.13"/>
+    <rect x="174.81" y="228.94" width="54.13" height="54.13"/>
+    <rect x="391.31" y="228.94" width="54.13" height="54.13"/>
+    <rect x="66.56" y="283.06" width="108.25" height="54.13"/>
+    <rect x="283.06" y="283.06" width="108.25" height="54.13"/>
+  </g>
+</svg>

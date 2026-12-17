@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::StorageError;
+use crate::{LauncherHistory, LauncherPreferences};
 
 /// Appearance preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,11 +45,13 @@ pub enum SettingKey {
     ClipboardPaused,
     /// Whether clipboard private mode is enabled.
     ClipboardPrivate,
+    LauncherPreferences,
+    LauncherHistory,
 }
 
 impl SettingKey {
     /// Every supported key, useful for diagnostics and tests.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Hotkey,
         Self::AliasPrefix,
         Self::Theme,
@@ -56,6 +59,8 @@ impl SettingKey {
         Self::MaximumResults,
         Self::ClipboardPaused,
         Self::ClipboardPrivate,
+        Self::LauncherPreferences,
+        Self::LauncherHistory,
     ];
 
     /// Stable database key.
@@ -69,6 +74,8 @@ impl SettingKey {
             Self::MaximumResults => "maximum_results",
             Self::ClipboardPaused => "clipboard_paused",
             Self::ClipboardPrivate => "clipboard_private",
+            Self::LauncherPreferences => "launcher_preferences",
+            Self::LauncherHistory => "launcher_history",
         }
     }
 
@@ -91,6 +98,10 @@ impl SettingKey {
             Self::LaunchMode => SettingValue::LaunchMode(LaunchMode::Toggle),
             Self::MaximumResults => SettingValue::MaximumResults(50),
             Self::ClipboardPaused | Self::ClipboardPrivate => SettingValue::Bool(false),
+            Self::LauncherPreferences => {
+                SettingValue::LauncherPreferences(LauncherPreferences::default())
+            }
+            Self::LauncherHistory => SettingValue::LauncherHistory(LauncherHistory::default()),
         }
     }
 
@@ -102,6 +113,8 @@ impl SettingKey {
             (Self::Theme, SettingValue::Theme(_)) => Ok(()),
             (Self::LaunchMode, SettingValue::LaunchMode(_)) => Ok(()),
             (Self::ClipboardPaused | Self::ClipboardPrivate, SettingValue::Bool(_)) => Ok(()),
+            (Self::LauncherPreferences, SettingValue::LauncherPreferences(_))
+            | (Self::LauncherHistory, SettingValue::LauncherHistory(_)) => Ok(()),
             (Self::MaximumResults, SettingValue::MaximumResults(limit)) => {
                 if (1..=500).contains(limit) {
                     Ok(())
@@ -136,6 +149,8 @@ pub enum SettingValue {
     MaximumResults(u32),
     /// Boolean feature preference.
     Bool(bool),
+    LauncherPreferences(LauncherPreferences),
+    LauncherHistory(LauncherHistory),
 }
 
 /// Result of reading a setting.

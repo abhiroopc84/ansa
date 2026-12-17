@@ -1,0 +1,61 @@
+name: Feature request
+description: Propose a behaviour Ansa does not have yet.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [ROADMAP.md](https://github.com/abhiroopc84/ansa/blob/main/ROADMAP.md) is
+        ordered by what blocks a stable release, not by vote count. A request
+        that removes a release gate moves to the front; a request that adds
+        surface area before the gates close will wait.
+
+        Please describe the workflow you are trying to complete, not only the
+        feature you have in mind.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The workflow that is blocked
+      description: What are you trying to get done, and where does Ansa get in the way today?
+      placeholder: I switch between two windows dozens of times a day and Ansa can only act on the one I am looking at...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like Ansa to do
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do instead today
+      description: Another tool, a script, a manual step. This is often the most useful part.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Search / ranking
+        - Applications and launching
+        - Clipboard history
+        - Snippets
+        - Scripts
+        - Window actions
+        - Quicklinks
+        - Settings / appearance
+        - Accessibility
+        - Installation / packaging
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: This does not require an account, cloud sync or telemetry.
+          required: false
+        - label: I understand there is no schedule; this is a volunteer project.
+          required: true

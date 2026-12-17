@@ -12,19 +12,71 @@ use gpui::{
 };
 
 pub(crate) const CORNER_RADIUS: f32 = 16.;
+
+#[cfg(target_os = "windows")]
+pub(crate) fn with_launcher_shadow(panel: Div, text: Hsla) -> Div {
+    div()
+        .size_full()
+        .relative()
+        .p(px(ansa_platform_windows::LAUNCHER_SHADOW_INSET))
+        .child(
+            gpui::canvas(
+                |_, _, _| (),
+                |bounds, (), window, _| {
+                    let inset = px(ansa_platform_windows::LAUNCHER_SHADOW_INSET);
+                    let panel = bounds.dilate(-inset);
+                    // Cumulative, fading outlines share one inner boundary.
+                    // A filled box shadow sits under the translucent panel and
+                    // occludes the Windows host-backdrop brush in its interior.
+                    for layer in (1..=16).rev() {
+                        let spread = px(layer as f32);
+                        let falloff = 1. - (layer - 1) as f32 / 16.;
+                        window.paint_quad(gpui::quad(
+                            panel.dilate(spread),
+                            px(CORNER_RADIUS) + spread,
+                            gpui::transparent_black(),
+                            spread,
+                            gpui::black().opacity(0.022 * falloff),
+                            gpui::BorderStyle::default(),
+                        ));
+                    }
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .child(
+            panel
+                // Low contrast rim on the same quad: a black shadow alone
+                // cannot separate the panel from near-black wallpaper.
+                .border_1()
+                .border_color(text.opacity(0.09)),
+        )
+}
+
 pub(crate) const ROW_HEIGHT: f32 = 40.;
+/// Two-line result rows (title plus operation metadata).
+pub(crate) const ROW_HEIGHT_METADATA: f32 = 46.;
+/// Inset of the list's scrollbar from the content edge.
+const SCROLLBAR_INSET: f32 = 2.;
+const SCROLLBAR_WIDTH: f32 = 4.;
 pub(crate) const SANS: &str = "Geist";
 pub(crate) const SERIF: &str = "Geist Serif";
 pub(crate) const MONO: &str = "Geist Mono";
+/// Pixel display face used for the ANSA `>>` mark.
+pub(crate) const LOGO: &str = "Micro 5";
+/// The ANSA mark itself: a text glyph in [`LOGO`], not an SVG.
+pub(crate) const LOGO_MARK: &str = ">>";
 
 pub(crate) fn register_fonts(cx: &App) -> gpui::Result<()> {
-    let fonts: [&[u8]; 6] = [
+    let fonts: [&[u8]; 7] = [
         include_bytes!("../assets/fonts/Geist-Regular.ttf"),
         include_bytes!("../assets/fonts/Geist-Medium.ttf"),
         include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
         include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
         include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
         include_bytes!("../assets/fonts/GeistSerif-Regular.ttf"),
+        include_bytes!("../assets/fonts/Micro5-Regular.ttf"),
     ];
     cx.text_system()
         .add_fonts(fonts.into_iter().map(Cow::Borrowed).collect())
@@ -48,10 +100,10 @@ impl Palette {
     pub(crate) fn new(light: bool) -> Self {
         // Both IBM Carbon variants come from the supplied Oxocarbon theme.
         // Use the brighter/darker Carbon blue where an accent is small text.
-        let (theme, subtle, hover, accent_text, scrollbar) = if light {
-            (Theme::light(), 0x525252, 0xe8e8e8, 0x0043ce, 0xc6c6c6)
+        let (theme, subtle, hover) = if light {
+            (Theme::light(), 0x525252, 0xe8e8e8)
         } else {
-            (Theme::dark(), 0xa8a8a8, 0x353535, 0x78a9ff, 0x393939)
+            (Theme::dark(), 0xa8a8a8, 0x353535)
         };
         Self {
             theme,
@@ -60,11 +112,36 @@ impl Palette {
             hover: rgb(hover).into(),
             footer: theme.surface,
             key: theme.surface_raised,
-            accent_text: rgb(accent_text).into(),
-            scrollbar: rgb(scrollbar).into(),
+            // Monotone: emphasised text is the primary text colour.
+            accent_text: theme.text,
+            // Derived from the text colour, not a fixed grey: a 4 px bar has to
+            // read against the panel in both themes and over any backdrop.
+            scrollbar: theme.text.opacity(0.22),
             field: theme.surface,
             focus_border: theme.accent,
         }
+    }
+
+    /// Palette for a launcher window, with glass-specific hairlines.
+    ///
+    /// In glass mode the panel tint is translucent, so a fixed grey border can
+    /// disappear against the application behind it. Everything that draws a
+    /// hairline (separators, panel and keycap borders, scrollbar thumb) is
+    /// derived from the theme's own text colour, which always contrasts with the
+    /// panel it is painted on, whatever the desktop shows through.
+    pub(crate) fn for_window(light: bool, glass: bool) -> Self {
+        let mut palette = Self::new(light);
+        if !glass {
+            return palette;
+        }
+        palette.theme.muted_text = palette.theme.glass_muted_text();
+        palette.subtle = palette.theme.muted_text;
+        palette.theme.border = palette.theme.text.opacity(0.24);
+        palette.line = palette.theme.text.opacity(0.28);
+        palette.scrollbar = palette.theme.text.opacity(0.26);
+        palette.key = palette.theme.text.opacity(0.07);
+        palette.hover = palette.theme.text.opacity(0.09);
+        palette
     }
 
     pub(crate) fn collection(light: bool) -> Self {
@@ -134,7 +211,6 @@ macro_rules! icons {
 }
 
 icons! {
-    Ansa => "ansa",
     Search => "search",
     Back => "back",
     Right => "right",
@@ -156,6 +232,7 @@ icons! {
     Clipboard => "clipboard",
     Layers => "layers",
     ChevronDown => "chevron-down",
+    ChevronUp => "chevron-up",
     Terminal => "terminal",
     Plus => "plus",
     Edit => "edit",
@@ -230,28 +307,36 @@ pub(crate) fn icon(glyph: Icon, size: f32, color: Hsla) -> Div {
         .child(svg().path(glyph.path()).size_full().text_color(color))
 }
 
+/// The ANSA mark rendered as text in the bundled pixel display face.
+///
+/// Using the glyph keeps the identity consistent with the typography instead of
+/// shipping a second copy of the same shape as an SVG.
+pub(crate) fn logo_mark(size: f32, color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family(LOGO)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(size))
+        .line_height(px(size))
+        .text_color(color)
+        .child(LOGO_MARK)
+}
+
 pub(crate) fn tile(glyph: Icon, size: f32, palette: Palette) -> Div {
-    let light = palette.theme.background.l > 0.5;
-    let color = match glyph {
-        Icon::Clipboard | Icon::ClipboardList | Icon::ClipboardImage | Icon::ClipboardFile => {
-            palette.accent_text
-        }
-        Icon::Doc | Icon::Documents => rgb(if light { 0x6941a5 } else { 0xc4a5ea }).into(),
-        Icon::Terminal | Icon::Code => rgb(if light { 0x236d50 } else { 0x8fcaaa }).into(),
-        Icon::WindowLayout | Icon::Windows => rgb(if light { 0x805825 } else { 0xd6b17c }).into(),
-        _ => palette.theme.muted_text,
-    };
+    // No background box: a rounded quad at this size and contrast renders its
+    // corners as a dotted fringe at fractional scaling, and a box that faint reads
+    // as dirt rather than as a tile. The glyph itself is the mark — same column,
+    // same optical size as application artwork, nothing to clip.
     div()
         .flex()
         .flex_none()
         .size(px(size))
         .items_center()
         .justify_center()
-        .rounded(px((size * 0.26).round()))
-        .bg(palette.theme.surface)
-        .border_1()
-        .border_color(palette.theme.border)
-        .child(icon(glyph, ((size * 0.28).round() * 2.).min(20.), color))
+        .child(icon(glyph, (size * 0.66).round(), palette.theme.text))
 }
 
 struct AppIcon;
@@ -290,18 +375,20 @@ pub(crate) fn command_tile(
     cx: &mut App,
 ) -> Div {
     if let Some(path) = app_icon_path(icon_source, cache_dir, window, cx) {
+        // Native artwork keeps its own colours, but it sits in the same neutral
+        // tile as a command glyph so the icon column stays monotone and aligned.
         return div()
             .size(px(size))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
+            .rounded(px((size * 0.26).round()))
+            .bg(palette.theme.surface)
             .child(
                 img(path)
-                    .size(px((size * 0.8).round()))
-                    .with_fallback(move || {
-                        icon(glyph, 16., palette.theme.muted_text).into_any_element()
-                    }),
+                    .size(px((size * 0.66).round()))
+                    .with_fallback(move || icon(glyph, 16., palette.theme.text).into_any_element()),
             );
     }
     tile(glyph, size, palette)
@@ -378,10 +465,10 @@ pub(crate) fn section(label: impl Into<SharedString>, palette: Palette) -> Div {
         .items_center()
         .justify_between()
         .flex_none()
-        .h(px(28.))
+        .h(px(30.))
         .px(px(10.))
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .text_size(px(12.5))
+        .line_height(px(20.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(palette.subtle)
         .child(label.into())
@@ -465,13 +552,50 @@ impl UniformListDecoration for ScrollThumb {
             .child(
                 div()
                     .absolute()
-                    .right_0()
+                    .right(px(SCROLLBAR_INSET))
                     .top(-offset.y + (viewport - thumb) * progress)
-                    .w(px(5.))
+                    .w(px(SCROLLBAR_WIDTH))
                     .h(thumb)
-                    .rounded(px(2.5))
+                    .rounded(px(SCROLLBAR_WIDTH / 2.))
                     .bg(self.0),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod glass_tests {
+    use super::*;
+
+    fn composited(overlay: Hsla, base: Hsla) -> f32 {
+        overlay.l * overlay.a + base.l * (1. - overlay.a)
+    }
+
+    #[test]
+    fn glass_hairlines_stay_readable_over_any_desktop() {
+        for light in [false, true] {
+            let glass = Palette::for_window(light, true);
+            let opaque = Palette::new(light);
+            // Glass hairlines are derived from the text colour, so they never
+            // equal the opaque theme's fixed border.
+            assert_ne!(glass.line, opaque.line);
+            assert_ne!(glass.scrollbar, opaque.scrollbar);
+
+            // Separators, borders and the scrollbar are painted on the panel, so
+            // they must contrast with the panel tone itself rather than with the
+            // desktop showing through it.
+            let panel = glass.theme.surface;
+            for (name, overlay) in [
+                ("separator", glass.line),
+                ("border", glass.theme.border),
+                ("scrollbar", glass.scrollbar),
+            ] {
+                let delta = (composited(overlay, panel) - panel.l).abs();
+                assert!(
+                    delta > 0.08,
+                    "{name} is only {delta:.3} from the panel in light={light}"
+                );
+            }
+        }
     }
 }

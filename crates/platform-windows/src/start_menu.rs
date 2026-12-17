@@ -342,7 +342,8 @@ fn build_shortcut_candidate(path: &Path, path_string: String, title: String) -> 
 
             let icon_source = info
                 .icon_location
-                .clone()
+                .as_deref()
+                .and_then(usable_icon_location)
                 .or_else(|| target_string.as_ref().map(|target| format!("{target},0")));
 
             Candidate {
@@ -379,6 +380,57 @@ fn build_shortcut_candidate(path: &Path, path_string: String, title: String) -> 
             target_id: None,
         },
     }
+}
+
+/// Splits a shortcut icon location into an absolute path and icon index.
+///
+/// The shell records exactly what the installer wrote, so the location can be
+/// `%windir%\system32\charmap.exe,0`, a quoted path, or `,0` with no path at
+/// all. `ExtractIconExW` only accepts a real file, so an expansion that does
+/// not produce one returns `None` and the caller falls back to the target
+/// executable.
+fn usable_icon_location(location: &str) -> Option<String> {
+    let trimmed = location.trim();
+    let (raw_path, index) = match trimmed.rsplit_once(',') {
+        Some((path, index)) if index.trim().parse::<i32>().is_ok() => (path, Some(index.trim())),
+        _ => (trimmed, None),
+    };
+    let path = raw_path.trim().trim_matches('"').trim();
+    if path.is_empty() {
+        return None;
+    }
+    let expanded = expand_percent_variables(path)?;
+    let path = PathBuf::from(expanded);
+    if !path.is_absolute() {
+        return None;
+    }
+    Some(match index {
+        Some(index) => format!("{},{}", path.display(), index),
+        None => path.display().to_string(),
+    })
+}
+
+/// Expands `%NAME%` references with the process environment.
+///
+/// Environment names are matched case-insensitively on Windows, which is what
+/// `std::env::var` does here. An unknown variable returns `None` rather than
+/// producing a literal `%NAME%` path that could never exist.
+fn expand_percent_variables(input: &str) -> Option<String> {
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find('%') {
+        output.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let end = after.find('%')?;
+        let name = &after[..end];
+        if name.is_empty() {
+            return None;
+        }
+        output.push_str(&env::var(name).ok()?);
+        rest = &after[end + 1..];
+    }
+    output.push_str(rest);
+    Some(output)
 }
 
 /// Normalizes shortcut arguments for identity purposes without changing their
@@ -958,6 +1010,31 @@ mod tests {
             entries[0].icon_source.as_deref(),
             Some(format!("{},0", target.display()).as_str())
         );
+    }
+
+    #[test]
+    fn shell_icon_locations_are_expanded_and_never_literal() {
+        // The shell stores the installer's literal string. `%windir%` (Character
+        // Map) and an empty path (7-Zip) both reach the extractor today, where
+        // `ExtractIconExW` cannot open them and the row keeps a generic glyph.
+        let windir = std::env::var("windir").expect("windir is set on Windows");
+        assert_eq!(
+            usable_icon_location("%windir%\\system32\\charmap.exe,0").as_deref(),
+            Some(format!("{windir}\\system32\\charmap.exe,0").as_str())
+        );
+        // Empty path: fall back to the shortcut target at the call site.
+        assert_eq!(usable_icon_location(",0"), None);
+        assert_eq!(usable_icon_location(""), None);
+        // Unknown variable must not become a literal `%NO_SUCH_VAR%` path.
+        assert_eq!(usable_icon_location("%ANSA_NO_SUCH_VAR%\\app.exe,0"), None);
+        // Quoted absolute paths and explicit indices survive.
+        let plain = format!(r#""{windir}\system32\notepad.exe",3"#);
+        assert_eq!(
+            usable_icon_location(&plain).as_deref(),
+            Some(format!("{windir}\\system32\\notepad.exe,3").as_str())
+        );
+        // Relative paths are rejected rather than resolved against the cwd.
+        assert_eq!(usable_icon_location("system32\\charmap.exe,0"), None);
     }
 
     #[test]
