@@ -1,4 +1,4 @@
-//! Reusable single-line text input for GPUI 0.2.2.
+//! Reusable single-line text input for GPUI 0.3.0.
 //!
 //! Adapted from GPUI's `examples/input.rs`, Copyright Zed Industries,
 //! licensed under Apache-2.0. See `THIRD_PARTY.md` at the crate root. The IME
@@ -25,14 +25,14 @@
 //! Input that would exceed [`MAX_TEXT_SCALARS`] is rejected without changing
 //! text, selection or history, and is reported through [`EditRejected`].
 //!
-//! With the `upstream-candidate` feature (only for the immutable newer GPUI
-//! revision), the field publishes a single AccessKit `SearchInput` node: the
+//! With the `upstream-candidate` feature (the default for the GPUI 0.3.0 pin),
+//! the field publishes a single AccessKit `SearchInput` node: the
 //! same focus-tracked element carries the label, value, placeholder, current
 //! text selection and one `TextRun` child with UTF-8 character lengths. Text
 //! pattern selection, selected-text replacement and value replacement route
-//! through the existing bounded, composition-aware edit path. The default
-//! crates.io pin has no accessibility API, and this feature must not be enabled
-//! against it.
+//! through the existing bounded, composition-aware edit path. The pre-0.3 branches without this
+//! accessibility API are unreachable by default and are not built in CI
+//! (`--no-default-features` is unsupported until the cleanup deletes them).
 
 mod document;
 mod model;
@@ -578,7 +578,7 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         // Native inputs keep an existing selection when the right-click lands inside
         // it, and move the caret when it does not.
         let offset = self.index_for_mouse_position(event.position);
@@ -1323,7 +1323,7 @@ impl Render for TextInput {
                     let Some(ActionData::Value(value)) = data else {
                         return;
                     };
-                    let value: &str = &**value;
+                    let value: &str = value;
                     if value_input
                         .update(cx, |input, cx| {
                             input.apply_a11y_set_value(value, window, cx);
@@ -1339,7 +1339,7 @@ impl Render for TextInput {
                         let Some(ActionData::Value(value)) = data else {
                             return;
                         };
-                        let value: &str = &**value;
+                        let value: &str = value;
                         if replace_input
                             .update(cx, |input, cx| {
                                 input.apply_a11y_replace_selected(value, window, cx);
@@ -1376,7 +1376,7 @@ impl Render for TextInput {
                 .on_action(cx.listener(Self::move_down))
                 .on_action(cx.listener(Self::select_up))
                 .on_action(cx.listener(Self::select_down))
-                .on_scroll_wheel(cx.listener(Self::scroll_document))
+                .on_scroll(cx.listener(Self::scroll_document))
                 .child(document::DocumentElement(cx.entity()))
         } else {
             let root = root.child(TextElement { input: cx.entity() });
@@ -1485,8 +1485,9 @@ unsafe extern "C" {
 
 /// Ring the platform's standard attention sound for a refused edit.
 ///
-/// GPUI 0.2.2 exposes no bell API, so this calls the native primitive directly
-/// and does nothing on platforms without one.
+/// GPUI 0.3.0 exposes `Window::play_system_bell`, but this helper is called
+/// from edit paths that hold no `Window`, so it calls the native primitive
+/// directly and does nothing on platforms without one.
 #[cfg(target_os = "windows")]
 fn ring_bell() {
     // `u32::MAX` asks Windows to play the default system sound.

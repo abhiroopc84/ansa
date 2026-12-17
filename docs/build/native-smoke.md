@@ -115,9 +115,10 @@ included the HWND guard correction, but its Linux job then timed out after
 GPUI fixed this class of defect after the 0.2.2 snapshot by draining buffered
 X11 events after foreground work ([upstream PR #62081](https://github.com/zed-industries/zed/pull/62081),
 merged 20 August 2026; independently checked by Sol on 18 November).
-This repository keeps the exact `=0.2.2`
-pin, so when the X11 backend is selected the smoke path in
-[`crates/ui-gpui/src/lib.rs`](../../crates/ui-gpui/src/lib.rs) asks the window
+The diagnosis and the activation workaround were written while this repository
+pinned `=0.2.2`; the pin moved to `=0.3.0` on 2026-12-12, and when the X11
+backend is selected the smoke path in
+[`crates/ui-gpui/src/lib.rs`](../../crates/ui-gpui/src/lib.rs) still asks the window
 to activate itself after registering its callbacks. On X11 that method issues
 `SetInputFocus`, the same platform call a real launcher summon already performs
 through `window.activate_window()`. The resulting `FocusIn` event makes the

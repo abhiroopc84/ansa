@@ -44,13 +44,13 @@ no account, and no cloud dependency for anything it does locally.
 
 ## Build and run
 
-Prerequisites: Rust 1.99.1 (`rust-toolchain.toml` pins it), the Visual Studio
+Prerequisites: Rust 1.100.1 (`rust-toolchain.toml` pins it), the Visual Studio
 C++ Build Tools with the Windows SDK (linker and `rc.exe`), and Python 3.11+ for
 the repository tooling. The icons and fonts the binary embeds are already in
 `assets/` and `crates/ui-gpui/assets/`.
 
 ```powershell
-rustup toolchain install 1.99.1 --component rustfmt clippy
+rustup toolchain install 1.100.1 --component rustfmt clippy
 cargo run --locked -p ansa-desktop       # the launcher
 cargo test --workspace --locked          # what CI runs
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -110,7 +110,7 @@ to enter those surfaces, and `About Ansa` or `Settings` for the panels.
 ## Status
 
 Ansa is a real launcher with real gaps. What is verified in this tree, on
-Windows, with Rust 1.99.1:
+Windows, with Rust 1.100.1:
 
 - `cargo test --workspace --locked` — 976 passed, 0 failed, 9 ignored across 40 binaries
 - `cargo clippy --workspace --all-targets -- -D warnings` — clean

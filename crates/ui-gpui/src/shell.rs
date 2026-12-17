@@ -2235,7 +2235,6 @@ impl Render for Launcher {
 }
 
 /// Run the launcher with the platform application built by this crate.
-#[cfg(not(feature = "upstream-candidate"))]
 pub fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if gpui::guess_compositor() == "Wayland" {
@@ -2250,24 +2249,16 @@ pub fn run() -> Result<(), String> {
             format!("ANSA cannot start the GPUI Wayland renderer: {reason}.{alternative}")
         })?;
     }
-    run_with_application(Application::new())
-}
-
-/// The upstream candidate has no `Application::new`; a platform factory owns
-/// startup. It must be launched through [`run_with_application`].
-#[cfg(feature = "upstream-candidate")]
-pub fn run() -> Result<(), String> {
-    Err("This build uses the upstream accessibility candidate: start it with run_with_application(gpui_platform::application()).".to_string())
+    run_with_application(gpui_platform::application())
 }
 
 pub(crate) const LAUNCHER_APP_ID: &str = "dev.ansa.launcher";
 
 /// Run the launcher inside an already constructed GPUI application.
 ///
-/// The default entry point builds the crates.io 0.2.2 application itself. The
-/// isolated upstream candidate experiment supplies `gpui_platform::application()`
-/// here so the real launcher shell can run without adding an unpublished
-/// platform dependency to this manifest.
+/// `run` builds the platform application via `gpui_platform::application()`;
+/// callers with their own platform factory can supply a constructed
+/// `Application` through this entry point instead.
 pub fn run_with_application(application: Application) -> Result<(), String> {
     let startup_error = std::rc::Rc::new(std::cell::RefCell::new(None));
     let error_for_app = startup_error.clone();
@@ -2388,7 +2379,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         #[cfg(not(target_os = "linux"))]
         let appearance =
             InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
-        let Ok(handle) = cx.open_window(
+        let window_task = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(320.), px(crate::home::HEADER_HEIGHT + 2.))),
@@ -2411,7 +2402,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 app_id: Some(LAUNCHER_APP_ID.into()),
                 ..Default::default()
             },
-            |window, cx| {
+            move |window, cx| {
                 cx.new(|cx| {
                     let mut launcher = Launcher::new(
                         window,
@@ -2430,9 +2421,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                     launcher
                 })
             },
-        ) else {
+        );
+        // GPUI 0.3 creates windows from a spawned task; the remaining
+        // startup (frameless fixup, glass, hotkey, service timers) runs
+        // once the window handle is available.
+        cx.spawn(async move |cx| {
+        let Ok(handle) = window_task.await else {
             *error_for_app.borrow_mut() = Some("Ansa could not create a GPUI window. Check your GPU driver and native dependencies.".to_string());
-            cx.quit();
+            cx.update(|cx| cx.quit());
             return;
         };
         if startup_smoke {
@@ -2449,7 +2445,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             .and_then(|result| result)
         {
             *error_for_app.borrow_mut() = Some(error);
-            cx.quit();
+            cx.update(|cx| cx.quit());
             return;
         }
         #[cfg(target_os = "windows")]
@@ -2537,7 +2533,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             }
             #[cfg(not(windows))]
             if !fixture_run {
-                native_host::install_summon(cx, handle, binding);
+                cx.update(|cx| native_host::install_summon(cx, handle, binding));
             }
 
             // Windows clipboard updates also wake an immediate poll. This is
@@ -2639,14 +2635,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         #[cfg(not(windows))]
         let _ = handle.update(cx, |_, window, _| window.set_window_title("Ansa"));
         #[cfg(windows)]
-        cx.activate(true);
+        cx.update(|cx| cx.activate(true));
         #[cfg(target_os = "macos")]
         if fixture_run {
-            cx.activate(true);
+            cx.update(|cx| cx.activate(true));
         }
         #[cfg(not(windows))]
         if !fixture_run {
-            native_host::open_from_desktop(cx, handle);
+            cx.update(|cx| native_host::open_from_desktop(cx, handle));
         }
         #[cfg(debug_assertions)]
         if interaction_smoke {
@@ -2672,6 +2668,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         if (startup_smoke || interaction_smoke) && gpui::guess_compositor() == "X11" {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
         }
+        }).detach();
     };
     application.with_assets(visual::Icons).run(move |cx| {
         if fixture_run {
@@ -2697,7 +2694,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                     Some((driver, preferences, history, binding))
                 })
                 .await;
-            let _ = cx.update(|cx| open_launcher(cx, profile));
+            cx.update(|cx| open_launcher(cx, profile));
         })
         .detach();
     });
@@ -2716,9 +2713,11 @@ fn native_handle(window: &Window) -> Option<isize> {
 
 #[cfg(not(target_os = "windows"))]
 fn native_handle(_window: &Window) -> Option<isize> {
-    // This is a Windows HWND adapter, not a cross-platform handle probe.
-    // GPUI 0.2.2's X11 HasWindowHandle implementation panics rather than
-    // returning an unsupported-handle error. Never call it on other targets.
+    // This is a Windows HWND adapter, not a cross-platform handle probe:
+    // non-Windows handles are never Win32 HWNDs, so return None without
+    // probing. (GPUI 0.3.0's X11 HasWindowHandle returns an Xcb handle or
+    // HandleError::Unavailable instead of panicking as in 0.2.2, but the
+    // result still could not be a Win32 handle on this target.)
     None
 }
 

@@ -5,8 +5,8 @@ This crate contains code adapted from GPUI.
 ## GPUI `examples/input.rs`
 
 - Project: GPUI / Zed (`https://github.com/zed-industries/zed`)
-- Version used: `gpui = "=0.2.2"`, published on crates.io
-- Local pinned source: `%USERPROFILE%\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\gpui-0.2.2\examples\input.rs`
+- Version used: `gpui = "=0.3.0"`, published on crates.io
+- Local pinned source: `%USERPROFILE%\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\gpui-0.3.0\examples\input.rs`
 - Copyright: Zed Industries, Inc. and GPUI contributors
 - License: Apache License 2.0 (`https://www.apache.org/licenses/LICENSE-2.0`)
 
@@ -43,8 +43,9 @@ Modifications from the upstream example:
 
 `crates/ui-components/src/text_input/a11y.rs` reimplements the documented
 scalar/UTF-8/UTF-16 conversions and text-run publication for Ansa's byte-offset
-model. It is compiled only with the `upstream-candidate` feature; the default
-crates.io pin does not contain these APIs. No upstream GPUI source is vendored
+model. It is compiled only with the `upstream-candidate` feature, now the
+default for the GPUI 0.3 pin (whose crates.io build does contain these
+APIs). No upstream GPUI source is vendored
 or modified here.
 
 No other third-party source is vendored in this crate.

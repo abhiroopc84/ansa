@@ -98,7 +98,7 @@ pub fn about_text() -> String {
          A little less friction. A little more flow.\n\n\
          A free, open-source, local-first keyboard launcher for Windows. Rust core, \
          native renderer, no webview, no account and no query telemetry.\n\n\
-         Apache-2.0 · GPUI 0.2.2 · Windows 11 x64\n\n\
+         Apache-2.0 · GPUI 0.3.0 · Windows 11 x64\n\n\
          Project        https://github.com/ansalabs/ansa\n\
          Documentation  https://github.com/ansalabs/ansa/tree/main/docs\n\
          Report an issue  https://github.com/ansalabs/ansa/issues/new/choose\n\

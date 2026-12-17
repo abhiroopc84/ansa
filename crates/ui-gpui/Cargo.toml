@@ -5,12 +5,17 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-# Only the isolated experiment workspace enables this against the immutable
-# upstream GPUI candidate. It must never be enabled for the crates.io pin.
+default = ["upstream-candidate"]
+# GPUI 0.3 API adapter; enabled by default and required for the gpui 0.3
+# pin. The pre-0.3 code paths retained behind
+# #[cfg(not(feature = "upstream-candidate"))] are unreachable by default
+# and not built in CI (nothing builds --no-default-features); they are
+# dead until the cleanup deletes them.
 upstream-candidate = ["ansa-ui-components/upstream-candidate"]
 
 [dependencies]
 gpui.workspace = true
+gpui_platform.workspace = true
 async-channel = "=2.5.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 ansa-ui-components = { path = "../ui-components" }

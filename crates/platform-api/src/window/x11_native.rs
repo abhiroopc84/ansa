@@ -236,8 +236,10 @@ pub(crate) fn position_launcher(
 }
 
 fn launcher_id(context: &Context, app_id: &str) -> Result<Window, WindowError> {
-    // GPUI 0.2.2's public X11 raw handle panics. It advertises both
-    // properties itself; read back a unique match from the managed list.
+    // GPUI 0.2.2's public X11 raw handle panicked (0.3.0 returns a handle or
+    // Unavailable instead). The launcher advertises both properties itself;
+    // read back a unique match from the managed list instead of depending on
+    // that handle.
     let mut candidates = read_client_list(context)?.into_iter().filter(|&id| {
         read_cardinal(context, id, context.atoms.net_wm_pid) == Some(std::process::id())
             && read_wm_class(context, id) == app_id

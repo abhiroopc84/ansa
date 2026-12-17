@@ -20,7 +20,8 @@ pub enum HostBackend {
     Other,
 }
 
-/// Preflight the protocol requirements of the pinned GPUI 0.2.2 renderer.
+/// Preflight the protocol requirements of the pinned GPUI 0.3.0 renderer
+/// (`wl_seat` >= 5, `wl_output` >= 2 in `gpui_platform_linux` 0.3.0).
 /// An inherited, single-use WAYLAND_SOCKET is left for GPUI to consume.
 #[cfg(target_os = "linux")]
 pub fn check_gpui_wayland() -> Result<(), String> {
