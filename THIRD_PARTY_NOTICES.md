@@ -9,8 +9,8 @@ included and under which terms. It is a notice list, **not a legal review**.
 The authoritative, machine-readable list is generated from `Cargo.lock` and
 checked in CI:
 
-- [`docs/build/dependency-inventory.md`](docs/build/dependency-inventory.md) — human-readable
-- [`docs/build/dependency-inventory.spdx.json`](docs/build/dependency-inventory.spdx.json) — SPDX 2.3-style document
+- `docs/build/dependency-inventory.md` — human-readable
+- `docs/build/dependency-inventory.spdx.json` — SPDX 2.3-style document
 
 Current lockfile state: **847 packages**, of which **826 are third-party** and 21
 are first-party workspace members. Declared license expressions, in order of

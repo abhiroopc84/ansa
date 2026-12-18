@@ -24,7 +24,7 @@ pwsh -File scripts/validate.ps1 -Offline
 - [ ] One logical change (unrelated cleanups are split out)
 - [ ] Test added or updated, and it fails without this change (or: explained why a test is not meaningful)
 - [ ] `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` pass
-- [ ] Documentation the change makes stale is updated, including `docs/KNOWN_LIMITATIONS.md` and `CHANGELOG.md` when relevant
+- [ ] Documentation the change makes stale is updated, including `CHANGELOG.md` and `CHANGELOG.md` when relevant
 - [ ] `python scripts/dependencies/inventory.py` run if a dependency changed
 - [ ] No secrets, tokens, personal paths, machine names or screenshots of someone else's data
 - [ ] No claim of a check I did not run

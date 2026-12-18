@@ -16,3 +16,22 @@ __pycache__/
 
 # Throwaway preview installer built by scripts/installer-preview.
 /outputs/installer/*.exe
+
+# Working material that stays on the machine, not in the repository. CI needs
+# scripts/ plus docs/build, docs/reference and the acceptance ledger; the rest
+# is local research, launch copy, captured evidence and the packaging workspace.
+/community/
+/experiments/
+/installer/
+/marketing/
+/outputs/
+/site/
+/work/
+/docs/*
+!/docs/build/
+!/docs/reference/
+!/docs/platform-acceptance-evidence.json
+
+# Launch runbook and the tag-driven release workflow need the local installer
+# sources, so they stay on the machine with them.
+/LAUNCH_READINESS.md

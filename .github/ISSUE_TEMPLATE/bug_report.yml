@@ -8,8 +8,8 @@ body:
         Thanks for taking the time. A report that can be reproduced gets fixed;
         one that cannot, usually does not.
 
-        **Before you file:** check [docs/KNOWN_LIMITATIONS.md](https://github.com/ansalabs/ansa/blob/main/docs/KNOWN_LIMITATIONS.md)
-        and search the existing issues. Many surprises (unsigned binaries,
+        **Before you file:** check the *Status* section of the README for known
+        gaps, then search the existing issues. Many surprises (unsigned binaries,
         packaged-app switching, no auto-update, accessibility gaps) are
         documented limitations rather than new bugs.
 
