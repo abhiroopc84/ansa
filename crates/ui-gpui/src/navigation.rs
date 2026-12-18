@@ -554,6 +554,10 @@ impl Launcher {
             // to empty Root Search. Inside a feature view, keep its query.
             if self.local.mode.is_none() && !self.feature_menu_open() {
                 self.input.update(cx, |input, cx| input.clear(window, cx));
+                // The text field emits Changed as a deferred effect. Apply the
+                // empty query now as well so a second Escape in the same event
+                // burst sees the root state and dismisses the launcher.
+                self.on_input_changed("", window, cx);
             }
             self.focus_feature_search(window, cx);
             window.activate_window();
