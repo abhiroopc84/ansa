@@ -32,6 +32,9 @@ impl Launcher {
         self.local.collection_notice = None;
         self.home.manual = None;
         self.home.strip_focus = None;
+        let programmatic = self.programmatic_window_query.take() == Some(query.to_owned());
+        self.window_settings_title_typing =
+            !programmatic && crate::feature_mode::window_settings_title_prefix(query);
         let token = self.engine.set_query(query);
         self.refresh_provider_results(token);
         // A new query is a new result set: Enter must act on the row the user

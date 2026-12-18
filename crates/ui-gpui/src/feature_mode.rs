@@ -347,6 +347,14 @@ impl FeatureKind {
 }
 
 /// Splits an explicit feature prefix from the rest of the root query.
+/// Whether `query` is still an intermediate prefix of the window-settings
+/// command title. Typing that title from root must keep routing through the
+/// root input instead of switching into the window browser mid-title.
+pub(crate) fn window_settings_title_prefix(query: &str) -> bool {
+    let lowered = query.trim_end().to_ascii_lowercase();
+    !lowered.is_empty() && "window management settings".starts_with(&lowered)
+}
+
 pub(crate) fn feature_prefix(query: &str) -> Option<(FeatureKind, &str)> {
     let (head, rest) = query.split_once(' ').unwrap_or((query, ""));
     if cfg!(any(windows, target_os = "linux", target_os = "macos"))
@@ -1267,7 +1275,7 @@ impl crate::Launcher {
         // The root field owns the scope prefix; every feature surface filters
         // through the shared visible search field so the scope chrome matches
         // the reference instead of showing "clipboard " in the search line.
-        if self.local.mode.is_some() && !self.form_open() {
+        if self.local.mode.is_some() && !self.form_open() && !self.window_settings_title_typing {
             &self.collection_input
         } else {
             &self.input
@@ -4609,6 +4617,10 @@ impl crate::Launcher {
         cx: &mut Context<Self>,
     ) {
         use gpui::EntityInputHandler;
+        self.window_settings_title_typing = false;
+        if self.input.read(cx).text() != text {
+            self.programmatic_window_query = Some(text.to_owned());
+        }
         self.input.update(cx, |input, cx| {
             let length = input.text().encode_utf16().count();
             input.replace_text_in_range(Some(0..length), text, window, cx);
@@ -5768,6 +5780,21 @@ mod tests {
             feature_prefix("Window Management"),
             Some((FeatureKind::Windows, ""))
         );
+        for query in [
+            "W",
+            "Window",
+            "Window ",
+            "Window Management",
+            "Window Management Settings",
+        ] {
+            assert!(
+                window_settings_title_prefix(query),
+                "{query:?} is a prefix of the settings command title"
+            );
+        }
+        assert!(window_settings_title_prefix("window management "));
+        assert!(!window_settings_title_prefix("Window Left"));
+        assert!(!window_settings_title_prefix("window managementx"));
     }
 
     #[test]
