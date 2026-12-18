@@ -1361,6 +1361,7 @@ impl InitialAppearance {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn new(platform: Platform, glass: bool, reduce_transparency: bool) -> Self {
         use WindowBackgroundAppearance::{Blurred, Opaque, Transparent};
         let (background, unavailable) = match platform {
@@ -1737,20 +1738,18 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                     launcher
                 });
                 *launcher_slot_for_window.borrow_mut() = Some(view.clone());
-                // On Linux the client-decorated window already owns its
-                // frameless rounded panel; the component Root would add its
-                // own 20px CSD shadow inset and change the anchored geometry.
-                #[cfg(target_os = "linux")]
-                {
-                    view
-                }
+                // On Unix the frameless window already owns its rounded panel;
+                // the component Root would add its own 20px CSD shadow inset
+                // and change the anchored geometry. Keeping the Launcher view
+                // as the root also keeps its WindowHandle type consistent for
+                // the native host summon and focus paths.
                 #[cfg(target_os = "windows")]
                 {
                     cx.new(|_| LauncherRoot { view })
                 }
-                #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+                #[cfg(not(target_os = "windows"))]
                 {
-                    cx.new(|cx| gpui_kit::component::Root::new(view, window, cx))
+                    view
                 }
             },
         );

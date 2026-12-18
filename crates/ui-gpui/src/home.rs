@@ -332,6 +332,7 @@ impl Launcher {
     ///
     /// Mirrors `actions_panel`'s own metrics: header, list padding, 32 px rows,
     /// the action search row and the overlay's 8 px bottom margin.
+    #[allow(dead_code)]
     pub(crate) fn panel_height_hint(&self) -> f32 {
         self.panel.as_ref().map_or(0., |panel| {
             108. + 32. * panel.visible_entries().len() as f32
