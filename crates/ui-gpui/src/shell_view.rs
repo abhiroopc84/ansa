@@ -201,6 +201,18 @@ impl Launcher {
                                     let _ = main.update(cx, |this, window, cx| {
                                         this.on_settings_closed(window, cx);
                                     });
+                                    // X11/AppKit can still be settling the
+                                    // closed window's focus transition; assert
+                                    // the launcher again on the next turn.
+                                    cx.spawn(async move |cx| {
+                                        cx.background_executor()
+                                            .timer(std::time::Duration::from_millis(80))
+                                            .await;
+                                        let _ = main.update(cx, |_, window, _| {
+                                            window.activate_window();
+                                        });
+                                    })
+                                    .detach();
                                 }
                             } else {
                                 let _ = weak_closed.update(cx, |this, cx| {

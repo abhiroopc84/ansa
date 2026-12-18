@@ -556,6 +556,7 @@ impl Launcher {
                 self.input.update(cx, |input, cx| input.clear(window, cx));
             }
             self.focus_feature_search(window, cx);
+            window.activate_window();
         } else if self.local.mode.is_some() {
             self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);

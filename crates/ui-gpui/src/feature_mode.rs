@@ -2766,6 +2766,7 @@ impl crate::Launcher {
         self.action_input
             .update(cx, |input, cx| input.clear(window, cx));
         compat::focus(window, &self.action_input.focus_handle(cx), cx);
+        window.activate_window();
         cx.notify();
     }
 

@@ -389,6 +389,10 @@ impl Launcher {
                     == ansa_platform_api::host_lifecycle::HostBackend::X11
             {
                 let scale = f64::from(window.scale_factor());
+                let was_active = launcher
+                    .native_host
+                    .x11_state()
+                    .is_ok_and(|(_, active)| active);
                 let result = launcher.native_host.lifecycle.position_x11_launcher(
                     crate::shell::LAUNCHER_APP_ID,
                     work,
@@ -398,6 +402,9 @@ impl Launcher {
                 );
                 match result {
                     Ok(()) => {
+                        if was_active {
+                            window.activate_window();
+                        }
                         window.refresh();
                         return;
                     }
