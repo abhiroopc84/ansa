@@ -97,6 +97,9 @@ pub(crate) struct Launcher {
     pub(crate) demo: bool,
     /// Demo-only presentation toggle: show the launcher as a taskbar window.
     pub(crate) demo_taskbar_window: bool,
+    /// Demo-only presentation toggle: drop the shadow gutter for exact
+    /// window-capture bounds.
+    pub(crate) demo_shadow_disabled: bool,
     pub(crate) results_scrollbar_visible: bool,
     pub(crate) results_scrollbar_generation: u64,
     pub(crate) emoji_query: Option<String>,
@@ -335,6 +338,7 @@ impl Launcher {
             smoke_fixture,
             demo,
             demo_taskbar_window: false,
+            demo_shadow_disabled: false,
             results_scrollbar_visible: false,
             results_scrollbar_generation: 0,
             emoji_query: None,
@@ -362,6 +366,35 @@ impl Launcher {
         }
         launcher.resync_search();
         launcher
+    }
+
+    pub(crate) fn launcher_shadow_enabled(&self) -> bool {
+        !(self.demo && self.demo_shadow_disabled)
+    }
+
+    pub(crate) fn panel_width(&self, window: &Window) -> gpui::Pixels {
+        crate::visual::panel_width(window, self.launcher_shadow_enabled())
+    }
+
+    /// Applies the demo-only shadow toggle. Real launcher mode always keeps
+    /// its shadow gutter.
+    pub(crate) fn set_demo_shadow_disabled(
+        &mut self,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !self.demo {
+            return Ok(());
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(hwnd) = self.native_handle {
+            ansa_platform_windows::set_launcher_shadow_enabled(hwnd, !disabled)?;
+        }
+        self.demo_shadow_disabled = disabled;
+        #[cfg(target_os = "windows")]
+        self.place_windows_launcher();
+        cx.notify();
+        Ok(())
     }
 
     /// Applies the demo-only taskbar window presentation. Real launcher mode

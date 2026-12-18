@@ -603,7 +603,8 @@ impl Launcher {
                 this.dismiss(true, window, cx);
             }
         }));
-        crate::visual::with_launcher_shadow(panel).into_any_element()
+        crate::visual::with_launcher_shadow(panel, self.launcher_shadow_enabled())
+            .into_any_element()
     }
 
     fn selection_announcement_or(&self, fallback: String) -> String {

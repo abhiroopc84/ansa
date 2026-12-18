@@ -209,7 +209,7 @@ impl Launcher {
                 0.
             }
             + if pinned { 14. + 8. } else { 0. };
-        let text_width = (crate::visual::panel_width(window) - px(reserved)).max(px(0.));
+        let text_width = (self.panel_width(window) - px(reserved)).max(px(0.));
         let title = command.title.clone();
         #[cfg(feature = "upstream-candidate")]
         let label = match description.as_deref() {

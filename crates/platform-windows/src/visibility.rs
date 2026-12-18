@@ -70,10 +70,10 @@ const GA_ROOT: u32 = 2;
 const CWP_SKIPINVISIBLE: u32 = 0x0001;
 const CWP_SKIPDISABLED: u32 = 0x0002;
 const CWP_SKIPTRANSPARENT: u32 = 0x0004;
-/// Extra transparent gutter around the launcher panel. On Windows the native
-/// window bounds match the visible rounded panel exactly so OS window-capture
-/// tools (for example Snipping Tool) do not include an invisible margin.
-pub const LAUNCHER_SHADOW_INSET: f32 = 0.;
+/// Transparent gutter around the launcher panel reserved for the GPUI-rendered
+/// drop shadow. It can be disabled per launcher window for exact window-capture
+/// bounds.
+pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
 /// Logical launcher panel corner radius shared with the GPUI panel and the
 /// Windows Composition backdrop.
 pub(crate) const LAUNCHER_CORNER_RADIUS: f32 = 24.;
@@ -82,6 +82,8 @@ thread_local! {
     // SetWindowPos can synchronously deliver WM_DPICHANGED. During a summon,
     // the requested rectangle already uses the destination monitor's DPI.
     static PLACEMENT: Cell<Option<(*mut c_void, Rect)>> = const { Cell::new(None) };
+    // HWND currently using zero gutter/inset for exact window-capture bounds.
+    static GUTTERLESS_HWND: Cell<isize> = const { Cell::new(0) };
 }
 
 #[link(name = "comctl32")]
@@ -162,6 +164,9 @@ unsafe extern "system" fn launcher_frame_proc(
     }
     if message == 0x0082 {
         // WM_NCDESTROY
+        if GUTTERLESS_HWND.get() == hwnd as isize {
+            GUTTERLESS_HWND.set(0);
+        }
         crate::glass_backdrop::destroy(hwnd as isize);
         // SAFETY: remove this exact subclass from its owning window/thread.
         if unsafe { RemoveWindowSubclass(hwnd, launcher_frame_proc, id) } == 0 {
@@ -279,9 +284,9 @@ pub fn place_launcher(
     let work = info.rcWork;
     let work_width = work.right - work.left;
     let work_height = work.bottom - work.top;
-    let width_native = launcher_frame_extent(width, dpi_x).min(work_width);
-    let height_native = launcher_frame_extent(height, dpi_y).min(work_height);
-    let expanded = launcher_frame_extent(expanded_height, dpi_y).min(work_height);
+    let width_native = launcher_frame_extent(hwnd, width, dpi_x).min(work_width);
+    let height_native = launcher_frame_extent(hwnd, height, dpi_y).min(work_height);
+    let expanded = launcher_frame_extent(hwnd, expanded_height, dpi_y).min(work_height);
     let x = work.left + (work_width - width_native) / 2;
     let y = work.top + (work_height - expanded) / 2;
     let rect = Rect {
@@ -327,7 +332,7 @@ pub fn resize_launcher_height(hwnd: isize, logical_height: f32) -> Result<(), St
             return Err("Cannot read launcher bounds".into());
         }
         let dpi = GetDpiForWindow(HWND(window));
-        let height = launcher_frame_extent(logical_height, if dpi == 0 { 96 } else { dpi });
+        let height = launcher_frame_extent(hwnd, logical_height, if dpi == 0 { 96 } else { dpi });
         let monitor = MonitorFromWindow(HWND(window), MONITOR_DEFAULTTONEAREST);
         let height = if GetMonitorInfoW(monitor, &mut info).as_bool() {
             height.min((info.rcWork.bottom - bounds.top).max(1))
@@ -364,16 +369,20 @@ fn logical_to_native(length: f32, dpi: u32) -> i32 {
     (length * dpi as f32 / 96.).round() as i32
 }
 
-pub(crate) fn launcher_shadow_inset_native(dpi: u32) -> i32 {
-    logical_to_native(LAUNCHER_SHADOW_INSET, dpi).max(0)
+pub(crate) fn launcher_shadow_inset_native(hwnd: isize, dpi: u32) -> i32 {
+    if GUTTERLESS_HWND.get() == hwnd {
+        0
+    } else {
+        logical_to_native(LAUNCHER_SHADOW_INSET, dpi).max(0)
+    }
 }
 
 pub(crate) fn launcher_corner_radius_native(dpi: u32) -> f32 {
     LAUNCHER_CORNER_RADIUS * dpi as f32 / 96.
 }
 
-fn launcher_frame_extent(panel_extent: f32, dpi: u32) -> i32 {
-    logical_to_native(panel_extent, dpi) + 2 * logical_to_native(LAUNCHER_SHADOW_INSET, dpi)
+fn launcher_frame_extent(hwnd: isize, panel_extent: f32, dpi: u32) -> i32 {
+    logical_to_native(panel_extent, dpi) + 2 * launcher_shadow_inset_native(hwnd, dpi)
 }
 
 fn panel_contains_screen_point(hwnd: *mut c_void, x: i32, y: i32) -> Option<bool> {
@@ -390,7 +399,7 @@ fn panel_contains_screen_point(hwnd: *mut c_void, x: i32, y: i32) -> Option<bool
     } else {
         return None;
     };
-    let inset = launcher_shadow_inset_native(dpi);
+    let inset = launcher_shadow_inset_native(hwnd as isize, dpi);
     let panel_left = rect.left + inset;
     let panel_top = rect.top + inset;
     let panel_width = (rect.right - rect.left - 2 * inset).max(1);
@@ -609,6 +618,22 @@ pub fn glass_support() -> Option<&'static str> {
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 const SW_SHOWNOACTIVATE: i32 = 4;
+
+/// Enables or disables the transparent shadow gutter and rounded-panel inset
+/// for one launcher window. Disabling it makes the native window bounds match
+/// the visible panel exactly for window-capture tools.
+pub fn set_launcher_shadow_enabled(hwnd: isize, enabled: bool) -> Result<(), String> {
+    let _ = owned_window(hwnd)?;
+    if enabled {
+        if GUTTERLESS_HWND.get() == hwnd {
+            GUTTERLESS_HWND.set(0);
+        }
+    } else {
+        GUTTERLESS_HWND.set(hwnd);
+    }
+    crate::glass_backdrop::sync(hwnd);
+    Ok(())
+}
 
 /// Shows or hides the launcher as an ordinary taskbar/Alt-Tab application
 /// window while keeping its frameless custom composition.
@@ -868,6 +893,17 @@ mod tests {
                 eprintln!("Cannot destroy appearance test window");
             }
         }
+    }
+
+    #[test]
+    fn shadow_toggle_controls_gutter_inset() {
+        let window = TestWindow::new();
+        let hwnd = window.0 as isize;
+        assert_eq!(launcher_shadow_inset_native(hwnd, 96), 20);
+        assert!(set_launcher_shadow_enabled(hwnd, false).is_ok());
+        assert_eq!(launcher_shadow_inset_native(hwnd, 96), 0);
+        assert!(set_launcher_shadow_enabled(hwnd, true).is_ok());
+        assert_eq!(launcher_shadow_inset_native(hwnd, 96), 20);
     }
 
     #[test]

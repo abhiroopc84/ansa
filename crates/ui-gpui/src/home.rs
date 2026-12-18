@@ -470,7 +470,7 @@ impl Launcher {
     }
 
     pub(crate) fn compact_strip_len(&self, window: &Window) -> usize {
-        let capacity = ((f32::from(crate::visual::panel_width(window)) - 48.) / 40.) as usize;
+        let capacity = ((f32::from(self.panel_width(window)) - 48.) / 40.) as usize;
         self.home
             .model
             .favorites

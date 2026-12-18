@@ -3183,9 +3183,7 @@ impl crate::Launcher {
             (current + order.len() - 1) % order.len()
         }];
         let focus = form.focus;
-        if crate::visual::panel_width(window)
-            < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH)
-        {
+        if self.panel_width(window) < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH) {
             self.editor_scroll.scroll_to_item(
                 order
                     .iter()
@@ -3441,14 +3439,15 @@ impl crate::Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let narrow =
+            self.panel_width(window) < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH);
         if let Some(form) = self.local.form.as_mut() {
             form.error = Some(error);
             form.error_field = field;
             if let Some(index) = field {
                 form.focus = index;
                 compat::focus(window, &self.form_inputs[index].focus_handle(cx), cx);
-                if crate::visual::panel_width(window)
-                    < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH)
+                if narrow
                     && let Some(position) =
                         form.tab_order().iter().position(|&field| field == index)
                 {

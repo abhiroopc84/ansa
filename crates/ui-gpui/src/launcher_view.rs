@@ -157,7 +157,7 @@ impl Launcher {
             .absolute()
             .right(px(16.))
             .bottom(px(8.))
-            .w((crate::visual::panel_width(window) - px(32.)).min(px(340.)))
+            .w((self.panel_width(window) - px(32.)).min(px(340.)))
             .flex()
             .flex_col()
             .overflow_hidden()

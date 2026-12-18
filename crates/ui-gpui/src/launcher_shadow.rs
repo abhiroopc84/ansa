@@ -47,16 +47,16 @@ pub(crate) fn with_gutter(panel_extent: f32) -> f32 {
 }
 
 /// Logical width available to the panel inside the launcher window.
-pub(crate) fn panel_width(window: &Window) -> Pixels {
-    window.viewport_size().width - px(2. * SHADOW_INSET)
+pub(crate) fn panel_width(window: &Window, show_shadow: bool) -> Pixels {
+    let inset = if show_shadow { SHADOW_INSET } else { 0. };
+    window.viewport_size().width - px(2. * inset)
 }
 
 /// Places `panel` inside a transparent gutter and casts its GPUI shadow.
-///
-/// Windows uses a zero gutter so the native window bounds equal the visible
-/// rounded panel; other platforms keep the shadow gutter.
-pub(crate) fn with_launcher_shadow(panel: Div) -> Div {
-    if SHADOW_INSET <= 0. {
+/// When `show_shadow` is false the panel fills the window and the window bounds
+/// match the visible rounded panel exactly.
+pub(crate) fn with_launcher_shadow(panel: Div, show_shadow: bool) -> Div {
+    if !show_shadow || SHADOW_INSET <= 0. {
         return div().size_full().relative().child(panel);
     }
     div()

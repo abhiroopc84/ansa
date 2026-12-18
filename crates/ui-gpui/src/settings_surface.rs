@@ -105,6 +105,7 @@ struct Snapshot {
     summon: String,
     demo: bool,
     demo_taskbar_window: bool,
+    demo_shadow_disabled: bool,
 }
 
 impl SettingsWindow {
@@ -153,6 +154,7 @@ impl SettingsWindow {
             summon: launcher.summon_label(),
             demo: launcher.demo,
             demo_taskbar_window: launcher.demo_taskbar_window,
+            demo_shadow_disabled: launcher.demo_shadow_disabled,
         })
     }
 
@@ -197,6 +199,17 @@ impl SettingsWindow {
             entity.update(cx, |launcher, cx| {
                 let next = !launcher.demo_taskbar_window;
                 let _ = launcher.set_demo_taskbar_window(next, cx);
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    fn toggle_demo_shadow(&mut self, cx: &mut Context<Self>) {
+        if let Some(entity) = self.launcher.upgrade() {
+            entity.update(cx, |launcher, cx| {
+                let next = !launcher.demo_shadow_disabled;
+                let _ = launcher.set_demo_shadow_disabled(next, cx);
                 cx.notify();
             });
         }
@@ -472,7 +485,8 @@ impl SettingsWindow {
 
     fn row_count(&self, section: usize) -> usize {
         match section {
-            SECTION_GENERAL => 3 + usize::from(self.demo),
+            SECTION_GENERAL if self.demo => 5,
+            SECTION_GENERAL => 3,
             SECTION_APPEARANCE => 2,
             SECTION_HOME => HOME_CONTROLS.len(),
             SECTION_QUICK_BAR => QUICK_BAR_CONTROLS.len(),
@@ -564,6 +578,7 @@ impl SettingsWindow {
                 1 => self.open_hotkey_editor(cx),
                 2 => self.apply(PreferenceControl::WindowsKey, cx),
                 3 if self.demo => self.toggle_demo_taskbar(cx),
+                4 if self.demo => self.toggle_demo_shadow(cx),
                 _ => {}
             },
             SECTION_APPEARANCE => {
@@ -1029,6 +1044,27 @@ impl SettingsWindow {
                                 }),
                             ),
                             focus_visible && section == SECTION_GENERAL && focus == 3,
+                            tokens,
+                        )
+                        .into_any_element(),
+                    );
+                    rows.push(
+                        setting_row(
+                            "Disable shadow",
+                            Some(
+                                "Turn off the launcher shadow so window bounds match the visible panel.",
+                            ),
+                            toggle_control(
+                                ("demo-shadow-toggle", 0usize),
+                                snapshot.demo_shadow_disabled,
+                                tokens,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.focus = 4;
+                                    this.toggle_demo_shadow(cx);
+                                }),
+                            ),
+                            focus_visible && section == SECTION_GENERAL && focus == 4,
                             tokens,
                         )
                         .into_any_element(),

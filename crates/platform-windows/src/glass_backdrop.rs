@@ -272,7 +272,7 @@ impl GlassBackdrop {
                 dpi
             }
         };
-        let inset = crate::visibility::launcher_shadow_inset_native(dpi);
+        let inset = crate::visibility::launcher_shadow_inset_native(main_hwnd, dpi);
         let left = rect.left + inset;
         let top = rect.top + inset;
         let width = (rect.right - rect.left - 2 * inset).max(1);
@@ -413,7 +413,7 @@ impl GlassBackdrop {
         }
         let dpi = unsafe { GetDpiForWindow(self.main_hwnd as *mut c_void) };
         let dpi = if dpi == 0 { 96 } else { dpi };
-        let inset = crate::visibility::launcher_shadow_inset_native(dpi);
+        let inset = crate::visibility::launcher_shadow_inset_native(self.main_hwnd, dpi);
         let panel_left = rect.left + inset;
         let panel_top = rect.top + inset;
         // The GPUI shadow gutter belongs to the main window only. The acrylic

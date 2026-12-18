@@ -120,7 +120,8 @@ pub use glass_backdrop::{
 #[cfg(windows)]
 pub use visibility::{
     glass_support, make_launcher_frameless, place_launcher, resize_launcher_height,
-    set_launcher_taskbar_mode, set_launcher_topmost, set_launcher_visible, LAUNCHER_SHADOW_INSET,
+    set_launcher_shadow_enabled, set_launcher_taskbar_mode, set_launcher_topmost,
+    set_launcher_visible, LAUNCHER_SHADOW_INSET,
 };
 #[cfg(windows)]
 pub use watch::{
