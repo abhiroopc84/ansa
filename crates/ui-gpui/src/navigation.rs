@@ -523,6 +523,15 @@ impl Launcher {
     /// Handles Escape with the same precedence as the action panel: close the
     /// menu, then setup, then details, and finally dismiss the launcher.
     pub(crate) fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "DBG2 escape q={:?} menu={} mode={} compose={} block={}",
+            self.engine.query(),
+            self.local.window_menu.is_some(),
+            self.local.mode.is_some(),
+            self.is_composing(cx),
+            self.dismissal_blocked(cx)
+        );
         if self.is_composing(cx) {
             return;
         }
@@ -560,7 +569,8 @@ impl Launcher {
                 self.on_input_changed("", window, cx);
             }
             self.focus_feature_search(window, cx);
-            window.activate_window();
+            #[cfg(target_os = "linux")]
+            eprintln!("DBG2 escape closed overlay q={:?}", self.engine.query());
         } else if self.local.mode.is_some() {
             self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);
@@ -573,6 +583,8 @@ impl Launcher {
             self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);
         } else {
+            #[cfg(target_os = "linux")]
+            eprintln!("DBG2 escape dismiss");
             self.dismiss(true, window, cx);
         }
         cx.notify();

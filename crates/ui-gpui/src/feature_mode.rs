@@ -2774,7 +2774,6 @@ impl crate::Launcher {
         self.action_input
             .update(cx, |input, cx| input.clear(window, cx));
         compat::focus(window, &self.action_input.focus_handle(cx), cx);
-        window.activate_window();
         cx.notify();
     }
 
@@ -3854,6 +3853,8 @@ impl crate::Launcher {
                 _ => {}
             }
         }
+        #[cfg(target_os = "linux")]
+        eprintln!("DBG2 unix command id={id}");
         if let Some(operation) = self.unix_operation(id) {
             self.run_unix_placement(id, operation, window, cx);
             return;
@@ -4003,6 +4004,8 @@ impl crate::Launcher {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn open_unix_window_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        eprintln!("DBG2 open_unix_window_settings");
         self.local.window_menu = Some(crate::window_surface::WindowMenu::unix_settings(
             &self.local.unix_window_settings,
         ));

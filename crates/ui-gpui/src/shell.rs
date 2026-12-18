@@ -546,6 +546,12 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "DBG2 dismiss_x11 blocked={} state={:?}",
+            self.dismissal_blocked(cx),
+            self.native_host.x11_state()
+        );
         if self.dismissal_blocked(cx) {
             return Err("Finish the current input or dialog first".into());
         }
@@ -604,6 +610,8 @@ impl Launcher {
         if self.native_host.lifecycle.backend == ansa_platform_api::host_lifecycle::HostBackend::X11
         {
             if let Err(error) = self.dismiss_x11(escape, window, cx) {
+                #[cfg(target_os = "linux")]
+                eprintln!("DBG2 dismiss failed: {error}");
                 self.status = format!("Cannot hide launcher: {error}");
                 cx.notify();
             }

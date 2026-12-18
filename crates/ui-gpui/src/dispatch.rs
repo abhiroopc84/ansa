@@ -148,6 +148,8 @@ impl Launcher {
             self.open_setup(window, cx);
             return;
         }
+        #[cfg(target_os = "linux")]
+        eprintln!("DBG2 execute root id={}", command.id);
         let result = match dispatch(&command) {
             DispatchTarget::Application { path } => {
                 self.execute_application(
