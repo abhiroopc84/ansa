@@ -11,10 +11,10 @@ use gpui::{
     prelude::*, px, rgb, svg,
 };
 
-/// A softer, Raycast-like 16 px silhouette shared by every platform. On
+/// A softer, Raycast-like 24 px silhouette shared by every platform. On
 /// Windows the companion glass-backdrop compositor clips its HostBackdropBrush
 /// to this same physical radius, so panel and acrylic share one curve.
-pub(crate) const CORNER_RADIUS: f32 = 16.;
+pub(crate) const CORNER_RADIUS: f32 = 24.;
 
 pub(crate) use crate::launcher_shadow::{
     SHADOW_INSET, panel_width, with_gutter, with_launcher_shadow,
@@ -29,10 +29,10 @@ const SCROLLBAR_WIDTH: f32 = 4.;
 pub(crate) const SANS: &str = "Geist";
 pub(crate) const SERIF: &str = "Geist Serif";
 pub(crate) const MONO: &str = "Geist Mono";
-/// Pixel display face used for the ANSA `>>` mark.
+/// Pixel display face used for the ANSA `<>` mark.
 pub(crate) const LOGO: &str = "Micro 5";
 /// The ANSA mark itself: a text glyph in [`LOGO`], not an SVG.
-pub(crate) const LOGO_MARK: &str = ">>";
+pub(crate) const LOGO_MARK: &str = "<>";
 
 pub(crate) fn register_fonts(cx: &App) -> gpui::Result<()> {
     let fonts: [&[u8]; 7] = [
@@ -250,8 +250,10 @@ pub(crate) fn logo_mark(size: f32, color: Hsla) -> Div {
     div()
         .flex_none()
         .flex()
+        .size(px(size))
         .items_center()
         .justify_center()
+        .text_center()
         .font_family(LOGO)
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(size))

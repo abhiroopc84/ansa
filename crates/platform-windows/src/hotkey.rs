@@ -28,10 +28,12 @@
 //! block.
 
 use crate::shortcut::{ShortcutChord, ShortcutError};
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt;
 use std::mem::MaybeUninit;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -40,6 +42,26 @@ const HOTKEY_ID: i32 = 1;
 const PM_NOREMOVE: u32 = 0x0000;
 const WM_HOTKEY: u32 = 0x0312;
 const WM_QUIT: u32 = 0x0012;
+const WH_KEYBOARD_LL: i32 = 13;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_KEYUP: u32 = 0x0101;
+const WM_SYSKEYDOWN: u32 = 0x0104;
+const WM_SYSKEYUP: u32 = 0x0105;
+const VK_SHIFT: u32 = 0x10;
+const VK_CONTROL: u32 = 0x11;
+const VK_MENU: u32 = 0x12;
+const VK_LSHIFT: u32 = 0xA0;
+const VK_RSHIFT: u32 = 0xA1;
+const VK_LCONTROL: u32 = 0xA2;
+const VK_RCONTROL: u32 = 0xA3;
+const VK_LMENU: u32 = 0xA4;
+const VK_RMENU: u32 = 0xA5;
+const VK_LWIN: u32 = 0x5B;
+const VK_RWIN: u32 = 0x5C;
+const MOD_ALT: u32 = 0x0001;
+const MOD_CONTROL: u32 = 0x0002;
+const MOD_SHIFT: u32 = 0x0004;
+const MOD_WIN: u32 = 0x0008;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -64,10 +86,27 @@ struct Msg {
     private: u32,
 }
 
+#[repr(C)]
+struct KeyboardHookData {
+    vk_code: u32,
+    scan_code: u32,
+    flags: u32,
+    time: u32,
+    extra_info: usize,
+}
+
 #[link(name = "user32")]
 extern "system" {
     fn RegisterHotKey(hwnd: *mut c_void, id: i32, modifiers: u32, virtual_key: u32) -> i32;
     fn UnregisterHotKey(hwnd: *mut c_void, id: i32) -> i32;
+    fn SetWindowsHookExW(
+        hook: i32,
+        procedure: Option<unsafe extern "system" fn(i32, usize, isize) -> isize>,
+        module: *mut c_void,
+        thread_id: u32,
+    ) -> *mut c_void;
+    fn UnhookWindowsHookEx(hook: *mut c_void) -> i32;
+    fn CallNextHookEx(hook: *mut c_void, code: i32, wparam: usize, lparam: isize) -> isize;
     fn GetMessageW(message: *mut Msg, hwnd: *mut c_void, filter_min: u32, filter_max: u32) -> i32;
     fn PeekMessageW(
         message: *mut Msg,
@@ -83,6 +122,100 @@ extern "system" {
 extern "system" {
     fn GetCurrentThreadId() -> u32;
     fn GetLastError() -> u32;
+    fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+}
+
+struct HookContext {
+    chord: ShortcutChord,
+    modifiers: u32,
+    pressed: bool,
+    callback: Rc<Box<dyn Fn() + Send>>,
+}
+
+thread_local! {
+    static HOOK_CONTEXT: RefCell<Option<HookContext>> = const { RefCell::new(None) };
+}
+
+fn modifier_bit(vk: u32) -> u32 {
+    match vk {
+        VK_SHIFT | VK_LSHIFT | VK_RSHIFT => MOD_SHIFT,
+        VK_CONTROL | VK_LCONTROL | VK_RCONTROL => MOD_CONTROL,
+        VK_MENU | VK_LMENU | VK_RMENU => MOD_ALT,
+        VK_LWIN | VK_RWIN => MOD_WIN,
+        _ => 0,
+    }
+}
+
+unsafe extern "system" fn hotkey_keyboard_proc(code: i32, wparam: usize, lparam: isize) -> isize {
+    if code < 0 {
+        // SAFETY: the hook contract requires passing negative codes through.
+        return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+    }
+    let message = wparam as u32;
+    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    let up = matches!(message, WM_KEYUP | WM_SYSKEYUP);
+    if !down && !up {
+        // SAFETY: as above.
+        return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+    }
+    // SAFETY: lparam is the low-level hook KBDLLHOOKSTRUCT for this event.
+    let info = unsafe { &*(lparam as *const KeyboardHookData) };
+    let key = info.vk_code;
+    let mut invoke = false;
+    let swallow = HOOK_CONTEXT.with(|cell| {
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return false;
+        };
+        let Some(context) = slot.as_mut() else {
+            return false;
+        };
+        let bit = modifier_bit(key);
+        if bit != 0 {
+            if down {
+                context.modifiers |= bit;
+            } else {
+                context.modifiers &= !bit;
+            }
+            return false;
+        }
+        if key != context.chord.win32_virtual_key() {
+            return false;
+        }
+        let required =
+            context.chord.win32_modifiers() & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN);
+        if down {
+            if context.modifiers == required {
+                let first = !context.pressed;
+                context.pressed = true;
+                invoke = first;
+                true
+            } else {
+                false
+            }
+        } else if context.pressed {
+            context.pressed = false;
+            true
+        } else {
+            false
+        }
+    });
+    if invoke {
+        let callback = HOOK_CONTEXT.with(|cell| {
+            cell.try_borrow()
+                .ok()
+                .and_then(|slot| slot.as_ref().map(|context| Rc::clone(&context.callback)))
+        });
+        if let Some(callback) = callback {
+            let function: &dyn Fn() = &**callback;
+            let _ = catch_unwind(AssertUnwindSafe(function));
+        }
+    }
+    if swallow {
+        1
+    } else {
+        // SAFETY: as above.
+        unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+    }
 }
 
 /// Why a hotkey could not be registered, probed or reconfigured.
@@ -539,9 +672,43 @@ fn worker_main(
 
     // SAFETY: returns the calling thread's id.
     let thread_id = unsafe { GetCurrentThreadId() };
+    let callback: Rc<Box<dyn Fn() + Send>> = Rc::new(callback);
+    HOOK_CONTEXT.with(|cell| {
+        *cell.borrow_mut() = Some(HookContext {
+            chord,
+            modifiers: 0,
+            pressed: false,
+            callback: Rc::clone(&callback),
+        });
+    });
+    // Swallow the hotkey's key down/up events so the foreground app never sees
+    // the trigger key. RegisterHotKey still reserves the chord and handles the
+    // fallback path when the hook cannot be installed.
+    // SAFETY: the hook procedure is a plain static function and the module
+    // handle resolves to this process image.
+    let hook = unsafe {
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(hotkey_keyboard_proc),
+            GetModuleHandleW(std::ptr::null()),
+            0,
+        )
+    };
+    let hook = if hook.is_null() { None } else { Some(hook) };
     if ready.send(Ok(thread_id)).is_err() {
         // The caller disappeared before observing success. Do not leave the
         // hotkey registered.
+        HOOK_CONTEXT.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut() {
+                *slot = None;
+            }
+        });
+        if let Some(hook) = hook {
+            // SAFETY: hook was installed above on this thread.
+            unsafe {
+                UnhookWindowsHookEx(hook);
+            }
+        }
         // SAFETY: this thread registered the hotkey and is still alive.
         unsafe {
             UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
@@ -561,10 +728,22 @@ fn worker_main(
         if message.message == WM_HOTKEY {
             // A panicking callback must not kill the hotkey worker. The panic
             // was already reported by the default panic hook.
-            let _ = catch_unwind(AssertUnwindSafe(&callback));
+            let function: &dyn Fn() = &**callback;
+            let _ = catch_unwind(AssertUnwindSafe(function));
         }
     }
 
+    HOOK_CONTEXT.with(|cell| {
+        if let Ok(mut slot) = cell.try_borrow_mut() {
+            *slot = None;
+        }
+    });
+    if let Some(hook) = hook {
+        // SAFETY: hook was installed above on this thread.
+        unsafe {
+            UnhookWindowsHookEx(hook);
+        }
+    }
     // SAFETY: this thread registered the hotkey, and it is still alive.
     unsafe {
         UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);

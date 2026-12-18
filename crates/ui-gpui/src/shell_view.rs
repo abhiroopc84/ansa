@@ -422,6 +422,11 @@ impl Launcher {
             Some(notice) => format!("Appearance unavailable: {notice} · {status_text}"),
             None => status_text,
         };
+        let status_text = if self.demo && !status_text.contains("Demo mode") {
+            format!("{status_text} · Demo mode")
+        } else {
+            status_text
+        };
 
         // The panel is the single rounded silhouette for the launcher. Any
         // full-width footer tint is part of this quad instead of a separate

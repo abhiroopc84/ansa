@@ -104,6 +104,7 @@ impl Launcher {
             self.scroll
                 .scroll_to_item(self.results_slot(index), ScrollStrategy::Center);
         }
+        self.pulse_results_scrollbar(cx);
         cx.notify();
     }
 
@@ -195,6 +196,7 @@ impl Launcher {
             self.scroll
                 .scroll_to_item(self.results_slot(index), ScrollStrategy::Center);
         }
+        self.pulse_results_scrollbar(cx);
         #[cfg(feature = "upstream-candidate")]
         self.announce_selection();
         cx.notify();

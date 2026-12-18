@@ -72,11 +72,11 @@ const CWP_SKIPDISABLED: u32 = 0x0002;
 const CWP_SKIPTRANSPARENT: u32 = 0x0004;
 /// Transparent gutter around the launcher panel reserved for the GPUI-rendered
 /// shadow. It is not part of the panel: the panel keeps its own dimensions and
-/// 16 px radius, while the outer HWND grows symmetrically to show the shadow.
+/// 24 px radius, while the outer HWND grows symmetrically to show the shadow.
 pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
 /// Logical launcher panel corner radius shared with the GPUI panel and the
 /// Windows Composition backdrop.
-pub(crate) const LAUNCHER_CORNER_RADIUS: f32 = 16.;
+pub(crate) const LAUNCHER_CORNER_RADIUS: f32 = 24.;
 
 thread_local! {
     // SetWindowPos can synchronously deliver WM_DPICHANGED. During a summon,

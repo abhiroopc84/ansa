@@ -850,11 +850,18 @@ impl crate::Launcher {
                 .register_provider(script_provider(&ScriptLibrary::new()));
         }
         #[cfg(windows)]
-        self.registry
-            .register_provider(ansa_alpha::configured_window_provider(
-                &[],
-                &self.local.window_config.settings,
-            ));
+        {
+            let windows = if self.demo {
+                crate::demo::windows()
+            } else {
+                Vec::new()
+            };
+            self.registry
+                .register_provider(ansa_alpha::configured_window_provider(
+                    &windows,
+                    &self.local.window_config.settings,
+                ));
+        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.rebuild_unix_window_provider();
         #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -1059,13 +1066,26 @@ impl crate::Launcher {
     /// Refreshes the cached window snapshot used by the provider and mode.
     pub(crate) fn refresh_windows(&mut self) {
         if !cfg!(windows) {
-            self.local.windows = list_windows().unwrap_or_default();
+            self.local.windows = if self.demo {
+                crate::demo::windows()
+            } else {
+                list_windows().unwrap_or_default()
+            };
         }
     }
 
     #[cfg(windows)]
     fn load_window_snapshot(&mut self, cx: &mut Context<Self>) {
         if self.smoke_fixture {
+            return;
+        }
+        if self.demo {
+            if let Some(FeatureMode::Windows(mode)) = &mut self.local.mode
+                && !mode.catalog
+            {
+                mode.replace_fixture(crate::demo::window_fixtures());
+                cx.notify();
+            }
             return;
         }
         self.local.window_snapshot_generation =
@@ -1686,7 +1706,7 @@ impl crate::Launcher {
     /// Warms OpenGraph data for the newest clipboard links even before the
     /// Clipboard screen is opened, so its link cards render immediately.
     pub(crate) fn prefetch_clipboard_links(&mut self, cx: &mut Context<Self>) {
-        if self.smoke_fixture {
+        if self.smoke_fixture || self.demo {
             return;
         }
         let urls: Vec<String> = self
@@ -1755,7 +1775,7 @@ impl crate::Launcher {
         }
     }
 
-    fn cache_link_preview(&mut self, url: String, preview: LinkPreview) {
+    pub(crate) fn cache_link_preview(&mut self, url: String, preview: LinkPreview) {
         if self.local.link_cache.len() >= 32 {
             self.local.link_cache.clear();
         }
@@ -1763,6 +1783,9 @@ impl crate::Launcher {
     }
 
     fn start_link_preview_fetch(&mut self, url: String, cx: &mut Context<Self>) {
+        if self.demo {
+            return;
+        }
         if self.local.link_loading.contains(&url)
             || self.local.link_cache.contains_key(&url)
             || self.local.link_loading.len() >= 8
@@ -4511,6 +4534,19 @@ impl crate::Launcher {
     }
 
     fn activate_windows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.demo {
+            let title = match &self.local.mode {
+                Some(FeatureMode::Windows(mode)) => mode
+                    .selected()
+                    .map(|row| row.title.clone())
+                    .unwrap_or_else(|| "window".to_owned()),
+                _ => "window".to_owned(),
+            };
+            self.status = format!("Demo mode: simulated window action for {title}");
+            self.notify_collection(self.status.clone(), cx);
+            cx.notify();
+            return;
+        }
         #[cfg(windows)]
         if let Some(FeatureMode::Windows(mode)) = &self.local.mode
             && let Some(id) = mode.selected().and_then(|row| row.command_id.clone())
@@ -4645,6 +4681,12 @@ impl crate::Launcher {
             return;
         };
         if self.smoke_fixture {
+            return;
+        }
+        if self.demo {
+            self.status = "Demo mode: window action simulated".to_owned();
+            self.notify_collection(self.status.clone(), cx);
+            cx.notify();
             return;
         }
         if let Operation::FocusStep { step, same_app } = operation {
@@ -5344,6 +5386,34 @@ impl crate::Launcher {
             cx.notify();
             return;
         };
+        if self.demo {
+            if let Some(mode) = self.script_output_mode() {
+                let index = mode.visible_rows().position(|row| row.id == id);
+                if let Some(index) = index {
+                    mode.select_index(index);
+                }
+                mode.begin_run(id, 1);
+                mode.handle_event(ScriptConsoleEvent::Stdout(format!(
+                    "$ {} {}",
+                    script.program,
+                    quote_arguments(&script.args)
+                )));
+                mode.handle_event(ScriptConsoleEvent::Stdout(
+                    "demo: placeholder script output".to_owned(),
+                ));
+                mode.handle_event(ScriptConsoleEvent::Stdout(format!(
+                    "demo: finished {} (simulated, no process started)",
+                    script.name
+                )));
+                mode.handle_event(ScriptConsoleEvent::Exited { code: Some(0) });
+            }
+            self.status = "Demo mode: script run simulated".to_owned();
+            self.sync_mode_status();
+            self.invalidate_home();
+            self.reveal_collection_selection();
+            cx.notify();
+            return;
+        }
         match self.local.runner.start(&script) {
             Ok(run) => {
                 self.invalidate_home();

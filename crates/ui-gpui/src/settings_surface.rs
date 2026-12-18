@@ -77,6 +77,12 @@ pub(crate) struct SettingsWindow {
     /// a section with the mouse leaves every row visually neutral.
     focus_visible: bool,
     scroll: ScrollHandle,
+    hotkey_editor_open: bool,
+    hotkey_recording: bool,
+    hotkey_captured: bool,
+    hotkey_generation: u64,
+    hotkey_draft: Option<String>,
+    hotkey_message: Option<String>,
 }
 
 struct Snapshot {
@@ -105,6 +111,12 @@ impl SettingsWindow {
             focus: 0,
             focus_visible: false,
             scroll: ScrollHandle::new(),
+            hotkey_editor_open: false,
+            hotkey_recording: false,
+            hotkey_captured: false,
+            hotkey_generation: 0,
+            hotkey_draft: None,
+            hotkey_message: None,
         }
     }
 
@@ -160,14 +172,154 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.update_launcher(cx, |launcher, cx| {
-            launcher.prepare_setup(cx);
+    fn current_summon_label(&self, cx: &App) -> String {
+        self.launcher
+            .upgrade()
+            .map(|entity| entity.read(cx).summon_label())
+            .unwrap_or_else(|| "Ctrl+Space".to_owned())
+    }
+
+    fn open_hotkey_editor(&mut self, cx: &mut Context<Self>) {
+        self.focus = 1;
+        self.hotkey_editor_open = true;
+        self.hotkey_recording = true;
+        self.hotkey_captured = false;
+        self.hotkey_draft = Some(self.current_summon_label(cx));
+        self.hotkey_message = None;
+        self.start_hotkey_capture(cx);
+        cx.notify();
+    }
+
+    fn close_hotkey_editor(&mut self, cx: &mut Context<Self>) {
+        self.hotkey_generation = self.hotkey_generation.wrapping_add(1);
+        self.hotkey_recording = false;
+        self.hotkey_editor_open = false;
+        self.hotkey_captured = false;
+        self.hotkey_message = None;
+        crate::recorder::stop();
+        cx.notify();
+    }
+
+    fn start_hotkey_capture(&mut self, cx: &mut Context<Self>) {
+        if !self.hotkey_recording {
+            return;
+        }
+        self.hotkey_generation = self.hotkey_generation.wrapping_add(1);
+        let generation = self.hotkey_generation;
+        if let Err(error) = crate::recorder::start() {
+            self.hotkey_recording = false;
+            self.hotkey_message = Some(error);
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(16))
+                    .await;
+                let keep_recording = this
+                    .update(cx, |this, cx| this.poll_hotkey_capture(generation, cx))
+                    .unwrap_or(false);
+                if !keep_recording {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn poll_hotkey_capture(&mut self, generation: u64, cx: &mut Context<Self>) -> bool {
+        if !self.hotkey_recording || self.hotkey_generation != generation {
+            if self.hotkey_generation != generation {
+                crate::recorder::stop();
+            }
+            return false;
+        }
+        for (event, chord) in crate::recorder::take() {
+            match event {
+                crate::recorder::Recorded::Escape | crate::recorder::Recorded::Confirm => {
+                    self.close_hotkey_editor(cx);
+                    return false;
+                }
+                crate::recorder::Recorded::Chord => {
+                    if let Some(chord) = chord {
+                        self.apply_hotkey_text(&chord, cx);
+                    }
+                }
+                crate::recorder::Recorded::Unusable => {
+                    self.hotkey_message =
+                        Some("Hold one or more modifiers, then press a key.".to_owned());
+                    cx.notify();
+                }
+            }
+        }
+        self.hotkey_recording
+    }
+
+    fn apply_hotkey_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let candidate = match ansa_onboarding::Shortcut::parse(text) {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                self.hotkey_message = Some(error.to_string());
+                cx.notify();
+                return false;
+            }
+        };
+        let result = self.launcher.upgrade().map(|entity| {
+            entity.update(cx, |launcher, cx| {
+                let result = launcher.apply_shortcut(candidate);
+                cx.notify();
+                result
+            })
         });
-        window.remove_window();
+        match result {
+            Some(Ok(())) => {
+                let display = ansa_platform_api::hotkey::HotkeyBinding::parse(text)
+                    .map(|binding| {
+                        binding.display(ansa_platform_api::host_lifecycle::HostBackend::current())
+                    })
+                    .unwrap_or_else(|_| candidate.display());
+                self.hotkey_draft = Some(display);
+                self.hotkey_captured = true;
+                self.hotkey_message = None;
+                true
+            }
+            Some(Err(error)) => {
+                self.hotkey_message = Some(error);
+                cx.notify();
+                false
+            }
+            None => {
+                self.hotkey_message = Some("ANSA is unavailable.".to_owned());
+                cx.notify();
+                false
+            }
+        }
+    }
+
+    fn reset_hotkey(&mut self, cx: &mut Context<Self>) {
+        self.focus = 1;
+        let default = ansa_onboarding::Shortcut::documented_default();
+        if self.apply_hotkey_text(&default.display(), cx) {
+            self.hotkey_captured = true;
+        }
+        cx.notify();
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hotkey_editor_open {
+            self.close_hotkey_editor(cx);
+        } else {
+            crate::recorder::stop();
+            window.remove_window();
+            cx.notify();
+        }
     }
 
     fn select_section(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hotkey_editor_open {
+            self.close_hotkey_editor(cx);
+        }
         self.section = index.min(SECTIONS.len() - 1);
         self.focus = 0;
         self.focus_visible = false;
@@ -267,7 +419,7 @@ impl SettingsWindow {
                         cx,
                     );
                 }
-                1 => self.open_setup(window, cx),
+                1 => self.open_hotkey_editor(cx),
                 2 => self.apply(PreferenceControl::WindowsKey, cx),
                 _ => {}
             },
@@ -284,6 +436,169 @@ impl SettingsWindow {
                 }
             }
         }
+    }
+
+    fn hotkey_editor(&self, snapshot: &Snapshot, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tokens = snapshot.tokens;
+        let draft = self
+            .hotkey_draft
+            .clone()
+            .unwrap_or_else(|| snapshot.summon.clone());
+        let labels: Vec<String> = draft.split('+').map(str::to_owned).collect();
+        let last_index = labels.len().saturating_sub(1);
+        let keys: Vec<AnyElement> = labels
+            .into_iter()
+            .enumerate()
+            .map(|(index, label)| {
+                let is_key = index == last_index;
+                let mut cap = div()
+                    .id(("hotkey-editor-key", index))
+                    .h(px(30.))
+                    .min_w(px(30.))
+                    .px(px(9.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if self.hotkey_recording && !is_key {
+                        tokens.accent.opacity(0.85)
+                    } else {
+                        tokens.line_strong
+                    })
+                    .bg(tokens.raised)
+                    .font_family(visual::MONO)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(13.))
+                    .text_color(tokens.ink)
+                    .child(label.clone());
+                if !is_key {
+                    cap = cap
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(tokens.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let current = this
+                                .hotkey_draft
+                                .clone()
+                                .unwrap_or_else(|| this.current_summon_label(cx));
+                            if let Some(next) = toggle_hotkey_modifier(&current, &label) {
+                                this.apply_hotkey_text(&next, cx);
+                                cx.notify();
+                            }
+                        }));
+                }
+                cap.into_any_element()
+            })
+            .collect();
+        let hint: AnyElement = if let Some(message) = self.hotkey_message.as_ref() {
+            div()
+                .px(px(18.))
+                .text_center()
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(tokens.danger)
+                .child(message.clone())
+                .into_any_element()
+        } else if self.hotkey_recording && !self.hotkey_captured {
+            div()
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(tokens.muted)
+                .child("Press a key combination")
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(tokens.muted)
+                .child("Click keys to edit further")
+                .child(visual::icon(Icon::Info, 13., tokens.faint))
+                .into_any_element()
+        };
+        div()
+            .id("settings-hotkey-editor")
+            .absolute()
+            .top(px(64.))
+            .right(px(28.))
+            .w(px(330.))
+            .rounded(px(16.))
+            .border_1()
+            .border_color(if self.hotkey_recording {
+                tokens.accent.opacity(0.45)
+            } else {
+                tokens.line_strong
+            })
+            .bg(tokens.surface)
+            .shadow_2xl()
+            .overflow_hidden()
+            .occlude()
+            .child(
+                div()
+                    .h(px(132.))
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(14.))
+                    .when(self.hotkey_recording, |el| {
+                        el.bg(tokens.accent.opacity(0.08))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(8.))
+                            .children(keys),
+                    )
+                    .child(hint),
+            )
+            .child(
+                div()
+                    .h(px(40.))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .border_t_1()
+                    .border_color(tokens.line)
+                    .px(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(visual::logo_mark(16., tokens.accent))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(tokens.muted)
+                                    .child("ANSA"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("settings-hotkey-close")
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.))
+                            .text_color(tokens.faint)
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.close_hotkey_editor(cx);
+                            }))
+                            .child("Close")
+                            .child(crate::design::keycap("Esc", tokens))
+                            .child("or")
+                            .child(crate::design::keycap("Enter", tokens)),
+                    ),
+            )
     }
 
     fn render_content(&mut self, snapshot: &Snapshot, cx: &mut Context<Self>) -> AnyElement {
@@ -315,8 +630,8 @@ impl SettingsWindow {
                         .pt(px(2.))
                         .child(
                             icon_control("settings-back", Icon::Back, tokens.faint, palette, cx)
-                                .on_click(cx.listener(|_, _, window, _| {
-                                    window.remove_window();
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.dismiss(window, cx);
                                 })),
                         ),
                 )
@@ -438,22 +753,45 @@ impl SettingsWindow {
                 let summon_keys: Vec<&str> = snapshot.summon.split('+').collect();
                 rows.push(
                     setting_row(
-                        "Open ANSA",
-                        Some("From any app with the global shortcut."),
+                        "ANSA Hotkey",
+                        Some("Global shortcut to open ANSA from any app."),
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(10.))
-                            .child(crate::design::keycaps(&summon_keys, tokens))
-                            .child(link_button(
-                                "settings-change-shortcut",
-                                "Change",
-                                tokens,
-                                cx,
-                                cx.listener(|this, _, window, cx| {
-                                    this.open_setup(window, cx);
-                                }),
-                            )),
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .id("settings-change-shortcut")
+                                    .h(px(28.))
+                                    .px(px(7.))
+                                    .rounded(px(9.))
+                                    .border_1()
+                                    .border_color(tokens.line_strong)
+                                    .bg(tokens.raised)
+                                    .flex()
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .hover(move |style| style.bg(tokens.hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_hotkey_editor(cx);
+                                    }))
+                                    .child(crate::design::keycaps(&summon_keys, tokens)),
+                            )
+                            .child(
+                                div()
+                                    .id("settings-reset-shortcut")
+                                    .size(px(28.))
+                                    .rounded(px(9.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(move |style| style.bg(tokens.raised))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.reset_hotkey(cx);
+                                    }))
+                                    .child(visual::icon(Icon::Refresh, 14., tokens.muted)),
+                            ),
                         focus_visible && section == SECTION_GENERAL && focus == 1,
                         tokens,
                     )
@@ -785,8 +1123,12 @@ impl Render for SettingsWindow {
         let theme = palette.theme;
         let glass = snapshot.glass;
         let body = self.render_content(&snapshot, cx);
+        let editor = self
+            .hotkey_editor_open
+            .then(|| self.hotkey_editor(&snapshot, cx));
         let titlebar = settings_titlebar(tokens, window.is_maximized());
         div()
+            .relative()
             .key_context("SettingsWindow")
             .track_focus(&self.focus_handle)
             .size_full()
@@ -807,12 +1149,11 @@ impl Render for SettingsWindow {
                 this.activate_focused(window, cx);
             }))
             .on_action(cx.listener(|this, _: &SettingsBack, window, cx| {
-                let _ = this;
-                window.remove_window();
-                cx.notify();
+                this.dismiss(window, cx);
             }))
             .child(titlebar)
             .child(div().w_full().flex_1().min_h_0().child(body))
+            .when_some(editor, |el, editor| el.child(editor))
             .into_any_element()
     }
 }
@@ -898,6 +1239,46 @@ fn titlebar_button(
         .window_control_area(area)
         .hover(move |style| style.bg(hover_bg))
         .child(visual::icon(glyph, 14., tokens.muted))
+}
+
+impl Drop for SettingsWindow {
+    fn drop(&mut self) {
+        crate::recorder::stop();
+    }
+}
+
+fn normalized_modifier(label: &str) -> Option<&'static str> {
+    match label.to_ascii_lowercase().as_str() {
+        "ctrl" | "control" => Some("Ctrl"),
+        "alt" | "opt" | "option" => Some("Alt"),
+        "shift" => Some("Shift"),
+        "win" | "super" | "meta" | "cmd" | "command" => Some("Super"),
+        _ => None,
+    }
+}
+
+fn toggle_hotkey_modifier(current: &str, clicked: &str) -> Option<String> {
+    let clicked = normalized_modifier(clicked)?;
+    let mut parts: Vec<&str> = current.split('+').collect();
+    let key = parts.pop()?;
+    let mut modifiers: Vec<&'static str> = parts
+        .iter()
+        .filter_map(|part| normalized_modifier(part))
+        .collect();
+    if let Some(index) = modifiers.iter().position(|label| *label == clicked) {
+        if modifiers.len() <= 1 {
+            return None;
+        }
+        modifiers.remove(index);
+    } else {
+        modifiers.push(clicked);
+    }
+    let order = ["Ctrl", "Alt", "Shift", "Super"];
+    modifiers.sort_by_key(|label| order.iter().position(|item| item == label).unwrap_or(4));
+    modifiers.dedup();
+    let canonical = format!("{}+{}", modifiers.join("+"), key);
+    let binding = ansa_platform_api::hotkey::HotkeyBinding::parse(&canonical).ok()?;
+    Some(binding.display(ansa_platform_api::host_lifecycle::HostBackend::current()))
 }
 
 fn pref_is_on(prefs: &LauncherPreferences, control: PreferenceControl) -> bool {
@@ -1159,4 +1540,26 @@ fn toggle_control(
                 .rounded_full()
                 .bg(if on { tokens.on_accent } else { tokens.muted }),
         )
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifier_keycaps_toggle_without_dropping_the_only_modifier() {
+        assert_eq!(
+            toggle_hotkey_modifier("Ctrl+Space", "Alt").as_deref(),
+            Some("Ctrl+Alt+Space")
+        );
+        assert_eq!(
+            toggle_hotkey_modifier("Ctrl+Alt+Space", "Ctrl").as_deref(),
+            Some("Alt+Space")
+        );
+        assert_eq!(toggle_hotkey_modifier("Ctrl+Space", "Ctrl"), None);
+        assert_eq!(toggle_hotkey_modifier("Ctrl+Space", "Space"), None);
+        assert_eq!(
+            toggle_hotkey_modifier("Alt+K", "Control").as_deref(),
+            Some("Ctrl+Alt+K")
+        );
+    }
 }

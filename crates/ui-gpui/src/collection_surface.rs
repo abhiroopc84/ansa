@@ -21,7 +21,7 @@ pub(crate) fn list(
         .w_full()
         .overflow_y_scroll()
         .track_scroll(scroll)
-        .py(px(4.))
+        .py(px(8.))
         .children(rows)
 }
 

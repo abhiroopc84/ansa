@@ -39,6 +39,7 @@ mod collection_surface;
 mod compat;
 mod component_theme;
 mod daily;
+mod demo;
 mod design;
 mod dispatch;
 mod feature_mode;

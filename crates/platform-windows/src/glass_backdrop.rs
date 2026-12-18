@@ -2,7 +2,7 @@
 //!
 //! Windows 11 only rounds native top-level windows with a fixed system radius,
 //! and DWM refuses to round any window that has a GDI window region. The
-//! launcher's GPUI panel uses a 16 logical-pixel radius, so instead of fighting
+//! launcher's GPUI panel uses a 24 logical-pixel radius, so instead of fighting
 //! DWM with SetWindowRgn we host the acrylic blur in its own non-interactive
 //! popup window behind the launcher. The backdrop is a Windows.UI.Composition
 //! HostBackdropBrush clipped by a rounded-rectangle geometry at the same

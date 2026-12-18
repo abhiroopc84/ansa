@@ -92,6 +92,9 @@ pub(crate) struct Launcher {
     pub(crate) _settings_closed: Option<Subscription>,
     pub(crate) appearance_dirty: bool,
     pub(crate) smoke_fixture: bool,
+    pub(crate) demo: bool,
+    pub(crate) results_scrollbar_visible: bool,
+    pub(crate) results_scrollbar_generation: u64,
     pub(crate) emoji_query: Option<String>,
     pub(crate) emoji_results: Vec<ansa_alpha::EmojiHit>,
     pub(crate) emoji_selected: usize,
@@ -108,6 +111,7 @@ pub(crate) struct Launcher {
 }
 
 impl Launcher {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -116,6 +120,7 @@ impl Launcher {
         light: bool,
         data_dir: PathBuf,
         smoke_fixture: bool,
+        demo: bool,
     ) -> Self {
         let input = cx.new(|cx| {
             let mut input = TextInput::new(cx);
@@ -322,6 +327,9 @@ impl Launcher {
             _settings_closed: None,
             appearance_dirty: false,
             smoke_fixture,
+            demo,
+            results_scrollbar_visible: false,
+            results_scrollbar_generation: 0,
             emoji_query: None,
             emoji_results: Vec::new(),
             emoji_selected: 0,
@@ -340,8 +348,35 @@ impl Launcher {
             .register_provider(ansa_alpha::CatalogSearchProvider::new(
                 launcher.engine.catalog().to_vec(),
             ));
+        if demo {
+            for (url, preview) in crate::demo::link_previews() {
+                launcher.cache_link_preview(url, preview);
+            }
+        }
         launcher.resync_search();
         launcher
+    }
+
+    /// Briefly reveals the results scrollbar after wheel or keyboard scrolling.
+    pub(crate) fn pulse_results_scrollbar(&mut self, cx: &mut Context<Self>) {
+        self.results_scrollbar_generation = self.results_scrollbar_generation.wrapping_add(1);
+        let generation = self.results_scrollbar_generation;
+        if !self.results_scrollbar_visible {
+            self.results_scrollbar_visible = true;
+            cx.notify();
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(900))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.results_scrollbar_generation == generation {
+                    this.results_scrollbar_visible = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Replaces the catalog in both the provider registry and the engine.
@@ -842,7 +877,7 @@ impl Launcher {
     /// call on any frame — every branch that has nothing to do returns at once.
     #[cfg(windows)]
     pub(crate) fn sync_win_tap(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted = self.home.preferences.bare_win && !self.smoke_fixture;
+        let wanted = self.home.preferences.bare_win && !self.smoke_fixture && !self.demo;
         if !wanted {
             if self.win_tap_watching || crate::bare_win::active() {
                 crate::bare_win::stop();
@@ -958,7 +993,9 @@ impl Launcher {
                         setup.record_text(&chord);
                     }
                 }
-                crate::recorder::Recorded::Unusable => setup.record_unusable(),
+                crate::recorder::Recorded::Confirm | crate::recorder::Recorded::Unusable => {
+                    setup.record_unusable()
+                }
             }
             if !setup.recording {
                 break;
@@ -1184,6 +1221,7 @@ impl Launcher {
             self.displayed_catalog_generation = None;
         }
         let data_dir = self.data_dir.clone();
+        let demo = self.demo;
         let driver = self.driver.take();
         cx.spawn(async move |this, cx| {
             let (
@@ -1220,7 +1258,11 @@ impl Launcher {
                     });
                     #[cfg(windows)]
                     let (result, native_snapshot, retained_entries) = {
-                        let discovery = ansa_platform_api::discover_applications();
+                        let discovery = if demo {
+                            Ok(crate::demo::app_entries())
+                        } else {
+                            ansa_platform_api::discover_applications()
+                        };
                         let retained = discovery.as_ref().ok().cloned().unwrap_or_default();
                         (
                             daily::refresh_catalog(driver.as_mut(), discovery),
@@ -1233,7 +1275,12 @@ impl Launcher {
                         let (generation, (discovery, capabilities)) =
                             catalog_dispatch::NATIVE_CATALOG.refresh(|| {
                                 let capabilities = ansa_platform_api::host_capabilities();
-                                (ansa_platform_api::discover_applications(), capabilities)
+                                let apps = if demo {
+                                    Ok(crate::demo::app_entries())
+                                } else {
+                                    ansa_platform_api::discover_applications()
+                                };
+                                (apps, capabilities)
                             });
                         // Retain the exact entries whose selection tokens were
                         // discovered for this generation. Composition consumes
@@ -1293,7 +1340,11 @@ impl Launcher {
                 match result {
                     Ok(load) => {
                         this.icon_sources = icon_sources;
-                        let summary = load.summary();
+                        let summary = if demo {
+                            format!("Demo mode · {}", load.summary())
+                        } else {
+                            load.summary()
+                        };
                         let warning = load.warning.clone();
                         this.catalog_skipped = load.skipped;
                         this.catalog_warning = warning.clone();
@@ -1584,9 +1635,12 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
     let startup_smoke = !interaction_smoke && std::env::args().any(|arg| arg == "--smoke-test");
     let native_smoke = std::env::args().any(|arg| arg == "--smoke-test");
     let fixture_run = a11y_fixture || interaction_smoke || native_smoke;
+    let demo = std::env::args().any(|arg| arg == "--demo") && !fixture_run;
     let explicit_data_dir = std::env::var_os(daily::DATA_DIR_ENV)
         .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
-    let data_dir = if fixture_run && !explicit_data_dir {
+    let data_dir = if demo {
+        daily::demo_data_dir()
+    } else if fixture_run && !explicit_data_dir {
         daily::smoke_data_dir()
     } else {
         daily::default_data_dir()
@@ -1760,6 +1814,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                         light,
                         data_dir.clone(),
                         interaction_smoke,
+                        demo,
                     );
                     if let Some((driver, preferences, history, _)) = profile {
                         launcher.driver = Some(driver);
@@ -1923,7 +1978,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             // required for attribution: Snipping Tool can flush its offer to an
             // ownerless system object before a 700 ms poll runs.
             #[cfg(windows)]
-            if !fixture_run && let Ok(watcher) = ansa_clipboard::ClipboardWatcher::start() {
+            if !fixture_run && !demo && let Ok(watcher) = ansa_clipboard::ClipboardWatcher::start() {
                 let events = watcher.receiver();
                 let event_handle = handle;
                 let event_launcher = launcher.clone();
@@ -1949,7 +2004,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             // Sample the foreground window so a Snipping Tool overlay can
             // attribute the ownerless image it publishes after capture.
             #[cfg(windows)]
-            if !fixture_run {
+            if !fixture_run && !demo {
                 let focus_handle = handle;
                 let focus_launcher = launcher.clone();
                 cx.spawn(async move |cx| {
@@ -1974,8 +2029,8 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             }
 
             // The launcher owns history; Unix transports read and decode on
-            // a worker. Fixture and smoke runs never observe the real clipboard.
-            if !fixture_run {
+            // a worker. Fixture, smoke and demo runs never observe the real clipboard.
+            if !fixture_run && !demo {
                 let poll_launcher = launcher.downgrade();
                 cx.spawn(async move |cx| {
                     loop {
@@ -2070,7 +2125,17 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             let profile = cx
                 .background_executor()
                 .spawn(async move {
-                    let driver = ansa_alpha::DailyDriver::open(&profile_dir).ok()?;
+                    let driver = if demo {
+                        match crate::demo::open_profile(&profile_dir) {
+                            Ok(driver) => driver,
+                            Err(error) => {
+                                eprintln!("Ansa demo profile: {error}");
+                                ansa_alpha::DailyDriver::open(&profile_dir).ok()?
+                            }
+                        }
+                    } else {
+                        ansa_alpha::DailyDriver::open(&profile_dir).ok()?
+                    };
                     let preferences = driver
                         .get_setting(ansa_storage::SettingKey::LauncherPreferences)
                         .ok()

@@ -21,6 +21,8 @@ use ansa_platform_windows::KeyGrab;
 pub(crate) enum Recorded {
     /// Escape ends the recording and keeps the current shortcut.
     Escape,
+    /// An unmodified Enter confirms and closes a shortcut editor.
+    Confirm,
     /// A chord in the shared grammar, for example `Win+Space`.
     Chord,
     /// A press the grammar cannot accept (a lone modifier, an arrow, Tab).
@@ -93,6 +95,8 @@ pub(crate) fn take() -> Vec<(Recorded, Option<String>)> {
             .map(|event| {
                 if event.is_escape() {
                     (Recorded::Escape, None)
+                } else if event.key == 0x0D && event.modifiers == 0 {
+                    (Recorded::Confirm, None)
                 } else {
                     match event.chord() {
                         Some(chord) => (Recorded::Chord, Some(chord)),

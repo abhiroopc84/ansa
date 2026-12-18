@@ -55,6 +55,19 @@ pub fn smoke_data_dir() -> PathBuf {
     std::env::temp_dir().join(format!("ansa-smoke-{}-{nanos}", std::process::id()))
 }
 
+/// Isolated profile directory used by `--demo` mode.
+///
+/// It lives next to the real profile (or under an explicit `ANSA_DATA_DIR`)
+/// in a sibling `demo` folder, and is reset on every demo launch.
+pub fn demo_data_dir() -> PathBuf {
+    let base = default_data_dir();
+    if base.file_name().is_some_and(|name| name == "alpha") {
+        base.with_file_name("demo")
+    } else {
+        base.join("demo")
+    }
+}
+
 fn is_blank(value: &OsString) -> bool {
     value.to_string_lossy().trim().is_empty()
 }

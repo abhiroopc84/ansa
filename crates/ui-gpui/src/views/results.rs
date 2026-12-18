@@ -122,8 +122,15 @@ impl Launcher {
                     .collect::<Vec<_>>()
             }),
         )
-        .with_decoration(ScrollThumb(palette.scrollbar))
         .size_full();
+        let list = if self.results_scrollbar_visible {
+            list.with_decoration(ScrollThumb(palette.scrollbar))
+        } else {
+            list
+        };
+        let list = list.on_scroll(cx.listener(|this, _event: &gpui::ScrollEvent, _, cx| {
+            this.pulse_results_scrollbar(cx);
+        }));
         #[cfg(feature = "upstream-candidate")]
         let list = list.track_scroll(&self.scroll);
         #[cfg(not(feature = "upstream-candidate"))]

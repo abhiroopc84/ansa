@@ -208,6 +208,12 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.demo {
+            self.status = format!("Demo mode: simulated launch of {title}");
+            self.notify_collection(self.status.clone(), cx);
+            cx.notify();
+            return;
+        }
         #[cfg(not(windows))]
         let entry = self
             .native_entries
