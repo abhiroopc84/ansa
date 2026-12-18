@@ -15,6 +15,11 @@ use gpui::{
 /// Windows the companion glass-backdrop compositor clips its HostBackdropBrush
 /// to this same physical radius, so panel and acrylic share one curve.
 pub(crate) const CORNER_RADIUS: f32 = 24.;
+/// Corner radius used in demo capture mode (shadow disabled).
+#[cfg(target_os = "windows")]
+pub(crate) const CAPTURE_CORNER_RADIUS: f32 = ansa_platform_windows::LAUNCHER_CAPTURE_CORNER_RADIUS;
+#[cfg(not(target_os = "windows"))]
+pub(crate) const CAPTURE_CORNER_RADIUS: f32 = 11.;
 
 pub(crate) use crate::launcher_shadow::{
     SHADOW_INSET, panel_width, with_gutter, with_launcher_shadow,

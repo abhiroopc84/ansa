@@ -77,6 +77,10 @@ pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
 /// Logical launcher panel corner radius shared with the GPUI panel and the
 /// Windows Composition backdrop.
 pub(crate) const LAUNCHER_CORNER_RADIUS: f32 = 24.;
+/// Corner radius used while the shadow gutter is disabled. Matches the default
+/// 11 logical-pixel radius applied by external window-shot tools so their mask
+/// trims the transparent corner region cleanly.
+pub const LAUNCHER_CAPTURE_CORNER_RADIUS: f32 = 11.;
 
 thread_local! {
     // SetWindowPos can synchronously deliver WM_DPICHANGED. During a summon,
@@ -377,8 +381,13 @@ pub(crate) fn launcher_shadow_inset_native(hwnd: isize, dpi: u32) -> i32 {
     }
 }
 
-pub(crate) fn launcher_corner_radius_native(dpi: u32) -> f32 {
-    LAUNCHER_CORNER_RADIUS * dpi as f32 / 96.
+pub(crate) fn launcher_corner_radius_native(hwnd: isize, dpi: u32) -> f32 {
+    let radius = if GUTTERLESS_HWND.get() == hwnd {
+        LAUNCHER_CAPTURE_CORNER_RADIUS
+    } else {
+        LAUNCHER_CORNER_RADIUS
+    };
+    radius * dpi as f32 / 96.
 }
 
 fn launcher_frame_extent(hwnd: isize, panel_extent: f32, dpi: u32) -> i32 {
@@ -406,7 +415,7 @@ fn panel_contains_screen_point(hwnd: *mut c_void, x: i32, y: i32) -> Option<bool
     let panel_height = (rect.bottom - rect.top - 2 * inset).max(1);
     let local_x = (x - panel_left) as f32 + 0.5;
     let local_y = (y - panel_top) as f32 + 0.5;
-    let radius = launcher_corner_radius_native(dpi);
+    let radius = launcher_corner_radius_native(hwnd as isize, dpi);
     Some(inside_rounded_rect(
         local_x,
         local_y,
@@ -900,10 +909,13 @@ mod tests {
         let window = TestWindow::new();
         let hwnd = window.0 as isize;
         assert_eq!(launcher_shadow_inset_native(hwnd, 96), 20);
+        assert_eq!(launcher_corner_radius_native(hwnd, 96), 24.);
         assert!(set_launcher_shadow_enabled(hwnd, false).is_ok());
         assert_eq!(launcher_shadow_inset_native(hwnd, 96), 0);
+        assert_eq!(launcher_corner_radius_native(hwnd, 96), 11.);
         assert!(set_launcher_shadow_enabled(hwnd, true).is_ok());
         assert_eq!(launcher_shadow_inset_native(hwnd, 96), 20);
+        assert_eq!(launcher_corner_radius_native(hwnd, 96), 24.);
     }
 
     #[test]

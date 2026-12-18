@@ -463,6 +463,11 @@ impl Launcher {
             theme.window_background(self.glass)
         };
 
+        let corner_radius = if self.launcher_shadow_enabled() {
+            visual::CORNER_RADIUS
+        } else {
+            visual::CAPTURE_CORNER_RADIUS
+        };
         let panel = div()
             .key_context(if self.recording_shortcut() {
                 "RecordShortcut"
@@ -473,7 +478,7 @@ impl Launcher {
             .size_full()
             .flex()
             .flex_col()
-            .rounded(px(visual::CORNER_RADIUS))
+            .rounded(px(corner_radius))
             .bg(panel_background)
             .text_color(tokens.ink)
             .font_family(visual::SANS)

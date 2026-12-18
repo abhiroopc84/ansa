@@ -420,7 +420,7 @@ impl GlassBackdrop {
         // backdrop stays aligned with the actual rounded panel.
         let width = (rect.right - rect.left - 2 * inset).max(1);
         let height = (rect.bottom - rect.top - 2 * inset).max(1);
-        let radius = crate::visibility::launcher_corner_radius_native(dpi)
+        let radius = crate::visibility::launcher_corner_radius_native(self.main_hwnd, dpi)
             .round()
             .max(1.);
         let size = Vector2 {
