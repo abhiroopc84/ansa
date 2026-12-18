@@ -5,7 +5,7 @@ use ansa_platform_api::window::management::Region;
 use ansa_platform_api::window::management::{self, Target};
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use gpui::AnyElement;
-use gpui::{Div, FontWeight};
+use gpui::{AnimationExt as _, Div, FontWeight, SpringAnimation, SpringConfig};
 
 use crate::feature_mode::FeatureMode;
 use crate::result_presentation::window_glyph;
@@ -15,7 +15,6 @@ use crate::*;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::list::ListItem;
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use gpui_kit::component::{FocusableExt as _, Sizable as _};
 
 #[derive(Clone, Copy, Debug)]
@@ -287,7 +286,7 @@ pub(crate) fn grid_cells(
                                 .w(px(20.))
                                 .h(px(20.))
                                 .p(px(0.))
-                                .rounded(px(3.))
+                                .rounded(px(5.))
                                 .border_1()
                                 .border_color(palette.line)
                                 .bg(cell_bg)
@@ -401,144 +400,559 @@ pub(crate) fn body(
     window: &mut Window,
     cx: &mut Context<Launcher>,
 ) -> Div {
-    let title = if mode.catalog {
-        "Window Management"
-    } else {
-        "Switch Windows"
+    use crate::design::{
+        Tokens, action_area, action_button, group_label, preview_column, split_layout,
     };
-    let mut family = "";
-    let text_width = (window.viewport_size().width - px(190.)).max(px(60.));
+    use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+
+    let tokens = Tokens::new(palette);
     let icons = launcher.data_dir.join("icons");
-    let rows = mode.rows().iter().enumerate().map(|(index, row)| {
-        let selected = mode.selected().is_some_and(|item| item.id == row.id);
-        let group = if row.frequent && mode.query().is_empty() {
-            "Frequently Used"
-        } else {
-            &row.display
-        };
-        let show_family = mode.catalog && family != group;
-        family = group;
-        let artwork = row.operation.map_or_else(
-            || {
-                visual::command_tile(
-                    if mode.catalog {
-                        Icon::WindowLayout
-                    } else {
-                        Icon::Windows
-                    },
-                    row.icon_source.as_deref(),
-                    &icons,
-                    30.,
-                    palette,
-                    window,
-                    cx,
-                )
-            },
-            |operation| operation_tile(operation, 30., palette),
-        );
-        let subtitle = if row.focused {
-            format!("{} · Previous window", row.app)
-        } else if !row.state.is_empty() && row.state != "normal" {
-            format!("{} · {}", row.app, row.state)
-        } else {
-            row.app.clone()
-        };
-        div()
-            .when(show_family, |el| {
-                el.child(heading(group.to_owned(), palette))
-            })
-            .child(
-                ListItem::new(("window-row", index))
-                    .selected(selected)
-                    .accessibility_label(row.title.clone())
-                    .h(px(44.))
-                    .px(px(8.))
-                    .py(px(0.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(FeatureMode::Windows(mode)) = this.local.mode.as_mut() {
-                            mode.select_index(index);
-                        }
-                        this.feature_activate(window, cx);
-                    }))
-                    .child(
-                        div()
+    let mut family = "";
+    let rows: Vec<AnyElement> = mode
+        .rows()
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let selected = mode.selected().is_some_and(|item| item.id == row.id);
+            let group = if row.frequent && mode.query().is_empty() {
+                "Frequently Used"
+            } else {
+                &row.display
+            };
+            let show_family = mode.catalog && family != group;
+            family = group;
+            let artwork = row.operation.map_or_else(
+                || {
+                    visual::command_tile(
+                        if mode.catalog {
+                            Icon::WindowLayout
+                        } else {
+                            Icon::Windows
+                        },
+                        row.icon_source.as_deref(),
+                        &icons,
+                        28.,
+                        palette,
+                        window,
+                        cx,
+                    )
+                },
+                |operation| operation_tile(operation, 28., palette),
+            );
+            let subtitle = if row.focused {
+                format!("{} · Previous window", row.app)
+            } else if !row.state.is_empty() && row.state != "normal" {
+                format!("{} · {}", row.app, row.state)
+            } else {
+                row.app.clone()
+            };
+            let trailing = if mode.catalog {
+                row.shortcut.clone()
+            } else {
+                row.display.clone()
+            };
+            let row_id = row.id;
+            div()
+                .when(show_family, |el| {
+                    el.child(group_label(group.to_owned(), tokens))
+                })
+                .child(
+                    div().relative().w_full().px(px(8.)).child(
+                        ListItem::new(("window-row", index))
+                            .selected(selected)
+                            .accessibility_label(row.title.clone())
+                            .h(px(50.))
                             .w_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .child(artwork)
+                            .px(px(12.))
+                            .py(px(0.))
+                            .rounded(px(16.))
+                            .cursor_pointer()
+                            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                let changed = matches!(
+                                    this.local.mode.as_ref(),
+                                    Some(FeatureMode::Windows(mode))
+                                        if mode
+                                            .selected()
+                                            .is_none_or(|selected| selected.id != row_id)
+                                );
+                                if changed {
+                                    this.select_feature_row(index, cx);
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(cx.listener(
+                                move |this, event: &gpui::ClickEvent, window, cx| {
+                                    this.select_feature_row(index, cx);
+                                    this.focus_feature_search(window, cx);
+                                    if event.click_count() == 2 {
+                                        this.feature_activate(window, cx);
+                                    }
+                                    cx.notify();
+                                },
+                            ))
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
+                                    .w_full()
                                     .flex()
-                                    .flex_col()
-                                    .line_height(px(17.))
+                                    .items_center()
+                                    .gap(px(12.))
+                                    .child(artwork)
                                     .child(
                                         div()
-                                            .w(text_width)
-                                            .truncate()
-                                            .text_sm()
-                                            .child(row.title.clone()),
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .text_size(px(14.))
+                                                    .line_height(px(19.))
+                                                    .text_color(tokens.ink)
+                                                    .child(row.title.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .text_size(px(12.))
+                                                    .line_height(px(16.))
+                                                    .text_color(tokens.faint)
+                                                    .child(subtitle),
+                                            ),
                                     )
-                                    .child(
-                                        div()
-                                            .w(text_width)
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(palette.subtle)
-                                            .child(subtitle),
-                                    ),
-                            )
-                            .when(!mode.catalog || !row.shortcut.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .flex_none()
-                                        .text_xs()
-                                        .text_color(palette.subtle)
-                                        .child(if mode.catalog {
-                                            row.shortcut.clone()
-                                        } else {
-                                            row.display.clone()
-                                        }),
-                                )
-                            }),
+                                    .when(!trailing.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .flex_none()
+                                                .text_size(px(11.5))
+                                                .text_color(tokens.faint)
+                                                .child(trailing.clone()),
+                                        )
+                                    }),
+                            ),
                     ),
-            )
-    });
-    div()
-        .relative()
-        .size_full()
+                )
+                .into_any_element()
+        })
+        .collect();
+
+    let tab =
+        |label: &'static str, active: bool, target: &'static str, cx: &mut Context<Launcher>| {
+            let bg = if active {
+                tokens.raised
+            } else {
+                tokens.bg.opacity(0.0)
+            };
+            let fg = if active { tokens.ink } else { tokens.faint };
+            let variant = ButtonCustomVariant::new(cx)
+                .color(bg)
+                .foreground(fg)
+                .hover(tokens.raised)
+                .hover_foreground(tokens.ink)
+                .active(tokens.raised)
+                .shadow(false);
+            Button::new(SharedString::from(format!("window-mode-tab:{label}")))
+                .custom(variant)
+                .h(px(28.))
+                .px(px(10.))
+                .rounded(px(10.))
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(12.5))
+                .cursor_pointer()
+                .focus_ring(false)
+                .tab_stop(false)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.is_composing(cx) {
+                        return;
+                    }
+                    this.set_window_query(target, window, cx);
+                    this.focus_feature_search(window, cx);
+                    cx.notify();
+                }))
+                .child(label)
+        };
+
+    let list_pane = div()
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
-        .child(heading(title, palette))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .px(px(12.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(tokens.line)
+                .child(tab("Windows", !mode.catalog, "windows ", cx))
+                .child(tab("Layouts", mode.catalog, "window management ", cx)),
+        )
         .child(
             div()
                 .id("window-surface-list")
                 .track_scroll(&launcher.collection_scroll)
                 .flex_1()
                 .min_h_0()
+                .w_full()
                 .overflow_y_scroll()
-                .px_2()
-                .pb_2()
+                .py(px(4.))
                 .when(mode.rows().is_empty(), |el| {
                     let message = if mode.query().is_empty() {
                         mode.status()
                     } else {
-                        "No matching results"
+                        "No matching windows or layouts"
                     };
                     el.child(
                         div()
-                            .p_4()
-                            .text_sm()
-                            .text_color(palette.subtle)
+                            .p(px(16.))
+                            .text_size(px(13.))
+                            .text_color(tokens.muted)
                             .child(message.to_owned()),
                     )
                 })
                 .children(rows),
+        );
+
+    let selected = mode.selected();
+    let preview = window_preview(selected, palette, &icons, window, cx);
+    let buttons = {
+        let mut buttons = Vec::new();
+        if let Some(row) = selected {
+            let label = row
+                .operation
+                .map(|operation| operation.primary().to_owned())
+                .or_else(|| launcher.window_action_label().map(str::to_owned))
+                .unwrap_or_else(|| "Open".to_owned());
+            let glyph = row
+                .operation
+                .map(window_glyph)
+                .unwrap_or(Icon::WindowLayout);
+            buttons.push(action_button(
+                "window-grid-primary",
+                0,
+                label,
+                glyph,
+                true,
+                false,
+                tokens,
+                cx,
+                cx.listener(|this, _, window, cx| {
+                    this.execute_primary(window, cx);
+                }),
+            ));
+            buttons.push(action_button(
+                "window-grid-actions",
+                1,
+                "All actions",
+                Icon::Layers,
+                false,
+                false,
+                tokens,
+                cx,
+                cx.listener(|this, _, window, cx| {
+                    this.toggle_feature_menu(window, cx);
+                    cx.notify();
+                }),
+            ));
+        }
+        action_area(tokens, buttons, cx)
+    };
+    let right = preview_column(preview, Some(buttons));
+    split_layout(list_pane, right, tokens.line)
+        .relative()
+        .h_full()
+        .min_h_0()
+}
+
+fn info_line(
+    label: &'static str,
+    value: impl Into<SharedString>,
+    tokens: crate::design::Tokens,
+) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .py(px(3.))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(tokens.faint)
+                .child(label),
         )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(tokens.muted)
+                .child(value.into()),
+        )
+}
+
+fn window_preview(
+    row: Option<&crate::views::windows::WindowRow>,
+    palette: Palette,
+    icons: &std::path::Path,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+) -> Div {
+    use crate::design::{Tokens, empty_message, tile_box};
+
+    let tokens = Tokens::new(palette);
+    let Some(row) = row else {
+        return empty_message(
+            "Select a window or layout",
+            "Use the list to preview a window or arrangement.",
+            tokens,
+        );
+    };
+    let region = row.operation.and_then(|operation| operation.preview());
+    let mut body = div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .gap(px(16.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(18.))
+                        .line_height(px(24.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tokens.ink)
+                        .child(row.title.clone()),
+                )
+                .when(!row.shortcut.is_empty(), |el| {
+                    el.child(crate::design::keycaps(
+                        &row.shortcut.split_whitespace().collect::<Vec<_>>(),
+                        tokens,
+                    ))
+                }),
+        )
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(12.5))
+                .line_height(px(18.))
+                .text_color(tokens.muted)
+                .child(format!("{} · {}", row.app, row.display)),
+        );
+    if let Some(region) = region {
+        let [x, y, width, height] = region.normalized();
+        let spring = SpringConfig::new(600.0, 48.0, 1.0);
+        let preview_rect = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(px(14.))
+            .border_1()
+            .border_color(tokens.accent)
+            .bg(tokens.accent_soft)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .border_b_1()
+                    .border_color(tokens.accent.opacity(0.35))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .child(div().size(px(6.)).rounded_full().bg(tokens.accent))
+                    .child(
+                        div()
+                            .truncate()
+                            .font_family(visual::MONO)
+                            .text_size(px(10.5))
+                            .text_color(tokens.ink)
+                            .child(row.title.clone()),
+                    ),
+            );
+        // Each spring owns one geometry fraction; full-size intermediate layers
+        // keep percentage sizing measured against the same display box.
+        let height_layer = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .w_full()
+            .h_full()
+            .p(px(4.))
+            .with_spring(
+                "window-preview-height",
+                SpringAnimation::new(spring).to(height).with_epsilon(0.0002),
+                |this, value| this.h(gpui::relative(value)),
+            )
+            .child(preview_rect);
+        let width_layer = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .w_full()
+            .h_full()
+            .with_spring(
+                "window-preview-width",
+                SpringAnimation::new(spring).to(width).with_epsilon(0.0002),
+                |this, value| this.w(gpui::relative(value)),
+            )
+            .child(height_layer);
+        let top_layer = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .w_full()
+            .h_full()
+            .with_spring(
+                "window-preview-top",
+                SpringAnimation::new(spring).to(y).with_epsilon(0.0002),
+                |this, value| this.top(gpui::relative(value)),
+            )
+            .child(width_layer);
+        let left_layer = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .w_full()
+            .h_full()
+            .with_spring(
+                "window-preview-left",
+                SpringAnimation::new(spring).to(x).with_epsilon(0.0002),
+                |this, value| this.left(gpui::relative(value)),
+            )
+            .child(top_layer);
+        body = body.child(
+            div()
+                .relative()
+                .mt(px(20.))
+                .flex_1()
+                .min_h(px(120.))
+                .w_full()
+                .rounded(px(16.))
+                .border_1()
+                .border_dashed()
+                .border_color(tokens.line_strong.opacity(0.7))
+                .bg(tokens.bg)
+                .p(px(12.))
+                .child(
+                    div()
+                        .relative()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(left_layer),
+                ),
+        );
+    } else {
+        body = body
+            .child(
+                div()
+                    .mt(px(20.))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(if row.icon_source.is_some() {
+                        visual::command_tile(
+                            if row.command_id.is_some() {
+                                Icon::WindowLayout
+                            } else {
+                                Icon::Windows
+                            },
+                            row.icon_source.as_deref(),
+                            icons,
+                            48.,
+                            palette,
+                            window,
+                            cx,
+                        )
+                    } else {
+                        tile_box(
+                            if row.command_id.is_some() {
+                                Icon::WindowLayout
+                            } else {
+                                Icon::Windows
+                            },
+                            48.,
+                            tokens,
+                        )
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .line_height(px(20.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(tokens.ink)
+                                    .child(row.app.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .line_height(px(17.))
+                                    .text_color(tokens.faint)
+                                    .when(row.state.is_empty(), |el| el.child("Window command"))
+                                    .when(!row.state.is_empty(), |el| {
+                                        el.child(row.state.to_owned())
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .mt(px(20.))
+                    .pt(px(12.))
+                    .border_t_1()
+                    .border_color(tokens.line)
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(info_line(
+                        "Type",
+                        if row.command_id.is_some() {
+                            "Window layout"
+                        } else {
+                            "Application window"
+                        },
+                        tokens,
+                    ))
+                    .when(!row.state.is_empty(), |el| {
+                        el.child(info_line("State", row.state, tokens))
+                    })
+                    .child(info_line("Display", row.display.clone(), tokens))
+                    .when(!row.shortcut.is_empty(), |el| {
+                        el.child(info_line("Shortcut", row.shortcut.clone(), tokens))
+                    }),
+            );
+    }
+    div().size_full().flex().flex_col().child(
+        div()
+            .id("window-preview")
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(24.))
+            .child(body),
+    )
 }
 
 fn heading(title: impl Into<SharedString>, palette: Palette) -> Div {
@@ -584,10 +998,10 @@ pub(crate) fn panel(
         div()
             .id("window-action-popover")
             .absolute()
-            .right(px(12.))
+            .right(px(16.))
             .bottom(px(8.))
             .w(px(320.))
-            .rounded(px(10.))
+            .rounded(px(14.))
             .border_1()
             .border_color(palette.line)
             .bg(palette.theme.surface)
@@ -679,7 +1093,7 @@ pub(crate) fn panel(
                                     .h(px(32.))
                                     .px(px(8.))
                                     .py(px(0.))
-                                    .rounded(px(6.))
+                                    .rounded(px(10.))
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if let Some(menu) = this.local.window_menu.as_mut() {

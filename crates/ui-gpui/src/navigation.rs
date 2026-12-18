@@ -27,7 +27,7 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
-        if self.move_launcher_settings_focus(delta, cx) || self.home.alias_target.is_some() {
+        if self.home.alias_target.is_some() {
             return;
         }
         if self.presentation() != crate::home::Presentation::Expanded {
@@ -123,8 +123,7 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
-        if self.move_launcher_settings_focus(if first { -100 } else { 100 }, cx)
-            || self.home.alias_target.is_some()
+        if self.home.alias_target.is_some()
             || self.presentation() != crate::home::Presentation::Expanded
         {
             return;
@@ -483,10 +482,7 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
-        if self.move_launcher_settings_focus(if forward { 1 } else { -1 }, cx)
-            || self.home.alias_target.is_some()
-            || self.compact_tab(forward, window, cx)
-        {
+        if self.home.alias_target.is_some() || self.compact_tab(forward, window, cx) {
             return;
         }
         #[cfg(windows)]

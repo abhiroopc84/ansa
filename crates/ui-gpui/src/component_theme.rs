@@ -79,7 +79,7 @@ pub(crate) fn sync(cx: &mut App, light: bool, glass: bool) {
         t.group_box_foreground = theme.text;
         t.colors.list = transparent;
         t.list_hover = hover;
-        t.list_active = raised;
+        t.list_active = hover;
         t.list_active_border = theme.border;
         t.list_even = transparent;
         t.list_head = transparent;
@@ -166,8 +166,8 @@ pub(crate) fn sync(cx: &mut App, light: bool, glass: bool) {
         t.drag_border = theme.accent;
         t.drop_target = hover;
         t.accordion = theme.surface;
-        t.radius = px(6.);
-        t.radius_lg = px(8.);
+        t.radius = px(8.);
+        t.radius_lg = px(10.);
         t.window_radius = px(0.);
         t.shadow = false;
         t.focus_ring = false;

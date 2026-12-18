@@ -14,14 +14,17 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) const WIDTH: f32 = 780.;
-pub(crate) const EXPANDED_HEIGHT: f32 = 552.;
-pub(crate) const HEADER_HEIGHT: f32 = 62.;
-pub(crate) const FOOTER_HEIGHT: f32 = 42.;
+pub(crate) const WIDTH: f32 = crate::design::WIDTH;
+pub(crate) const EXPANDED_HEIGHT: f32 = crate::design::HEADER_HEIGHT
+    + crate::design::QUICKBAR_HEIGHT
+    + crate::design::CONTENT_HEIGHT
+    + crate::design::FOOTER_HEIGHT;
+pub(crate) const HEADER_HEIGHT: f32 = crate::design::HEADER_HEIGHT;
 /// Shortest expanded Home frame: header, footer, one section heading and three
 /// rows.
+#[cfg(test)]
 pub(crate) const HOME_MIN_HEIGHT: f32 = HEADER_HEIGHT
-    + FOOTER_HEIGHT
+    + crate::design::FOOTER_HEIGHT
     + 2. * crate::views::results::LIST_INSET
     + 3. * crate::visual::ROW_HEIGHT;
 
@@ -30,6 +33,7 @@ pub(crate) const HOME_MIN_HEIGHT: f32 = HEADER_HEIGHT
 ///
 /// Opening the Action Panel supplies an expansion *reason* but not a bigger
 /// window: over Home the overlay has to fit, and that is all.
+#[cfg(test)]
 pub(crate) fn overlay_height(content: f32, overlay: f32) -> f32 {
     content.max(overlay).clamp(HOME_MIN_HEIGHT, EXPANDED_HEIGHT)
 }
@@ -37,7 +41,6 @@ const STRIP_HEIGHT: f32 = 44.;
 const STRIP_CAPACITY: usize = 8;
 const USAGE_CAPACITY: usize = 512;
 const ALIAS_PROVIDER: &str = "launcher-aliases";
-pub(crate) const SETTINGS_TITLE: &str = "Integration status";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Presentation {
@@ -118,37 +121,7 @@ pub(crate) struct SettingsSummary {
     pub(crate) storage: String,
 }
 
-fn settings_group_label(label: &'static str, palette: Palette) -> Label {
-    Label::new(label.to_uppercase())
-        .id(SharedString::from(format!("settings-group:{label}")))
-        .h(px(22.))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .text_size(px(10.5))
-        .line_height(px(14.))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(palette.subtle)
-}
-
 /// Small window sketch that shows what each window mode actually looks like.
-fn mode_preview(mode: WindowMode, palette: Palette) -> gpui::Div {
-    div()
-        .w(px(46.))
-        .flex_none()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .p(px(4.))
-        .rounded(px(5.))
-        .bg(palette.key)
-        .child(div().h(px(6.)).rounded(px(2.)).bg(palette.subtle))
-        .when(mode == WindowMode::Expanded, |el| {
-            el.child(div().h(px(4.)).rounded(px(2.)).bg(palette.line))
-                .child(div().h(px(4.)).rounded(px(2.)).bg(palette.line))
-                .child(div().h(px(4.)).rounded(px(2.)).bg(palette.line))
-        })
-}
 
 #[derive(Default)]
 pub(crate) struct Home {
@@ -164,8 +137,6 @@ pub(crate) struct Home {
     pub(crate) editing_hotkey: bool,
     pub(crate) manual: Option<bool>,
     pub(crate) strip_focus: Option<usize>,
-    pub(crate) settings_focus: usize,
-    settings_scroll: gpui::ScrollHandle,
     hidden_at: Option<Instant>,
     requested_height: Option<(f32, f32)>,
 }
@@ -346,32 +317,15 @@ impl Launcher {
 
     /// Height for the current presentation.
     ///
-    /// Zero-query Home sizes to its own content between [`HOME_MIN_HEIGHT`] and
-    /// [`EXPANDED_HEIGHT`], so an established Home does not sit above a large
-    /// unused region. Every other state keeps a stable size class: the frame
-    /// must not jump while typing, while a child view opens, or when an
-    /// asynchronous result batch arrives.
+    /// The main Home window keeps the full fixed expanded height so the list,
+    /// preview and action grid never collapse into a cramped strip when there
+    /// are only a few rows. Compact SearchOnly/FavoritesStrip presentations keep
+    /// their own fixed heights. Settings lives in its own native window.
     pub(crate) fn launcher_height(&self) -> f32 {
-        let presentation = self.presentation();
-        let child = self.local.mode.is_some()
-            || self.detail.is_some()
-            || self.setup.is_some()
-            || self.home.alias_target.is_some()
-            || self.form_open();
-        if presentation != Presentation::Expanded || child || !self.engine.query().trim().is_empty()
-        {
-            return presentation.height();
+        if self.form_open() {
+            return crate::design::FORM_HEIGHT;
         }
-        let slots = self.result_slots().len() as f32;
-        let content = HEADER_HEIGHT
-            + FOOTER_HEIGHT
-            + self.list_top_inset()
-            + crate::views::results::LIST_INSET
-            + slots * self.results_row_height();
-        // The Action Panel is an overlay anchored to the bottom of the frame, so
-        // it only needs the window to be tall enough to hold it — opening it on
-        // Home must not stretch the frame to the standard expanded class.
-        overlay_height(content, self.panel_height_hint())
+        self.presentation().height()
     }
 
     /// Height the open Action Panel needs, or zero when it is closed.
@@ -421,7 +375,7 @@ impl Launcher {
                 if let Err(error) = launcher
                     .native_host
                     .lifecycle
-                    .resize_macos_launcher(handle, f64::from(height))
+                    .resize_macos_launcher(handle, f64::from(crate::visual::with_gutter(height)))
                 {
                     eprintln!("Launcher resize: {error}");
                 }
@@ -433,12 +387,13 @@ impl Launcher {
                 && launcher.native_host.lifecycle.backend
                     == ansa_platform_api::host_lifecycle::HostBackend::X11
             {
+                let scale = f64::from(window.scale_factor());
                 let result = launcher.native_host.lifecycle.position_x11_launcher(
                     crate::shell::LAUNCHER_APP_ID,
                     work,
-                    f64::from(crate::home::WIDTH) * f64::from(window.scale_factor()),
-                    f64::from(height) * f64::from(window.scale_factor()),
-                    f64::from(crate::home::EXPANDED_HEIGHT) * f64::from(window.scale_factor()),
+                    f64::from(crate::visual::with_gutter(crate::home::WIDTH)) * scale,
+                    f64::from(crate::visual::with_gutter(height)) * scale,
+                    f64::from(crate::visual::with_gutter(crate::home::EXPANDED_HEIGHT)) * scale,
                 );
                 match result {
                     Ok(()) => {
@@ -449,7 +404,7 @@ impl Launcher {
                 }
             }
             let mut viewport = window.viewport_size();
-            let height = px(height);
+            let height = px(crate::visual::with_gutter(height));
             viewport.height = window
                 .display(cx)
                 .map_or(height, |display| height.min(display.bounds().size.height));
@@ -507,7 +462,7 @@ impl Launcher {
     }
 
     pub(crate) fn compact_strip_len(&self, window: &Window) -> usize {
-        let capacity = ((f32::from(window.viewport_size().width) - 48.) / 40.) as usize;
+        let capacity = ((f32::from(crate::visual::panel_width(window)) - 48.) / 40.) as usize;
         self.home
             .model
             .favorites
@@ -886,47 +841,7 @@ impl Launcher {
         }
     }
 
-    pub(crate) fn is_launcher_settings(&self) -> bool {
-        self.detail
-            .as_deref()
-            .and_then(|detail| detail.lines().next())
-            == Some(SETTINGS_TITLE)
-    }
-
-    pub(crate) fn move_launcher_settings_focus(
-        &mut self,
-        delta: i32,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.is_launcher_settings() {
-            return false;
-        }
-        self.home.settings_focus =
-            (self.home.settings_focus as i32 + delta).clamp(0, SETTINGS.len() as i32 - 1) as usize;
-        let row = self.home.settings_focus.saturating_sub(1);
-        self.home.settings_scroll.scroll_to_item(row + 1);
-        cx.notify();
-        true
-    }
-
-    pub(crate) fn activate_launcher_setting(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.is_launcher_settings() {
-            return false;
-        }
-        self.update_launcher_setting(SETTINGS[self.home.settings_focus], window, cx);
-        true
-    }
-
-    fn update_launcher_setting(
-        &mut self,
-        setting: PreferenceControl,
-        #[cfg_attr(not(windows), allow(unused_variables))] window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn apply_preference(&mut self, setting: PreferenceControl, cx: &mut Context<Self>) {
         let mut next = self.home.preferences.clone();
         match setting {
             PreferenceControl::Compact => next.window_mode = WindowMode::Compact,
@@ -937,6 +852,16 @@ impl Launcher {
             PreferenceControl::Suggestions => next.show_suggestions = !next.show_suggestions,
             PreferenceControl::Commands => next.show_commands = !next.show_commands,
             PreferenceControl::Runs => next.show_active_runs = !next.show_active_runs,
+            PreferenceControl::QuickBar => next.quick_bar = !next.quick_bar,
+            PreferenceControl::QuickClipboard => {
+                next.quick_bar_clipboard = !next.quick_bar_clipboard
+            }
+            PreferenceControl::QuickCalculator => {
+                next.quick_bar_calculator = !next.quick_bar_calculator
+            }
+            PreferenceControl::QuickSnippets => next.quick_bar_snippets = !next.quick_bar_snippets,
+            PreferenceControl::QuickScripts => next.quick_bar_scripts = !next.quick_bar_scripts,
+            PreferenceControl::QuickWindows => next.quick_bar_windows = !next.quick_bar_windows,
             PreferenceControl::Usage => next.learn_usage = !next.learn_usage,
             PreferenceControl::WindowsKey => next.bare_win = !next.bare_win,
             PreferenceControl::Reset => {
@@ -989,241 +914,10 @@ impl Launcher {
             self.home.preference_revision = Some(revision);
         }
         self.home.preferences = next;
-        #[cfg(windows)]
-        self.sync_win_tap(window, cx);
         self.home.manual = None;
         self.apply_history();
         self.resync_search();
         cx.notify();
-    }
-
-    pub(crate) fn launcher_settings(
-        &self,
-        status: &SettingsSummary,
-        palette: Palette,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let preferences = &self.home.preferences;
-        let theme = palette.theme;
-        let mode_card = |index: usize,
-                         title: &'static str,
-                         detail: &'static str,
-                         mode: WindowMode| {
-            let active = preferences.window_mode == mode;
-            let card = control(
-                if mode == WindowMode::Compact {
-                    "default-compact"
-                } else {
-                    "default-expanded"
-                },
-                palette,
-                cx,
-            )
-            .h(px(64.))
-            .flex_1()
-            .px_3()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(if self.home.settings_focus == index {
-                theme.accent
-            } else if active {
-                palette.line
-            } else {
-                theme.border
-            })
-            .when(active, |el| el.bg(theme.surface_raised))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.home.settings_focus = index;
-                this.activate_launcher_setting(window, cx);
-            }))
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .justify_start()
-                    .gap_3()
-                    .child(mode_preview(mode, palette))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(px(21.))
-                                    .text_color(if active { theme.text } else { theme.muted_text })
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .line_height(px(14.))
-                                    .text_color(palette.subtle)
-                                    .child(detail),
-                            ),
-                    ),
-            );
-            #[cfg(feature = "upstream-candidate")]
-            let card = card.accessibility_label(title).aria_selected(active);
-            card
-        };
-
-        let content = div()
-            .id("launcher-settings")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.home.settings_scroll)
-            .px_6()
-            .pb_5()
-            .pt_4()
-            .child(
-                Label::new("Launcher Window")
-                    .id("launcher-settings-title")
-                    .text_size(px(17.))
-                    .line_height(px(21.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(theme.text),
-            )
-            .child(
-                Label::new("How ANSA opens, and what Home shows.")
-                    .id("launcher-settings-subtitle")
-                    .mt_1()
-                    .text_size(px(12.))
-                    .line_height(px(21.))
-                    .text_color(palette.subtle),
-            )
-            .child(
-                div()
-                    .mt_4()
-                    .flex()
-                    .gap_2()
-                    .child(mode_card(
-                        0,
-                        "Compact",
-                        "Header and favorites only",
-                        WindowMode::Compact,
-                    ))
-                    .child(mode_card(
-                        1,
-                        "Expanded",
-                        "Full Home and results",
-                        WindowMode::Expanded,
-                    )),
-            );
-
-        let group = |title: &'static str, range: std::ops::Range<usize>| {
-            let mut group = div().flex().flex_col();
-            group = group.child(settings_group_label(title, palette));
-            for index in range {
-                let setting = SETTINGS[index];
-                let (label, value) = setting.text(preferences);
-                let row = control(
-                    SharedString::from(format!("launcher-preference-{index}")),
-                    palette,
-                    cx,
-                )
-                .w_full()
-                .h(px(32.))
-                .px(px(8.))
-                .rounded(px(7.))
-                .border_1()
-                .border_color(if self.home.settings_focus == index {
-                    theme.accent
-                } else {
-                    gpui::transparent_black()
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.home.settings_focus = index;
-                    this.activate_launcher_setting(window, cx);
-                }))
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(6.))
-                        .child(div().text_size(px(12.5)).line_height(px(21.)).child(label))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .line_height(px(21.))
-                                .text_color(palette.subtle)
-                                .child(value),
-                        ),
-                );
-                #[cfg(feature = "upstream-candidate")]
-                let row = row.accessibility_label(format!("{label}: {value}"));
-                group = group.child(row);
-            }
-            group
-        };
-
-        // One compact fact per line instead of a diagnostics essay. The full
-        // capability text lives in the About command.
-        let mut facts = div().flex().flex_col();
-        facts = facts.child(settings_group_label("Integration", palette));
-        for (label, value) in [
-            ("Applications", &status.applications),
-            ("Summon", &status.summon),
-            ("Appearance", &status.appearance),
-            ("Vault", &status.vault),
-            ("Storage", &status.storage),
-        ] {
-            facts = facts.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .h(px(24.))
-                    .px(px(8.))
-                    .gap_3()
-                    .text_size(px(12.))
-                    .child(div().text_color(palette.subtle).child(label))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_align(gpui::TextAlign::Right)
-                            .text_color(theme.muted_text)
-                            .child(value.clone()),
-                    ),
-            );
-        }
-
-        content.child(
-            div()
-                .mt_4()
-                .flex()
-                .gap_6()
-                .items_start()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .child(group("Home", 2..7))
-                        .child(group("Maintenance", 10..SETTINGS.len())),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_4()
-                        .child(group("Behavior", 7..10))
-                        .child(facts),
-                ),
-        )
     }
 
     pub(crate) fn home_results(&mut self) -> Vec<Command> {
@@ -1306,7 +1000,8 @@ impl Launcher {
     }
 
     pub(crate) fn dismissal_blocked(&self, cx: &App) -> bool {
-        self.is_composing(cx)
+        self.settings_window_open
+            || self.is_composing(cx)
             || self
                 .local
                 .form
@@ -1352,7 +1047,6 @@ impl Launcher {
         }
         self.setup_generation = self.setup_generation.wrapping_add(1);
         self.home.manual = None;
-        self.home.settings_focus = 0;
         self.detail = None;
         self.engine.clear_selection();
         self.input.update(cx, |input, cx| input.clear(window, cx));
@@ -1570,8 +1264,8 @@ impl Launcher {
     }
 }
 
-#[derive(Clone, Copy)]
-enum PreferenceControl {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreferenceControl {
     Compact,
     Expanded,
     Strip,
@@ -1580,6 +1274,12 @@ enum PreferenceControl {
     Suggestions,
     Commands,
     Runs,
+    QuickBar,
+    QuickClipboard,
+    QuickCalculator,
+    QuickSnippets,
+    QuickScripts,
+    QuickWindows,
     Usage,
     WindowsKey,
     Reset,
@@ -1589,7 +1289,7 @@ enum PreferenceControl {
 
 /// Tab order for the settings page. Indices are the focus ids, so this order is
 /// exactly the visual order; the groups below slice it.
-const SETTINGS: [PreferenceControl; 13] = {
+pub(crate) const SETTINGS: [PreferenceControl; 19] = {
     use PreferenceControl::*;
     [
         Compact,
@@ -1599,6 +1299,12 @@ const SETTINGS: [PreferenceControl; 13] = {
         Suggestions,
         Commands,
         Runs,
+        QuickBar,
+        QuickClipboard,
+        QuickCalculator,
+        QuickSnippets,
+        QuickScripts,
+        QuickWindows,
         Navigation,
         Usage,
         WindowsKey,
@@ -1609,7 +1315,7 @@ const SETTINGS: [PreferenceControl; 13] = {
 };
 
 impl PreferenceControl {
-    fn text(self, prefs: &LauncherPreferences) -> (&'static str, &'static str) {
+    pub(crate) fn text(self, prefs: &LauncherPreferences) -> (&'static str, &'static str) {
         let toggle = |enabled| if enabled { "On" } else { "Off" };
         match self {
             Self::Compact => ("Compact", ""),
@@ -1620,6 +1326,12 @@ impl PreferenceControl {
             Self::Suggestions => ("Suggestions section", toggle(prefs.show_suggestions)),
             Self::Commands => ("Commands section", toggle(prefs.show_commands)),
             Self::Runs => ("Active runs section", toggle(prefs.show_active_runs)),
+            Self::QuickBar => ("Quick access bar", toggle(prefs.quick_bar)),
+            Self::QuickClipboard => ("Quick bar: Clipboard", toggle(prefs.quick_bar_clipboard)),
+            Self::QuickCalculator => ("Quick bar: Calculator", toggle(prefs.quick_bar_calculator)),
+            Self::QuickSnippets => ("Quick bar: Snippets", toggle(prefs.quick_bar_snippets)),
+            Self::QuickScripts => ("Quick bar: Scripts", toggle(prefs.quick_bar_scripts)),
+            Self::QuickWindows => ("Quick bar: Windows", toggle(prefs.quick_bar_windows)),
             Self::Usage => ("Learn from usage", toggle(prefs.learn_usage)),
             Self::WindowsKey => ("Windows key tap", toggle(prefs.bare_win)),
             Self::Reset => (

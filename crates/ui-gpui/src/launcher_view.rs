@@ -1,7 +1,6 @@
 use super::*;
 use gpui::{App, Div, FontWeight, Hsla, SharedString, div, px};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::{FocusableExt as _, Sizable as _};
 use visual::{Icon, Palette, command_tile, icon, keys, tile};
@@ -12,17 +11,19 @@ pub(super) fn control(id: impl Into<gpui::ElementId>, palette: Palette, cx: &App
     let variant = ButtonCustomVariant::new(cx)
         .color(theme.background.opacity(0.0))
         .foreground(theme.muted_text)
-        .hover_foreground(theme.text)
         .hover(palette.hover)
+        .hover_foreground(theme.text)
         .active(theme.surface_raised)
         .shadow(false);
     Button::new(id)
         .custom(variant)
         .small()
-        .rounded(px(6.))
+        .rounded(px(10.))
         .h(px(28.))
         .px_2()
         .flex_none()
+        .bg(theme.background.opacity(0.0))
+        .text_color(theme.muted_text)
         .cursor_pointer()
         .focus_ring(false)
         .tab_stop(false)
@@ -52,45 +53,6 @@ pub(super) fn icon_control(
         .size(px(28.))
         .px(px(0.))
         .child(icon(glyph, 16., color))
-}
-
-pub(super) fn empty_state(
-    glyph: Icon,
-    title: &str,
-    description: impl Into<SharedString>,
-    palette: Palette,
-) -> Empty {
-    Empty::new()
-        .size_full()
-        .flex_1()
-        .border_0()
-        .p_0()
-        .gap_0()
-        .justify_center()
-        .items_center()
-        .text_center()
-        .header(
-            EmptyHeader::new()
-                .gap_2()
-                .items_center()
-                .media(EmptyMedia::new().mb_0().child(tile(glyph, 40., palette)))
-                .title(
-                    EmptyTitle::new()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(title.to_owned()),
-                )
-                .description(
-                    EmptyDescription::new()
-                        .mt_1()
-                        .max_w(px(300.))
-                        .text_size(px(12.5))
-                        .line_height(px(19.))
-                        .text_color(palette.theme.muted_text)
-                        .child(description.into()),
-                ),
-        )
 }
 
 impl Launcher {
@@ -137,7 +99,7 @@ impl Launcher {
             return div()
                 .size(px(size))
                 .flex_none()
-                .rounded(px(6.))
+                .rounded(px(10.))
                 .overflow_hidden()
                 .bg(palette.theme.surface)
                 .child(
@@ -193,17 +155,23 @@ impl Launcher {
                 token.revision()
             )))
             .absolute()
-            .right_2()
-            .bottom_2()
-            .w((window.viewport_size().width - px(18.)).min(px(340.)))
+            .right(px(16.))
+            .bottom(px(8.))
+            .w((crate::visual::panel_width(window) - px(32.)).min(px(340.)))
             .flex()
             .flex_col()
             .overflow_hidden()
-            .rounded(px(12.))
+            .rounded(px(16.))
             .bg(theme.surface)
             .border_1()
             .border_color(theme.border)
             .shadow_2xl()
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if this.panel.is_some() {
+                    this.close_actions(window, cx);
+                    cx.notify();
+                }
+            }))
             .occlude();
         #[cfg(feature = "upstream-candidate")]
         let menu = menu
@@ -274,7 +242,7 @@ impl Launcher {
                             .h(px(32.))
                             .px(px(8.))
                             .py(px(0.))
-                            .rounded(px(6.))
+                            .rounded(px(10.))
                             .text_size(px(13.))
                             .line_height(px(19.5))
                             .on_mouse_enter(cx.listener(move |this, _, _, cx| {

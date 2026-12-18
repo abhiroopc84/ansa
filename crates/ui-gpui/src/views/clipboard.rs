@@ -113,6 +113,45 @@ impl ClipboardTypeFilter {
     }
 }
 
+/// State of the bounded, network-backed link preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LinkPreviewStatus {
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// OpenGraph metadata and optional bounded PNG images for a link row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LinkPreview {
+    pub(crate) title: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) site_name: Option<String>,
+    pub(crate) image: Option<crate::link_preview::PreviewImage>,
+    pub(crate) favicon: Option<crate::link_preview::PreviewImage>,
+    pub(crate) status: LinkPreviewStatus,
+}
+
+impl LinkPreview {
+    pub(crate) fn loading() -> Self {
+        Self {
+            title: None,
+            description: None,
+            site_name: None,
+            image: None,
+            favicon: None,
+            status: LinkPreviewStatus::Loading,
+        }
+    }
+
+    pub(crate) fn failed(reason: impl Into<String>) -> Self {
+        Self {
+            status: LinkPreviewStatus::Failed(reason.into()),
+            ..Self::loading()
+        }
+    }
+}
+
 /// Full selected-item projection, loaded only when the selection changes.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ClipboardPreview {
@@ -141,6 +180,8 @@ pub(crate) struct ClipboardPreview {
     pub(crate) pinned: bool,
     /// Display-only thumbnail for image rows.
     pub(crate) image: ImagePreview,
+    /// Network-backed OpenGraph preview for link rows.
+    pub(crate) link: Option<LinkPreview>,
 }
 
 #[derive(Clone, PartialEq, Eq)]

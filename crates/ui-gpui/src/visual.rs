@@ -11,11 +11,18 @@ use gpui::{
     prelude::*, px, rgb, svg,
 };
 
+/// A softer, Raycast-like 16 px silhouette shared by every platform. On
+/// Windows the companion glass-backdrop compositor clips its HostBackdropBrush
+/// to this same physical radius, so panel and acrylic share one curve.
 pub(crate) const CORNER_RADIUS: f32 = 16.;
 
-pub(crate) const ROW_HEIGHT: f32 = 40.;
+pub(crate) use crate::launcher_shadow::{
+    SHADOW_INSET, panel_width, with_gutter, with_launcher_shadow,
+};
+
+pub(crate) const ROW_HEIGHT: f32 = 38.;
 /// Two-line result rows (title plus operation metadata).
-pub(crate) const ROW_HEIGHT_METADATA: f32 = 46.;
+pub(crate) const ROW_HEIGHT_METADATA: f32 = 52.;
 /// Inset of the list's scrollbar from the content edge.
 const SCROLLBAR_INSET: f32 = 2.;
 const SCROLLBAR_WIDTH: f32 = 4.;
@@ -47,12 +54,10 @@ pub(crate) struct Palette {
     pub(crate) subtle: Hsla,
     pub(crate) line: Hsla,
     pub(crate) hover: Hsla,
-    pub(crate) footer: Hsla,
     pub(crate) key: Hsla,
     pub(crate) accent_text: Hsla,
     pub(crate) scrollbar: Hsla,
     pub(crate) field: Hsla,
-    pub(crate) focus_border: Hsla,
 }
 
 impl Palette {
@@ -69,7 +74,6 @@ impl Palette {
             subtle: rgb(subtle).into(),
             line: theme.border,
             hover: rgb(hover).into(),
-            footer: theme.surface,
             key: theme.surface_raised,
             // Monotone: emphasised text is the primary text colour.
             accent_text: theme.text,
@@ -77,7 +81,6 @@ impl Palette {
             // read against the panel in both themes and over any backdrop.
             scrollbar: theme.text.opacity(0.22),
             field: theme.surface,
-            focus_border: theme.accent,
         }
     }
 
@@ -103,35 +106,6 @@ impl Palette {
         palette
     }
 
-    pub(crate) fn collection(light: bool) -> Self {
-        let mut palette = Self::new(light);
-        if light {
-            palette.field = rgb(0xf8f8f8).into();
-            palette.focus_border = rgb(0x77777f).into();
-        } else {
-            palette.theme.background = rgb(0x191919).into();
-            palette.theme.surface = rgb(0x202020).into();
-            palette.theme.surface_raised = rgb(0x2b2b2b).into();
-            palette.theme.text = rgb(0xf2f2f2).into();
-            palette.theme.muted_text = rgb(0x98989f).into();
-            palette.theme.border = rgb(0x3a3a3a).into();
-            palette.subtle = rgb(0xa1a1aa).into();
-            palette.line = palette.theme.border;
-            palette.footer = palette.theme.surface;
-            palette.hover = rgb(0x303030).into();
-            palette.key = rgb(0x303030).into();
-            palette.field = rgb(0x262626).into();
-            palette.focus_border = rgb(0x85858b).into();
-        }
-        palette
-    }
-
-    pub(crate) fn collection_input_theme(self) -> Theme {
-        Theme {
-            accent: self.focus_border,
-            ..self.theme
-        }
-    }
     pub(crate) fn input_theme(self) -> Theme {
         Theme {
             muted_text: self.subtle,
@@ -186,9 +160,6 @@ icons! {
     Copy => "copy",
     Pin => "pin",
     Open => "open",
-    Empty => "empty",
-    Glass => "glass",
-    Theme => "theme",
     Warning => "warning",
     Doc => "doc",
     Image => "image",
@@ -209,6 +180,7 @@ icons! {
     Code => "code",
     WindowLayout => "window-layout",
     WindowMinimize => "window-minimize",
+    WindowMaximize => "window-maximize",
     WindowRestore => "window-restore",
     WindowDisplay => "window-display",
     WindowDisplayPrevious => "window-display-previous",
@@ -233,7 +205,7 @@ pub(crate) fn window_layout_tile(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(6.))
+        .rounded(px(10.))
         .bg(palette.theme.surface)
         .child(
             div()
@@ -289,17 +261,21 @@ pub(crate) fn logo_mark(size: f32, color: Hsla) -> Div {
 }
 
 pub(crate) fn tile(glyph: Icon, size: f32, palette: Palette) -> Div {
-    // No background box: a rounded quad at this size and contrast renders its
-    // corners as a dotted fringe at fractional scaling, and a box that faint reads
-    // as dirt rather than as a tile. The glyph itself is the mark — same column,
-    // same optical size as application artwork, nothing to clip.
+    // A soft neutral tile keeps every row's artwork aligned on one column and
+    // echoes the rounded square used throughout the React reference.
     div()
         .flex()
         .flex_none()
         .size(px(size))
         .items_center()
         .justify_center()
-        .child(icon(glyph, (size * 0.66).round(), palette.theme.text))
+        .rounded(px((size * 0.28).clamp(6., 14.)))
+        .bg(palette.theme.surface)
+        .child(icon(
+            glyph,
+            (size * 0.58).clamp(12., 24.).round(),
+            palette.theme.text,
+        ))
 }
 
 struct AppIcon;
@@ -346,11 +322,11 @@ pub(crate) fn command_tile(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px((size * 0.26).round()))
+            .rounded(px((size * 0.28).clamp(6., 14.)))
             .bg(palette.theme.surface)
             .child(
                 img(path)
-                    .size(px((size * 0.66).round()))
+                    .size(px((size * 0.58).clamp(12., 24.).round()))
                     .with_fallback(move || icon(glyph, 16., palette.theme.text).into_any_element()),
             );
     }
@@ -410,12 +386,12 @@ pub(crate) fn keys(labels: &[&str], palette: Palette) -> Div {
                 .justify_center()
                 .h(px(20.))
                 .min_w(px(20.))
-                .px_1()
+                .px(px(4.))
                 .py(px(0.))
-                .rounded(px(5.))
+                .rounded(px(6.))
                 .border_1()
-                .border_color(palette.theme.border)
-                .bg(palette.key)
+                .border_color(palette.theme.text.opacity(0.24))
+                .bg(palette.hover)
                 .font_family(MONO)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(11.))
@@ -434,18 +410,19 @@ pub(crate) fn chip(
 
     Tag::secondary()
         .outline()
-        .h(px(20.))
-        .max_w(px(120.))
-        .px(px(8.))
+        .h(px(22.))
+        .max_w(px(140.))
+        .px(px(7.))
         .py(px(2.))
-        .rounded(px(5.))
+        .rounded(px(10.))
         .border_1()
-        .border_color(palette.theme.border)
-        .bg(palette.key)
+        .border_color(palette.theme.accent.opacity(0.18))
+        .bg(palette.theme.accent.opacity(0.10))
+        .font_family(MONO)
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(11.))
         .line_height(px(16.))
-        .text_color(palette.subtle)
+        .text_color(palette.theme.text)
         .truncate()
         .child(label.into())
 }
@@ -457,11 +434,11 @@ pub(crate) fn section(label: impl Into<SharedString>, palette: Palette) -> Div {
         .justify_between()
         .flex_none()
         .h(px(30.))
-        .px(px(10.))
-        .text_size(px(12.5))
-        .line_height(px(20.))
+        .px(px(12.))
+        .text_size(px(11.5))
+        .line_height(px(15.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(palette.subtle)
+        .text_color(palette.subtle.opacity(0.82))
         .child(label.into())
 }
 

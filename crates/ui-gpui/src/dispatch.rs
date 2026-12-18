@@ -51,7 +51,7 @@ impl Launcher {
             self.save_alias(window, cx);
             return;
         }
-        if self.activate_launcher_setting(window, cx) || self.activate_compact(window, cx) {
+        if self.activate_compact(window, cx) {
             return;
         }
         if let Some(form) = self.local.form.as_ref() {
@@ -170,9 +170,7 @@ impl Launcher {
             }
             DispatchTarget::Builtin(BuiltinCommand::Settings) => {
                 self.record_launcher_use(&command.id, cx);
-                self.detail = Some(crate::home::SETTINGS_TITLE.to_owned());
-                self.home.settings_focus = 0;
-                cx.notify();
+                self.open_settings_screen(window, cx);
                 return;
             }
             DispatchTarget::Builtin(BuiltinCommand::About) => {

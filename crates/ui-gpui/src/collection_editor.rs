@@ -1,15 +1,14 @@
 //! Purpose-built editors using the launcher's shared fields and action controls.
 
-use crate::collection_surface::button;
+use crate::design::Tokens;
 use crate::feature_mode::{FeatureForm, quote_arguments, split_arguments};
 use crate::launcher_view::control;
 use crate::visual::{Icon, Palette, icon};
 use crate::*;
-use gpui::{Animation, AnimationExt, AnyElement, Div, Stateful, px};
+use gpui::{AnyElement, Div, FontWeight, Stateful, px};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::list::ListItem;
-use gpui_kit::component::tag::Tag;
 
 pub(crate) const TWO_COLUMNS_WIDTH: f32 = 650.;
 
@@ -22,110 +21,59 @@ pub(crate) fn render(
     let Some(form) = launcher.local.form.as_ref() else {
         return div().into_any_element();
     };
+    let tokens = Tokens::new(palette);
     let editor = Editor {
         launcher,
         form,
         window,
         palette,
+        tokens,
     };
-    let wide = window.viewport_size().width >= px(TWO_COLUMNS_WIDTH);
-    let snippet = form.is_snippet();
-    let content = if wide {
-        let left = if snippet {
-            editor.field(3, true, cx).into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .children([2, 3, 4].map(|index| editor.field(index, false, cx)))
-                .into_any_element()
-        };
-        let metadata: &[usize] = if snippet { &[0, 1, 2] } else { &[0, 1, 5] };
-        div()
-            .id("editor-columns")
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .gap_6()
-            .px_7()
-            .py_5()
-            .child(
-                div()
-                    .id("editor-content")
-                    .w(gpui::relative(0.52))
-                    .flex_none()
-                    .min_w_0()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .when(!snippet, |el| el.overflow_y_scroll())
-                    .child(left),
-            )
-            .child(
-                div()
-                    .id("editor-metadata")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .children(metadata.iter().map(|&index| editor.field(index, false, cx))),
-            )
-            .into_any_element()
-    } else {
-        div()
-            .id("editor-stacked")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&launcher.editor_scroll)
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_5()
-            .children(
-                form.tab_order()
-                    .iter()
-                    .map(|&index| editor.field(index, false, cx)),
-            )
-            .into_any_element()
-    };
-
-    div()
+    let content = div()
         .id("collection-editor-screen")
         .key_context("CollectionEditor")
-        .flex_1()
-        .min_h_0()
-        .w_full()
+        .size_full()
         .flex()
         .flex_col()
         .relative()
-        .child(content)
+        .child(
+            div()
+                .id("editor-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&launcher.editor_scroll)
+                .px(px(24.))
+                .py(px(16.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .children((0..form.field_count()).map(|index| editor.field(index, cx))),
+                ),
+        )
         .when_some(
             form.error.as_ref().filter(|_| form.error_field.is_none()),
             |el, error| {
                 el.child(
                     div()
                         .absolute()
-                        .bottom(px(8.))
-                        .left(px(28.))
-                        .right(px(28.))
+                        .bottom(px(10.))
+                        .left(px(24.))
+                        .right(px(24.))
                         .child(
                             Alert::error("collection-form-error", error.clone())
                                 .xsmall()
                                 .banner()
-                                .rounded(px(6.))
+                                .rounded(px(10.))
                                 .border_1()
-                                .border_color(palette.line)
-                                .bg(palette.footer)
-                                .px_3()
-                                .py_2()
+                                .border_color(tokens.line)
+                                .bg(tokens.surface)
+                                .px(px(12.))
+                                .py(px(8.))
                                 .text_size(px(12.))
                                 .line_height(px(16.))
-                                .text_color(palette.theme.danger),
+                                .text_color(tokens.danger),
                         ),
                 )
             },
@@ -141,8 +89,8 @@ pub(crate) fn render(
                     })),
             )
             .child(picker(launcher, selected, palette, cx))
-        })
-        .into_any_element()
+        });
+    content.into_any_element()
 }
 
 struct Editor<'a> {
@@ -150,16 +98,35 @@ struct Editor<'a> {
     form: &'a FeatureForm,
     window: &'a Window,
     palette: Palette,
+    tokens: Tokens,
 }
 
 impl Editor<'_> {
-    fn field(&self, index: usize, fill: bool, cx: &mut Context<Launcher>) -> Stateful<Div> {
+    fn helper(&self, index: usize) -> &'static str {
+        match (self.form.is_snippet(), index) {
+            (true, 0) => "Use a name you'll recognize in search.",
+            (true, 1) => "Type it in any app and ANSA expands it.",
+            (true, 2) => "Enter adds a tag. Ctrl+Backspace removes the last.",
+            (true, 3) => "Placeholders fill in values such as the date or clipboard text.",
+            (false, 0) => "Use a name you'll recognize in search.",
+            (false, 1) => "A short alias for finding this entry in ANSA.",
+            (false, 2) => "Executable name or path. Ctrl+O opens the picker.",
+            (false, 3) => "Quote values containing spaces. Arguments are passed directly.",
+            (false, 4) => "Leave blank to inherit. Ctrl+O opens the picker.",
+            (false, 5) => "Describe what this command does.",
+            _ => "",
+        }
+    }
+
+    fn field(&self, index: usize, cx: &mut Context<Launcher>) -> Stateful<Div> {
         let palette = self.palette;
+        let tokens = self.tokens;
         let snippet = self.form.is_snippet();
         let body = snippet && index == 3;
         let tags = snippet && index == 2;
         let path = !snippet && matches!(index, 2 | 4);
-        let monospace = !snippet && matches!(index, 2..=4);
+        let keyword = index == 1;
+        let monospace = keyword || body || (!snippet && matches!(index, 2..=4));
         let optional = if snippet {
             matches!(index, 1 | 2)
         } else {
@@ -174,38 +141,36 @@ impl Editor<'_> {
         let focused = input.focus_handle(cx).is_focused(self.window)
             || (body && self.form.placeholder.is_some());
         let field_border = if error.is_some() {
-            palette.theme.danger
+            tokens.danger
         } else if focused {
-            palette.focus_border
+            tokens.line_strong
         } else {
-            palette.line
+            tokens.line
         };
         let field_height = if body {
-            208.
+            160.
         } else {
-            (20. * self.form.visible_lines(index) as f32 + 16.).max(36.)
+            (20. * self.form.visible_lines(index) as f32 + 18.).max(38.)
         };
-        let surface = div()
+        let control_surface = div()
             .id(("editor-input", index))
             .when(path, |el| el.key_context("ScriptPath"))
             .when(tags, |el| el.key_context("SnippetTags"))
-            .when_else(
-                fill,
-                |el| el.flex_1().min_h(px(136.)),
-                |el| el.h(px(field_height)).flex_none(),
-            )
+            .h(px(field_height))
+            .w_full()
+            .when(keyword, |el| el.max_w(px(220.)))
             .flex()
             .items_center()
-            .gap_2()
-            .rounded(px(7.))
+            .gap(px(8.))
+            .rounded(px(12.))
             .border_1()
             .border_color(field_border)
-            .bg(palette.field)
+            .bg(tokens.field)
             .when(!focused && error.is_none(), |el| {
-                el.hover(|style| style.border_color(palette.focus_border.opacity(0.7)))
+                el.hover(|style| style.border_color(tokens.line_strong))
             })
-            .px_3()
-            .when(body, |el| el.py_3())
+            .px(px(12.))
+            .when(body, |el| el.py(px(10.)))
             .child(
                 div()
                     .flex_1()
@@ -216,20 +181,17 @@ impl Editor<'_> {
             )
             .when(path, |el| {
                 let busy = self.form.choosing_path;
-                el.child(div().h(px(16.)).w(px(1.)).bg(palette.line)).child(
-                    button(
+                el.child(div().h(px(18.)).w(px(1.)).bg(tokens.line)).child(
+                    control(
                         if index == 2 {
                             "pick-program"
                         } else {
                             "pick-directory"
                         },
-                        "Browse…",
-                        &[],
                         palette,
-                        self.launcher,
                         cx,
                     )
-                    .h(px(24.))
+                    .h(px(26.))
                     .when_else(
                         busy,
                         |el| el.opacity(0.45).cursor_default(),
@@ -238,152 +200,170 @@ impl Editor<'_> {
                                 this.pick_script_path(index, window, cx)
                             }))
                         },
-                    ),
+                    )
+                    .child("Browse…"),
                 )
             });
-        let surface = if focused && error.is_none() {
-            surface
-                .with_animation(
-                    ("editor-focus", index),
-                    Animation::new(std::time::Duration::from_millis(120)),
-                    move |el, progress| {
-                        el.border_color(
-                            palette
-                                .line
-                                .blend(palette.focus_border.opacity(0.75 + 0.25 * progress)),
-                        )
-                    },
-                )
-                .into_any_element()
-        } else {
-            surface.into_any_element()
-        };
-        let helper = match (snippet, index) {
-            (true, 0) => "Use a name you’ll recognize in search.",
-            (true, 1) | (false, 1) => "A short alias for finding this entry in ANSA.",
-            (true, 2) => "Enter adds a tag. Ctrl+Backspace removes the last.",
-            (true, 3) => "Placeholders fill in values such as the date or clipboard text.",
-            (false, 2) => "Executable name or path. Ctrl+O opens the picker.",
-            (false, 3) => "Quote values containing spaces. Arguments are passed directly.",
-            (false, 4) => "Leave blank to inherit. Ctrl+O opens the picker.",
-            (_, _) => "",
-        };
-        div()
+
+        let mut field = div()
             .id(("editor-field", index))
+            .w_full()
             .flex()
-            .flex_col()
-            .min_w_0()
-            .gap_1()
-            .when_else(fill, |el| el.flex_1().min_h_0(), |el| el.flex_none())
+            .items_start()
+            .gap(px(24.))
+            .py(px(12.))
+            .border_b_1()
+            .border_color(tokens.line)
             .child(
                 div()
+                    .w(px(160.))
+                    .flex_none()
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .line_height(px(16.))
+                    .flex_col()
+                    .gap(px(2.))
+                    .pt(px(2.))
                     .child(
                         div()
-                            .text_size(px(12.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .child(self.form.field_labels()[index]),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(tokens.ink)
+                            .child(self.form.field_labels()[index])
+                            .when(optional, |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::NORMAL)
+                                        .text_color(tokens.faint)
+                                        .child("Optional"),
+                                )
+                            }),
                     )
-                    .when(optional, |el| {
-                        el.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(palette.theme.muted_text)
-                                .child("Optional"),
-                        )
-                    }),
-            )
-            .child(surface)
-            .when(tags && !self.form.tags.is_empty(), |el| {
-                el.child(self.tag_chips(cx))
-            })
-            .when(body, |el| {
-                el.child(
-                    div().flex().pt_1().child(
-                        button(
-                            "choose-placeholder",
-                            "Insert Placeholder",
-                            &["Ctrl", "K"],
-                            palette,
-                            self.launcher,
-                            cx,
-                        )
-                        .border_1()
-                        .border_color(palette.line)
-                        .bg(palette.footer)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_placeholder_picker(window, cx)
-                        })),
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .line_height(px(16.))
+                            .text_color(tokens.faint)
+                            .child(self.helper(index)),
                     ),
-                )
-            })
+            )
             .child(
                 div()
-                    .min_h(px(16.))
-                    .text_size(px(11.))
-                    .line_height(px(16.))
-                    .text_color(if error.is_some() {
-                        palette.theme.danger
-                    } else {
-                        palette.theme.muted_text
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(control_surface)
+                    .when(tags && !self.form.tags.is_empty(), |el| {
+                        el.child(self.tag_chips(cx))
                     })
-                    .child(error.cloned().unwrap_or_else(|| helper.to_owned())),
-            )
-            .when(!snippet && index == 4, |el| {
-                el.child(command_preview(self.form, palette))
-            })
+                    .when(body, |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.))
+                                .pt(px(2.))
+                                .children(ansa_snippets::PLACEHOLDER_NAMES.iter().enumerate().map(
+                                    |(placeholder_index, name)| {
+                                        let id = ("placeholder-chip", placeholder_index);
+                                        control(id, palette, cx)
+                                            .h(px(24.))
+                                            .px(px(8.))
+                                            .rounded(px(10.))
+                                            .border_1()
+                                            .border_color(tokens.line)
+                                            .bg(tokens.bg.opacity(0.0))
+                                            .font_family(visual::MONO)
+                                            .text_size(px(11.5))
+                                            .text_color(tokens.muted)
+                                            .child(format!("{{{name}}}"))
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.insert_placeholder(
+                                                    placeholder_index,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }))
+                                    },
+                                ))
+                                .child(
+                                    control("choose-placeholder", palette, cx)
+                                        .h(px(24.))
+                                        .px(px(8.))
+                                        .rounded(px(10.))
+                                        .border_1()
+                                        .border_color(tokens.line)
+                                        .bg(tokens.surface)
+                                        .text_size(px(11.5))
+                                        .text_color(tokens.muted)
+                                        .child("All placeholders…")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_placeholder_picker(window, cx)
+                                        })),
+                                ),
+                        )
+                    })
+                    .when(error.is_some(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(17.))
+                                .text_color(tokens.danger)
+                                .child(error.cloned().unwrap_or_default()),
+                        )
+                    })
+                    .when(!snippet && index == 4, |el| {
+                        el.child(command_preview(self.form, tokens))
+                    }),
+            );
+        field = field.child(div());
+        field
     }
 
     fn tag_chips(&self, cx: &mut Context<Launcher>) -> Stateful<Div> {
         let palette = self.palette;
+        let tokens = self.tokens;
         div()
             .id("snippet-tag-chips")
             .max_h(px(100.))
             .overflow_y_scroll()
             .flex()
             .flex_wrap()
-            .gap_1()
+            .gap(px(6.))
             .children(self.form.tags.iter().enumerate().map(|(index, tag)| {
                 control(("remove-snippet-tag", index), palette, cx)
-                    .h(px(24.))
-                    .px_0()
-                    .py_0()
-                    .max_w_full()
-                    .rounded(px(5.))
-                    .bg(palette.footer)
+                    .h(px(26.))
+                    .px(px(8.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(tokens.line)
+                    .bg(tokens.surface)
                     .cursor_pointer()
-                    .child(
-                        Tag::secondary()
-                            .outline()
-                            .h(px(24.))
-                            .max_w_full()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .py(px(0.))
-                            .rounded(px(5.))
-                            .border_1()
-                            .border_color(palette.line)
-                            .bg(gpui::transparent_black())
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(palette.theme.text)
-                            .child(div().min_w_0().truncate().child(tag.clone()))
-                            .child(div().flex_none().text_color(palette.subtle).child("×")),
-                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.remove_editor_tag(Some(index), window, cx)
                     }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .text_color(tokens.ink)
+                            .child(tag.clone())
+                            .child(div().text_color(tokens.faint).child("×")),
+                    )
             }))
     }
 }
 
-fn command_preview(form: &FeatureForm, palette: Palette) -> Div {
+fn command_preview(form: &FeatureForm, tokens: Tokens) -> Div {
     let program = form.values[2].trim();
     let preview = if program.is_empty() {
         "Choose a program to preview the command.".to_owned()
@@ -401,21 +381,24 @@ fn command_preview(form: &FeatureForm, palette: Palette) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap_2()
-        .pt_1()
+        .gap(px(6.))
+        .pt(px(4.))
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(crate::collection_surface::section(
-                    "Command Preview",
-                    palette,
-                ))
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(palette.theme.muted_text)
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(tokens.faint)
+                        .child("Command preview"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(tokens.faint)
                         .child("Direct execution"),
                 ),
         )
@@ -425,19 +408,19 @@ fn command_preview(form: &FeatureForm, palette: Palette) -> Div {
                 .min_h(px(36.))
                 .max_h(px(76.))
                 .overflow_y_scroll()
-                .rounded(px(7.))
+                .rounded(px(12.))
                 .border_1()
-                .border_color(palette.line)
-                .bg(palette.footer)
-                .px_3()
-                .py_2()
+                .border_color(tokens.line)
+                .bg(tokens.bg)
+                .px(px(12.))
+                .py(px(8.))
                 .font_family(visual::MONO)
                 .text_size(px(12.))
                 .line_height(px(19.))
                 .text_color(if program.is_empty() {
-                    palette.theme.muted_text
+                    tokens.muted
                 } else {
-                    palette.theme.text
+                    tokens.ink
                 })
                 .child(preview),
         )
@@ -449,6 +432,7 @@ fn picker(
     palette: Palette,
     cx: &mut Context<Launcher>,
 ) -> AnyElement {
+    let tokens = Tokens::new(palette);
     let descriptions = [
         "Current date",
         "Current time",
@@ -461,23 +445,24 @@ fn picker(
             .id("placeholder-picker")
             .track_focus(&launcher.actions_focus)
             .absolute()
-            .left(px(28.))
-            .bottom(px(54.))
-            .w(px(276.))
+            .left(px(200.))
+            .top(px(260.))
+            .w(px(280.))
             .occlude()
             .border_1()
-            .border_color(palette.line)
-            .rounded(px(8.))
-            .bg(palette.footer)
-            .p_1()
+            .border_color(tokens.line_strong)
+            .rounded(px(14.))
+            .bg(tokens.surface)
+            .shadow_lg()
+            .p(px(4.))
             .child(
                 div()
-                    .px_2()
-                    .py_1()
-                    .child(crate::collection_surface::section(
-                        "Insert Placeholder",
-                        palette,
-                    )),
+                    .px(px(8.))
+                    .py(px(5.))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(tokens.faint)
+                    .child("Insert placeholder"),
             )
             .children(
                 ansa_snippets::PLACEHOLDER_NAMES
@@ -488,43 +473,39 @@ fn picker(
                         ListItem::new(("placeholder-option", index))
                             .selected(index == selected)
                             .h(px(32.))
-                            .rounded(px(5.))
-                            .px_2()
+                            .rounded(px(10.))
+                            .px(px(8.))
                             .py(px(0.))
-                            .gap_2()
+                            .gap(px(8.))
                             .cursor_pointer()
                             .child(
                                 div()
                                     .w_full()
                                     .flex()
                                     .items_center()
-                                    .gap_2()
+                                    .gap(px(8.))
                                     .child(
                                         div()
                                             .font_family(visual::MONO)
-                                            .text_xs()
+                                            .text_size(px(12.))
+                                            .text_color(tokens.ink)
                                             .child(format!("{{{name}}}")),
                                     )
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_xs()
-                                            .text_color(palette.subtle)
+                                            .text_size(px(12.))
+                                            .text_color(tokens.faint)
                                             .child(description),
                                     )
                                     .when(index == selected, |el| {
-                                        el.child(icon(Icon::Right, 12., palette.subtle))
+                                        el.child(icon(Icon::Right, 12., tokens.muted))
                                     }),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.insert_placeholder(index, window, cx)
                             }))
                     }),
-            )
-            .with_animation(
-                "placeholder-reveal",
-                Animation::new(std::time::Duration::from_millis(120)),
-                |el, progress| el.opacity(0.8 + 0.2 * progress),
             ),
     )
     .with_priority(11)

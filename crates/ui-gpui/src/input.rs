@@ -46,21 +46,32 @@ impl Launcher {
         self.update_emoji();
         self.update_feature_mode(cx);
         self.warm_image_previews(cx);
-        if self.feature_search_input() == &self.collection_input
-            && let Some((kind, filter)) = crate::feature_mode::feature_prefix(query)
+        if let Some((kind, filter)) = crate::feature_mode::feature_prefix(query)
+            && self.local.mode.is_some()
         {
+            let catalog = matches!(
+                self.local.mode.as_ref(),
+                Some(crate::feature_mode::FeatureMode::Windows(mode)) if mode.catalog
+            );
+            let placeholder = match kind {
+                crate::feature_mode::FeatureKind::Clipboard => "Search copied items…",
+                crate::feature_mode::FeatureKind::Snippets => "Search snippets…",
+                crate::feature_mode::FeatureKind::Scripts => "Search scripts…",
+                crate::feature_mode::FeatureKind::Windows if catalog => "Search window layouts…",
+                crate::feature_mode::FeatureKind::Windows => "Search open windows…",
+            };
             self.collection_input.update(cx, |input, cx| {
-                input.set_placeholder(
-                    if kind == crate::feature_mode::FeatureKind::Snippets {
-                        "Search snippets…"
-                    } else {
-                        "Search script commands…"
-                    },
-                    cx,
-                );
+                input.set_placeholder(placeholder, cx);
                 input.set_value(filter, window, cx);
             });
             self.focus_feature_search(window, cx);
+        } else if self.local.mode.is_none() {
+            self.collection_input.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+            });
+            if self.collection_input.focus_handle(cx).is_focused(window) {
+                compat::focus(window, &self.input.focus_handle(cx), cx);
+            }
         }
         #[cfg(feature = "upstream-candidate")]
         {

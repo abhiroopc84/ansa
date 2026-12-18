@@ -9,9 +9,9 @@ use crate::*;
 use gpui_kit::component::list::ListItem;
 
 pub(crate) const LIST_INSET: f32 = 8.;
-const ROW_PADDING: f32 = 10.;
+const ROW_PADDING: f32 = 12.;
 const ROW_GAP: f32 = 12.;
-const ARTWORK_SIZE: f32 = 30.;
+const ARTWORK_SIZE: f32 = 28.;
 const CATEGORY_WIDTH: f32 = 80.;
 const ALIAS_WIDTH: f32 = 92.;
 
@@ -202,7 +202,7 @@ impl Launcher {
                 0.
             }
             + if pinned { 14. + 8. } else { 0. };
-        let text_width = (window.viewport_size().width - px(reserved)).max(px(0.));
+        let text_width = (crate::visual::panel_width(window) - px(reserved)).max(px(0.));
         let title = command.title.clone();
         #[cfg(feature = "upstream-candidate")]
         let label = match description.as_deref() {
@@ -295,9 +295,9 @@ impl Launcher {
                                         .w(text_width)
                                         .min_w_0()
                                         .truncate()
-                                        .text_size(px(11.))
-                                        .line_height(px(14.))
-                                        .text_color(palette.subtle)
+                                        .text_size(px(12.))
+                                        .line_height(px(16.))
+                                        .text_color(palette.subtle.opacity(0.85))
                                         .child(description),
                                 )
                             }),
@@ -337,7 +337,9 @@ impl Launcher {
             .aria_position_in_set(index);
         div()
             .id(SharedString::from(format!("result-row:{}", command.id)))
+            .relative()
             .h(px(row_height))
+            .w_full()
             .child(row)
     }
 }

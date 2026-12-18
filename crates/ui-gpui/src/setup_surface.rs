@@ -82,6 +82,11 @@ fn is_row(step: Step, control: Control) -> bool {
     }
 }
 
+/// Opaque canvas color behind the setup card.
+pub(crate) const fn canvas_color(light: bool) -> u32 {
+    if light { 0xf0f0f0 } else { 0x101010 }
+}
+
 impl Launcher {
     pub(crate) fn setup_surface(
         &self,
@@ -117,11 +122,7 @@ impl Launcher {
         } else {
             None
         };
-        let (canvas, surface) = if self.light {
-            (0xf0f0f0, 0xffffff)
-        } else {
-            (0x101010, 0x1a1a1a)
-        };
+        let surface = if self.light { 0xffffff } else { 0x1a1a1a };
 
         // One notice line: persisted recovery warnings and live host messages
         // share it instead of stacking one paragraph per source.
@@ -322,7 +323,7 @@ impl Launcher {
                     .mx(px(8.))
                     .px(px(INSET - 8.))
                     .py(px(0.))
-                    .rounded(px(10.))
+                    .rounded(px(14.))
                     .cursor_pointer()
                     .when_else(
                         selected,
@@ -478,7 +479,7 @@ impl Launcher {
             let focused_here = focused == Some(action);
             control(id, palette, cx)
                 .h(px(24.))
-                .rounded(px(6.))
+                .rounded(px(10.))
                 .px(px(8.))
                 .text_size(px(12.))
                 .text_color(if focused_here { text } else { muted })
@@ -513,7 +514,7 @@ impl Launcher {
                 el.child(
                     control("setup-close", palette, cx)
                         .h(px(24.))
-                        .rounded(px(6.))
+                        .rounded(px(10.))
                         .px(px(8.))
                         .text_size(px(12.))
                         .text_color(if focused_here { text } else { muted })
@@ -557,7 +558,7 @@ impl Launcher {
                     el.child(
                         control("setup-focused-action", palette, cx)
                             .h(px(24.))
-                            .rounded(px(6.))
+                            .rounded(px(10.))
                             .px(px(0.))
                             .text_color(text)
                             .accessibility_label(label)
@@ -652,8 +653,6 @@ impl Launcher {
             .font_family(visual::SANS)
             .relative()
             .size_full()
-            .rounded(px(visual::CORNER_RADIUS))
-            .bg(gpui::rgb(canvas))
             .flex()
             .items_center()
             .justify_center()

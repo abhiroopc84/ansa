@@ -49,6 +49,14 @@ pub struct LauncherPreferences {
     /// A single tap of the Windows key opens the launcher. Implemented with a
     /// low-level hook rather than `RegisterHotKey`, which cannot take the key.
     pub bare_win: bool,
+    /// Show the quick scope bar under the search header.
+    pub quick_bar: bool,
+    /// Quick bar items, individually toggleable from Settings.
+    pub quick_bar_clipboard: bool,
+    pub quick_bar_calculator: bool,
+    pub quick_bar_snippets: bool,
+    pub quick_bar_scripts: bool,
+    pub quick_bar_windows: bool,
 }
 
 impl Default for LauncherPreferences {
@@ -64,6 +72,12 @@ impl Default for LauncherPreferences {
             learn_usage: true,
             reset: RootReset::Immediate,
             bare_win: true,
+            quick_bar: true,
+            quick_bar_clipboard: true,
+            quick_bar_calculator: true,
+            quick_bar_snippets: true,
+            quick_bar_scripts: true,
+            quick_bar_windows: true,
         }
     }
 }

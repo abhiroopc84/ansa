@@ -8,7 +8,7 @@
 //! the shell does not need a new `CommandKind` for UI navigation. Global search
 //! still sees the same features through `ansa_alpha` providers.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,7 +34,7 @@ use gpui::{ClipboardItem, Context, Entity, Focusable, RenderImage, Window};
 use crate::compat;
 use crate::views::clipboard::{
     ClipboardAction, ClipboardKind, ClipboardMode, ClipboardPreview, ClipboardRow, ClipboardStatus,
-    ClipboardTypeFilter, ImagePreview,
+    ClipboardTypeFilter, ImagePreview, LinkPreview, LinkPreviewStatus,
 };
 use crate::views::scripts::{
     ScriptAction, ScriptConsoleEvent, ScriptIntent, ScriptRow, ScriptsMode,
@@ -327,30 +327,12 @@ pub(crate) enum FeatureKind {
 }
 
 impl FeatureKind {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Clipboard => "CLIPBOARD",
-            Self::Snippets => "SNIPPETS",
-            Self::Scripts => "SCRIPTS",
-            Self::Windows => "SWITCH WINDOWS",
-        }
-    }
-
     pub(crate) fn prefix(self) -> &'static str {
         match self {
             Self::Clipboard => "clipboard",
             Self::Snippets => "snippets",
             Self::Scripts => "scripts",
             Self::Windows => "windows",
-        }
-    }
-
-    pub(crate) fn primary_label(self) -> &'static str {
-        match self {
-            Self::Clipboard => "Insert",
-            Self::Snippets => "Insert",
-            Self::Scripts => "Run",
-            Self::Windows => "Focus",
         }
     }
 
@@ -616,6 +598,8 @@ pub(crate) struct LocalFeatures {
     image_previews: VecDeque<(u64, Option<Arc<RenderImage>>)>,
     image_preview_running: bool,
     image_preview_generation: u64,
+    link_cache: HashMap<String, LinkPreview>,
+    link_loading: HashSet<String>,
     pub(crate) snippets_attempted: bool,
     pub(crate) scripts_attempted: bool,
     pub(crate) clipboard_attempted: bool,
@@ -669,6 +653,8 @@ impl Default for LocalFeatures {
             image_previews: VecDeque::new(),
             image_preview_running: false,
             image_preview_generation: 0,
+            link_cache: HashMap::new(),
+            link_loading: HashSet::new(),
             snippets_attempted: false,
             scripts_attempted: false,
             clipboard_attempted: false,
@@ -685,6 +671,17 @@ pub(crate) fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs())
+}
+
+fn link_preview_from_metadata(metadata: crate::link_preview::LinkMetadata) -> LinkPreview {
+    LinkPreview {
+        title: metadata.title,
+        description: metadata.description,
+        site_name: metadata.site_name,
+        image: None,
+        favicon: None,
+        status: LinkPreviewStatus::Ready,
+    }
 }
 
 fn clipboard_rows(matches: &[ansa_clipboard::ClipboardMatch]) -> Vec<ClipboardRow> {
@@ -1187,6 +1184,7 @@ impl crate::Launcher {
         }
         if stored {
             self.load_clipboard_preview(cx);
+            self.prefetch_clipboard_links(cx);
             cx.notify();
         }
         self.warm_image_previews(cx);
@@ -1204,7 +1202,10 @@ impl crate::Launcher {
             None => {
                 if self.local.mode.is_some() {
                     self.leave_feature_mode();
-                    self.set_input_placeholder("Search apps and commands…", cx);
+                    self.set_input_placeholder(
+                        "Search apps, files, commands, or type = to calculate",
+                        cx,
+                    );
                 }
                 return;
             }
@@ -1221,7 +1222,7 @@ impl crate::Launcher {
             self.local.mode = Some(self.open_feature_mode(kind));
             #[cfg(windows)]
             self.update_window_catalog();
-            self.set_input_placeholder(feature_placeholder(kind), cx);
+            self.set_feature_placeholder(kind, catalog, cx);
             #[cfg(windows)]
             if kind == FeatureKind::Windows && !catalog {
                 self.load_window_snapshot(cx);
@@ -1263,14 +1264,10 @@ impl crate::Launcher {
     }
 
     pub(crate) fn feature_search_input(&self) -> &Entity<TextInput> {
-        // Let a typed singular prefix become plural (script → scripts) before
-        // moving focus to the collection filter.
-        let query = self.engine.query();
-        let collection = matches!(
-            self.local.mode,
-            Some(FeatureMode::Snippets(_) | FeatureMode::Scripts(_))
-        );
-        if collection && (query.contains(' ') || query.to_ascii_lowercase().ends_with('s')) {
+        // The root field owns the scope prefix; every feature surface filters
+        // through the shared visible search field so the scope chrome matches
+        // the reference instead of showing "clipboard " in the search line.
+        if self.local.mode.is_some() && !self.form_open() {
             &self.collection_input
         } else {
             &self.input
@@ -1281,18 +1278,131 @@ impl crate::Launcher {
         compat::focus(window, &self.feature_search_input().focus_handle(cx), cx);
     }
 
-    pub(crate) fn filter_collection(&mut self, query: &str) {
-        match self.local.mode.as_mut() {
-            Some(FeatureMode::Snippets(mode)) if mode.query() != query => mode.apply_query(query),
-            Some(FeatureMode::Scripts(mode)) if mode.query() != query => mode.apply_query(query),
-            _ => return,
+    pub(crate) fn filter_collection(&mut self, query: &str, cx: &mut Context<Self>) {
+        let kind = match self.local.mode.as_ref() {
+            Some(mode) => mode.kind(),
+            None => return,
+        };
+        match kind {
+            FeatureKind::Clipboard => {
+                let changed = matches!(
+                    self.local.mode.as_ref(),
+                    Some(FeatureMode::Clipboard(mode)) if mode.query() != query
+                );
+                if !changed {
+                    return;
+                }
+                let query = query.to_owned();
+                self.refresh_clipboard_rows(&query, cx);
+            }
+            FeatureKind::Snippets => {
+                let changed = matches!(
+                    self.local.mode.as_ref(),
+                    Some(FeatureMode::Snippets(mode)) if mode.query() != query
+                );
+                if !changed {
+                    return;
+                }
+                if let Some(FeatureMode::Snippets(mode)) = self.local.mode.as_mut() {
+                    mode.apply_query(query);
+                }
+                self.reveal_collection_selection();
+            }
+            FeatureKind::Scripts => {
+                let changed = matches!(
+                    self.local.mode.as_ref(),
+                    Some(FeatureMode::Scripts(mode)) if mode.query() != query
+                );
+                if !changed {
+                    return;
+                }
+                if let Some(FeatureMode::Scripts(mode)) = self.local.mode.as_mut() {
+                    mode.apply_query(query);
+                }
+                self.reveal_collection_selection();
+            }
+            FeatureKind::Windows => {
+                let changed = matches!(
+                    self.local.mode.as_ref(),
+                    Some(FeatureMode::Windows(mode)) if mode.query() != query
+                );
+                if !changed {
+                    return;
+                }
+                if let Some(FeatureMode::Windows(mode)) = self.local.mode.as_mut() {
+                    mode.apply_query(query);
+                }
+                self.reveal_collection_selection();
+            }
         }
-        self.reveal_collection_selection();
     }
 
     fn set_input_placeholder(&mut self, text: &'static str, cx: &mut Context<Self>) {
         self.input
             .update(cx, |input, cx| input.set_placeholder(text, cx));
+    }
+
+    fn set_feature_placeholder(
+        &mut self,
+        kind: FeatureKind,
+        catalog: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let placeholder = match kind {
+            FeatureKind::Clipboard => "Search copied items…",
+            FeatureKind::Snippets => "Search snippets…",
+            FeatureKind::Scripts => "Search scripts…",
+            FeatureKind::Windows if catalog => "Search window layouts…",
+            FeatureKind::Windows => "Search open windows…",
+        };
+        self.collection_input
+            .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+    }
+
+    /// Runs a snippet action from the visible action grid without opening the
+    /// command menu. Uses the same handlers and validation as the menu.
+    pub(crate) fn run_snippet_action(
+        &mut self,
+        action: SnippetMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_composing(cx) || !self.collection_ready(true) {
+            return;
+        }
+        self.local.snippet_menu = None;
+        self.execute_snippet_menu(action, window, cx);
+        cx.notify();
+    }
+
+    /// Runs a script action from the visible action grid.
+    pub(crate) fn run_script_action(
+        &mut self,
+        action: ScriptMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_composing(cx) || !self.collection_ready(false) {
+            return;
+        }
+        self.local.script_menu = None;
+        self.execute_script_menu(action, window, cx);
+        cx.notify();
+    }
+
+    /// Runs a clipboard action from the visible action grid.
+    pub(crate) fn run_clipboard_action(
+        &mut self,
+        action: ClipboardMenuAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_composing(cx) {
+            return;
+        }
+        self.local.clipboard_menu = None;
+        self.execute_clipboard_action(action, window, cx);
+        cx.notify();
     }
 
     fn open_feature_mode(&mut self, kind: FeatureKind) -> FeatureMode {
@@ -1526,6 +1636,17 @@ impl crate::Launcher {
             text = text.chars().take(MAX_CLIPBOARD_PREVIEW_CHARS).collect();
         }
         let words = text.split_whitespace().count();
+        let link_url = (row.kind == ClipboardKind::Link)
+            .then(|| url.clone().unwrap_or_default())
+            .filter(|value| !value.is_empty());
+        let cached = link_url
+            .as_ref()
+            .and_then(|value| self.local.link_cache.get(value).cloned());
+        let loading = link_url
+            .as_ref()
+            .is_some_and(|value| self.local.link_loading.contains(value));
+        let link = (row.kind == ClipboardKind::Link)
+            .then(|| cached.clone().unwrap_or_else(LinkPreview::loading));
         let preview = ClipboardPreview {
             kind: row.kind,
             text,
@@ -1540,10 +1661,155 @@ impl crate::Launcher {
             copy_count: row.copy_count,
             pinned: row.pinned,
             image: ImagePreview::Unavailable,
+            link,
         };
         if let Some(FeatureMode::Clipboard(mode)) = self.local.mode.as_mut() {
             mode.set_preview(Some(preview));
         }
+        if let Some(url) = link_url
+            && cached.is_none()
+            && !loading
+        {
+            self.start_link_preview_fetch(url, cx);
+        }
+        self.prefetch_visible_links(cx);
+    }
+
+    /// Warms OpenGraph data for the newest clipboard links even before the
+    /// Clipboard screen is opened, so its link cards render immediately.
+    pub(crate) fn prefetch_clipboard_links(&mut self, cx: &mut Context<Self>) {
+        if self.smoke_fixture {
+            return;
+        }
+        let urls: Vec<String> = self
+            .local
+            .clipboard
+            .as_mut()
+            .and_then(|service| service.search("", 80).ok())
+            .map(|matches| {
+                matches
+                    .into_iter()
+                    .filter_map(|hit| {
+                        (ClipboardKind::from_text(&hit.preview) == ClipboardKind::Link)
+                            .then(|| {
+                                hit.preview
+                                    .lines()
+                                    .next()
+                                    .unwrap_or_default()
+                                    .trim()
+                                    .to_owned()
+                            })
+                            .filter(|url| !url.is_empty())
+                    })
+                    .take(8)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for url in urls {
+            self.start_link_preview_fetch(url, cx);
+        }
+    }
+
+    /// Fetches a bounded set of visible link previews proactively, so the
+    /// OpenGraph card is already available when the user selects it.
+    fn prefetch_visible_links(&mut self, cx: &mut Context<Self>) {
+        let urls: Vec<String> = match self.local.mode.as_ref() {
+            Some(FeatureMode::Clipboard(mode)) => {
+                let mut urls = Vec::new();
+                if let Some(url) = mode
+                    .selected()
+                    .filter(|row| row.kind == ClipboardKind::Link)
+                    .and_then(|row| row.url.clone())
+                {
+                    urls.push(url);
+                }
+                for url in mode
+                    .visible_rows()
+                    .filter(|row| row.kind == ClipboardKind::Link)
+                    .filter_map(|row| row.url.clone())
+                {
+                    if urls.len() >= 8 {
+                        break;
+                    }
+                    if !urls.contains(&url) {
+                        urls.push(url);
+                    }
+                }
+                urls
+            }
+            _ => return,
+        };
+        for url in urls {
+            if self.local.link_loading.len() >= 8 {
+                break;
+            }
+            self.start_link_preview_fetch(url, cx);
+        }
+    }
+
+    fn cache_link_preview(&mut self, url: String, preview: LinkPreview) {
+        if self.local.link_cache.len() >= 32 {
+            self.local.link_cache.clear();
+        }
+        self.local.link_cache.insert(url, preview);
+    }
+
+    fn start_link_preview_fetch(&mut self, url: String, cx: &mut Context<Self>) {
+        if self.local.link_loading.contains(&url)
+            || self.local.link_cache.contains_key(&url)
+            || self.local.link_loading.len() >= 8
+        {
+            return;
+        }
+        self.local.link_loading.insert(url.clone());
+        let (sender, receiver) = async_channel::bounded(2);
+        let worker_url = url.clone();
+        std::thread::spawn(move || {
+            let mut send = |stage| {
+                let _ = sender.try_send(Ok(stage));
+            };
+            if let Err(error) = crate::link_preview::fetch(&worker_url, &mut send) {
+                let _ = sender.try_send(Err(error));
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while let Ok(result) = receiver.recv().await {
+                let _ = this.update(cx, |this, cx| {
+                    match result {
+                        Ok(crate::link_preview::LinkStage::Metadata(metadata)) => {
+                            this.cache_link_preview(
+                                url.clone(),
+                                link_preview_from_metadata(metadata),
+                            );
+                        }
+                        Ok(crate::link_preview::LinkStage::Images(images)) => {
+                            if let Some(preview) = this.local.link_cache.get_mut(&url) {
+                                preview.image = images.image;
+                                preview.favicon = images.favicon;
+                            }
+                        }
+                        Err(error) => {
+                            this.cache_link_preview(url.clone(), LinkPreview::failed(error));
+                        }
+                    }
+                    let selected_url = match this.local.mode.as_ref() {
+                        Some(FeatureMode::Clipboard(mode)) => {
+                            mode.selected().and_then(|row| row.url.clone())
+                        }
+                        _ => None,
+                    };
+                    if selected_url.as_deref() == Some(url.as_str()) {
+                        this.load_clipboard_preview(cx);
+                    }
+                    cx.notify();
+                });
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.local.link_loading.remove(&url);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn clear_image_previews(&mut self, cx: &mut Context<Self>) {
@@ -1592,6 +1858,7 @@ impl crate::Launcher {
                 copy_count: row.copy_count,
                 pinned: row.pinned,
                 image,
+                link: None,
             }));
         }
         self.warm_image_previews(cx);
@@ -2884,7 +3151,9 @@ impl crate::Launcher {
             (current + order.len() - 1) % order.len()
         }];
         let focus = form.focus;
-        if window.viewport_size().width < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH) {
+        if crate::visual::panel_width(window)
+            < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH)
+        {
             self.editor_scroll.scroll_to_item(
                 order
                     .iter()
@@ -3113,7 +3382,7 @@ impl crate::Launcher {
                 if !self.select_saved_collection_row(&saved_id) {
                     self.collection_input
                         .update(cx, |input, cx| input.clear(window, cx));
-                    self.filter_collection("");
+                    self.filter_collection("", cx);
                     self.select_saved_collection_row(&saved_id);
                 }
                 self.status = match form.kind {
@@ -3146,7 +3415,7 @@ impl crate::Launcher {
             if let Some(index) = field {
                 form.focus = index;
                 compat::focus(window, &self.form_inputs[index].focus_handle(cx), cx);
-                if window.viewport_size().width
+                if crate::visual::panel_width(window)
                     < gpui::px(crate::collection_editor::TWO_COLUMNS_WIDTH)
                     && let Some(position) =
                         form.tab_order().iter().position(|&field| field == index)
@@ -5370,15 +5639,6 @@ pub(crate) fn quote_arguments(arguments: &[String]) -> String {
 fn duplicate_name(name: &str, max_chars: usize) -> String {
     let prefix: String = name.chars().take(max_chars - " Copy".len()).collect();
     format!("{} Copy", prefix.trim_end())
-}
-
-fn feature_placeholder(kind: FeatureKind) -> &'static str {
-    match kind {
-        FeatureKind::Clipboard => "Type to filter entries…",
-        FeatureKind::Snippets => "Filter snippets…",
-        FeatureKind::Scripts => "Filter scripts…",
-        FeatureKind::Windows => "Filter windows…",
-    }
 }
 
 fn filter_match_label(filter: ClipboardTypeFilter) -> &'static str {

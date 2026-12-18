@@ -209,9 +209,9 @@ fn request_focus(
         this.native_host.position = match HasWindowHandle::window_handle(window) {
             Ok(handle) => this.native_host.lifecycle.position_macos(
                 handle,
-                f64::from(crate::home::WIDTH),
-                f64::from(this.launcher_height()),
-                f64::from(crate::home::EXPANDED_HEIGHT),
+                f64::from(crate::visual::with_gutter(crate::home::WIDTH)),
+                f64::from(crate::visual::with_gutter(this.launcher_height())),
+                f64::from(crate::visual::with_gutter(crate::home::EXPANDED_HEIGHT)),
             ),
             Err(_) => PositionOutcome::Unsupported("AppKit window handle unavailable"),
         };
@@ -260,9 +260,9 @@ pub(crate) fn reanchor_x11(this: &mut Launcher, window: &Window) {
     if let Err(error) = this.native_host.lifecycle.position_x11_launcher(
         crate::shell::LAUNCHER_APP_ID,
         work,
-        f64::from(crate::home::WIDTH) * scale,
-        f64::from(this.launcher_height()) * scale,
-        f64::from(crate::home::EXPANDED_HEIGHT) * scale,
+        f64::from(crate::visual::with_gutter(crate::home::WIDTH)) * scale,
+        f64::from(crate::visual::with_gutter(this.launcher_height())) * scale,
+        f64::from(crate::visual::with_gutter(crate::home::EXPANDED_HEIGHT)) * scale,
     ) {
         eprintln!("Launcher anchor: {error}");
     }

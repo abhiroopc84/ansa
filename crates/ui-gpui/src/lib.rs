@@ -15,7 +15,7 @@ use ansa_core::{
 };
 use ansa_domain::{BuiltinCommand, Command, CommandId, CommandKind};
 use ansa_platform_api::{AppEntry, LaunchOutcome, Platform};
-use ansa_ui_components::{Changed, EditRejected, TextInput, Theme, install_keybindings};
+use ansa_ui_components::{Changed, EditRejected, TextInput, install_keybindings};
 #[cfg(feature = "upstream-candidate")]
 use gpui::Role;
 use gpui::{
@@ -26,8 +26,8 @@ use gpui::{
 };
 use std::path::PathBuf;
 
-use launcher_view::{control, empty_state, icon_control};
-use visual::{Icon, Palette, icon, keys};
+use launcher_view::{control, icon_control};
+use visual::{Icon, Palette, icon};
 
 #[cfg(windows)]
 mod bare_win;
@@ -39,21 +39,27 @@ mod collection_surface;
 mod compat;
 mod component_theme;
 mod daily;
+mod design;
 mod dispatch;
 mod feature_mode;
 mod home;
 mod input;
 mod item_hotkeys;
+mod launcher_shadow;
 mod launcher_view;
+mod link_preview;
 mod navigation;
 mod recorder;
 mod result_groups;
 mod result_presentation;
 mod script_surface;
+mod settings_surface;
 mod setup_surface;
 mod shell;
+mod shell_view;
 mod snippet_surface;
 mod summon;
+mod surface_actions;
 mod views;
 mod visual;
 
@@ -143,7 +149,22 @@ actions!(
         SetupActivate,
         ToggleGlass,
         ToggleTheme,
-        ToggleHome
+        ToggleHome,
+        QuickEverything,
+        QuickClipboard,
+        QuickCalculator,
+        QuickSnippets,
+        QuickScripts,
+        QuickWindows,
+        OpenSettings,
+        ActSlot1,
+        ActSlot2,
+        ActSlot3,
+        ActSlot4,
+        SettingsNext,
+        SettingsPrevious,
+        SettingsActivate,
+        SettingsBack
     ]
 );
 

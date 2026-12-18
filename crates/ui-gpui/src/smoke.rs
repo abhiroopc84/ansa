@@ -287,6 +287,12 @@ fn step(
                     "Native frosted backdrop unavailable: {reason}"
                 );
                 println!("Ansa appearance smoke: opaque fallback ({reason})");
+            } else if std::env::args().any(|arg| arg == "--opaque") {
+                assert!(
+                    !this.glass,
+                    "both toggles must retain the requested opaque appearance"
+                );
+                println!("Ansa appearance smoke: opaque appearance retained across both toggles");
             } else {
                 assert!(
                     this.glass,
@@ -1201,7 +1207,7 @@ fn home_geometry_step(
     // The anchor is the top-left of the frame captured when the launcher was
     // placed from the expanded height. Every stage asserts it is unchanged, so a
     // resize that re-centres either presentation fails immediately.
-    use crate::home::{EXPANDED_HEIGHT, HOME_MIN_HEIGHT, Presentation};
+    use crate::home::{EXPANDED_HEIGHT, Presentation};
     window.on_next_frame(move |window, cx| {
         let this = view.read(cx);
         let bounds = native_geometry(this);
@@ -1256,24 +1262,12 @@ fn home_geometry_step(
                 key("down", window, cx);
             }
             3 => {
-                // Down Arrow opens Home, whose frame is content-aware: never
-                // shorter than the compact minimum and never taller than the
-                // standard expanded class.
+                // Down Arrow opens Home at the fixed expanded height so the list,
+                // preview and action grid never collapse into a cramped strip.
                 assert_eq!(presentation, Presentation::Expanded);
                 assert_eq!(this.home.manual, Some(true));
                 assert_eq!(this.engine.selected_index(), Some(0));
-                let slots = this.result_slots().len();
-                let expected = (crate::home::HEADER_HEIGHT
-                    + crate::home::FOOTER_HEIGHT
-                    + this.list_top_inset()
-                    + crate::views::results::LIST_INSET
-                    + slots as f32 * this.results_row_height())
-                .clamp(HOME_MIN_HEIGHT, EXPANDED_HEIGHT);
-                assert!(
-                    (logical - expected).abs() < 0.5,
-                    "home height {logical} is not sized to its {slots} slots"
-                );
-                assert!((HOME_MIN_HEIGHT..=EXPANDED_HEIGHT).contains(&logical));
+                assert_eq!(logical, EXPANDED_HEIGHT);
                 key("down", window, cx);
                 key("down", window, cx);
                 key("ctrl-shift-h", window, cx);
@@ -1287,15 +1281,10 @@ fn home_geometry_step(
                 key("ctrl-k", window, cx);
             }
             5 => {
-                // The Action Panel is an expansion reason of its own, but it only
-                // needs the frame tall enough to hold the overlay — it must not
-                // stretch Home to the standard expanded class.
+                // The Action Panel opens over the fixed expanded Home height.
                 assert!(this.panel.is_some());
                 assert_eq!(presentation, Presentation::Expanded);
-                assert!(
-                    (HOME_MIN_HEIGHT..=EXPANDED_HEIGHT).contains(&logical),
-                    "panel opened a {logical} px frame"
-                );
+                assert_eq!(logical, EXPANDED_HEIGHT);
                 assert!(
                     logical >= this.panel_height_hint(),
                     "panel overlay ({}) does not fit in {logical} px",

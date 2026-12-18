@@ -4,14 +4,19 @@
 //! in `ansa-clipboard` and `feature_mode`. The surface reads only the bounded
 //! projection already loaded by the shell, never the store on the render path.
 
+use crate::design::{
+    self, Tokens, action_area, action_button, empty_message, preview_column, split_layout, tile_box,
+};
 use crate::feature_mode::{FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS};
+use crate::surface_actions::clipboard_actions;
 use crate::views::clipboard::{
     ClipboardKind, ClipboardPreview, ClipboardRow, ClipboardTypeFilter, ImagePreview, copied_label,
     day_label,
 };
-use crate::visual::tile;
 use crate::*;
-use gpui::{AnyElement, Div, ObjectFit, deferred, img};
+use gpui::{
+    AnyElement, Div, Image as GpuiImage, ImageFormat as GpuiImageFormat, ObjectFit, deferred, img,
+};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::{FocusableExt as _, Sizable as _};
@@ -35,79 +40,71 @@ fn type_label(kind: ClipboardKind) -> &'static str {
     kind.label()
 }
 
-fn link_domain(url: &str) -> String {
-    let authority = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = authority.split(['/', '?', '#']).next().unwrap_or("");
-    // Display the destination, omitting URL user info.
-    authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host)
-        .to_owned()
-}
-
-fn info_row(label: &str, value: impl Into<SharedString>, theme: Theme) -> Div {
-    info_value_row(
-        label,
-        div()
-            .text_xs()
-            .text_color(theme.text)
-            .truncate()
-            .child(value.into()),
-        theme,
-    )
-}
-
-fn info_value_row(label: &str, value: impl IntoElement, theme: Theme) -> Div {
+fn meta_row(label: impl Into<SharedString>, value: impl IntoElement, tokens: Tokens) -> Div {
     div()
         .w_full()
         .flex()
         .items_center()
         .justify_between()
-        .gap_4()
-        .py(px(7.))
-        .border_b_1()
-        .border_color(theme.border.opacity(0.45))
+        .gap(px(16.))
+        .py(px(3.))
         .child(
             div()
-                .text_xs()
-                .text_color(theme.muted_text)
-                .child(label.to_owned()),
+                .flex_none()
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(tokens.faint)
+                .child(label.into()),
         )
         .child(value)
 }
 
-/// The “All Types” dropdown shown at the right of the clipboard header.
+fn meta_value(value: impl Into<SharedString>, tokens: Tokens) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_size(px(12.))
+        .line_height(px(18.))
+        .text_color(tokens.muted)
+        .child(value.into())
+}
+
+/// The "All Types" dropdown shown at the right of the clipboard header.
 pub(crate) fn header_dropdown(
     launcher: &Launcher,
     palette: Palette,
     cx: &mut Context<Launcher>,
 ) -> Div {
-    let theme = palette.theme;
+    let tokens = Tokens::new(palette);
     let filter = launcher
         .clipboard_type_filter()
         .unwrap_or(ClipboardTypeFilter::All);
     let open = launcher.clipboard_type_open();
     let variant = ButtonCustomVariant::new(cx)
-        .color(if open { theme.accent } else { theme.border })
-        .foreground(theme.text)
-        .hover(theme.surface_raised)
-        .active(theme.surface_raised)
+        .color(if open {
+            tokens.raised
+        } else {
+            tokens.bg.opacity(0.0)
+        })
+        .foreground(if open { tokens.ink } else { tokens.muted })
+        .hover(tokens.raised)
+        .hover_foreground(tokens.ink)
+        .active(tokens.raised)
         .shadow(false);
     let button = Button::new("clipboard-type")
         .custom(variant)
         .small()
-        .h(px(34.))
-        .px_3()
-        .rounded(px(7.))
-        .border_1()
-        .border_color(if open { theme.accent } else { theme.border })
+        .h(px(28.))
+        .px(px(8.))
+        .rounded(px(10.))
+        .border_0()
         .bg(if open {
-            theme.surface_raised
+            tokens.raised
         } else {
-            theme.surface
+            tokens.bg.opacity(0.0)
         })
-        .text_xs()
-        .text_color(theme.text)
+        .text_color(if open { tokens.ink } else { tokens.muted })
+        .text_size(px(12.))
         .cursor_pointer()
         .focus_ring(false)
         .tab_stop(false)
@@ -120,24 +117,24 @@ pub(crate) fn header_dropdown(
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap_2()
-                .text_xs()
-                .text_color(theme.text)
-                .child(icon(Icon::Layers, 14., palette.subtle))
+                .gap(px(6.))
+                .text_size(px(12.))
+                .text_color(if open { tokens.ink } else { tokens.muted })
+                .child(icon(Icon::Layers, 14., tokens.faint))
                 .child(filter.label())
-                .child(icon(Icon::ChevronDown, 12., palette.subtle)),
+                .child(icon(Icon::ChevronDown, 12., tokens.faint)),
         );
     let menu = div()
         .id("clipboard-type-menu")
         .absolute()
         .top(px(40.))
         .right_0()
-        .w(px(164.))
-        .rounded(px(8.))
+        .w(px(168.))
+        .rounded(px(12.))
         .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface_raised)
-        .p_1()
+        .border_color(tokens.line_strong)
+        .bg(tokens.surface)
+        .p(px(4.))
         .occlude()
         .children(
             [
@@ -155,10 +152,11 @@ pub(crate) fn header_dropdown(
                     candidate.label()
                 )))
                 .selected(selected)
-                .px_2()
-                .py_2()
-                .rounded(px(6.))
-                .text_xs()
+                .h(px(30.))
+                .px(px(10.))
+                .py(px(0.))
+                .rounded(px(10.))
+                .text_size(px(12.5))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_clipboard_type_filter(candidate, cx);
@@ -172,7 +170,7 @@ pub(crate) fn header_dropdown(
                         .justify_between()
                         .child(candidate.label())
                         .when(selected, |el| {
-                            el.child(icon(Icon::Right, 12., theme.accent))
+                            el.child(icon(Icon::Right, 12., tokens.accent))
                         }),
                 )
             }),
@@ -185,13 +183,14 @@ pub(crate) fn header_dropdown(
         .when(open, |el| el.child(deferred(menu).with_priority(10)))
 }
 
-/// Full split body: grouped list on the left, preview + Information on the right.
+/// Full split body: grouped list on the left, preview + metadata + actions right.
 pub(crate) fn body(
     launcher: &Launcher,
     palette: Palette,
     window: &mut Window,
     cx: &mut Context<Launcher>,
 ) -> Div {
+    let tokens = Tokens::new(palette);
     let theme = palette.theme;
     let Some(FeatureMode::Clipboard(mode)) = launcher.local.mode.as_ref() else {
         return div();
@@ -214,62 +213,97 @@ pub(crate) fn body(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .py_1()
+        .py(px(4.))
         .children({
             let mut children = Vec::new();
-            let mut last_day: Option<String> = None;
+            let mut last_group: Option<String> = None;
             for (index, row) in rows.iter().enumerate() {
                 let day = day_label(row.captured_at, now);
-                if last_day.as_deref() != Some(day.as_str()) {
-                    children.push(
-                        div()
-                            .px_4()
-                            .pt(px(10.))
-                            .pb_1()
-                            .text_xs()
-                            .text_color(theme.muted_text)
-                            .child(day.clone())
-                            .into_any_element(),
-                    );
-                    last_day = Some(day);
+                let group = if row.pinned { "Pinned".to_owned() } else { day };
+                if last_group.as_deref() != Some(group.as_str()) {
+                    children.push(design::group_label(group.clone(), tokens).into_any_element());
+                    last_group = Some(group);
                 }
                 let selected = selected_id == Some(row.id);
                 let glyph = type_icon(row.kind);
+                let subtitle = format!(
+                    "{} · {}",
+                    row.source
+                        .as_ref()
+                        .map_or("Unknown source", ansa_clipboard::SourceApp::name),
+                    copied_label(row.captured_at, now)
+                );
                 let row_id = SharedString::from(format!("clipboard-row:{}", row.id));
                 children.push(
-                    ListItem::new(row_id)
-                        .selected(selected)
-                        .mx_2()
-                        .h(px(34.))
-                        .py(px(0.))
-                        .px_3()
-                        .rounded(px(7.))
-                        .text_sm()
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_feature_row(index, cx);
-                            crate::compat::focus(window, &this.input.focus_handle(cx), cx);
-                            cx.notify();
-                        }))
+                    div()
+                        .id(SharedString::from(format!("clipboard-row-wrap:{}", row.id)))
+                        .relative()
+                        .w_full()
+                        .px(px(8.))
+                        .when(selected, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .left(px(8.))
+                                    .top(px(13.))
+                                    .bottom(px(13.))
+                                    .w(px(2.))
+                                    .rounded(px(1.))
+                                    .bg(theme.accent),
+                            )
+                        })
                         .child(
-                            div()
+                            ListItem::new(row_id)
+                                .selected(selected)
+                                .h(px(50.))
                                 .w_full()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .child(icon(
-                                    glyph,
-                                    15.,
-                                    if selected {
-                                        theme.accent
-                                    } else {
-                                        palette.subtle
-                                    },
-                                ))
-                                .child(div().flex_1().min_w_0().truncate().child(row.label.clone()))
-                                .when(row.pinned, |el| {
-                                    el.child(icon(Icon::Pin, 12., palette.subtle))
-                                }),
+                                .px(px(12.))
+                                .py(px(0.))
+                                .rounded(px(12.))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select_feature_row(index, cx);
+                                    crate::compat::focus(
+                                        window,
+                                        &this.collection_input.focus_handle(cx),
+                                        cx,
+                                    );
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(12.))
+                                        .child(tile_box(glyph, 28., tokens))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .child(
+                                                    div()
+                                                        .truncate()
+                                                        .text_size(px(14.))
+                                                        .line_height(px(19.))
+                                                        .text_color(tokens.ink)
+                                                        .child(row.label.clone()),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .truncate()
+                                                        .text_size(px(12.))
+                                                        .line_height(px(16.))
+                                                        .text_color(tokens.faint)
+                                                        .child(subtitle),
+                                                ),
+                                        )
+                                        .when(row.pinned, |el| {
+                                            el.child(icon(Icon::Pin, 13., tokens.accent))
+                                        }),
+                                ),
                         )
                         .into_any_element(),
                 );
@@ -277,63 +311,76 @@ pub(crate) fn body(
             children
         });
 
-    let empty = rows.is_empty().then(|| {
-        empty_state(
-            match filter {
-                ClipboardTypeFilter::Image => Icon::Image,
-                ClipboardTypeFilter::Files => Icon::ClipboardFile,
-                ClipboardTypeFilter::Link => Icon::Link,
-                _ => result_presentation::feature(ansa_domain::SearchRole::ClipboardHistory).glyph,
-            },
-            "No clipboard entries",
-            empty_hint,
-            palette,
-        )
-    });
+    let empty = rows
+        .is_empty()
+        .then(|| empty_message("No clipboard entries", empty_hint, tokens));
 
     let left = div()
-        .w(px(292.))
-        .flex_none()
-        .h_full()
-        .border_r_1()
-        .border_color(theme.border)
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .when_some(empty, |el, node| el.child(node))
         .when(!rows.is_empty(), |el| el.child(list));
 
-    let right = div()
+    let preview_node = preview_and_metadata(launcher, preview.as_ref(), tokens, now, window, cx);
+
+    let actions: Vec<_> = clipboard_actions(launcher)
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let action = item.action;
+            action_button(
+                ("clipboard-grid-action", index),
+                index,
+                item.label,
+                item.glyph,
+                index == 0,
+                item.danger,
+                tokens,
+                cx,
+                cx.listener(move |this, _, window, cx| {
+                    this.run_clipboard_action(action, window, cx);
+                }),
+            )
+        })
+        .collect();
+    let actions = (!actions.is_empty()).then(|| action_area(tokens, actions, cx));
+
+    let right = preview_column(preview_node, actions)
         .relative()
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .flex()
-        .flex_col()
-        .justify_between()
-        .child(preview_pane(preview.as_ref(), palette))
-        .child(information(
-            launcher,
-            preview.as_ref(),
-            palette,
-            now,
-            window,
-            cx,
-        ))
         .when(launcher.clipboard_menu_open(), |el| {
             el.child(deferred(action_menu(launcher, palette, cx)).with_priority(11))
         });
 
-    div()
-        .flex_1()
-        .min_h_0()
-        .h_full()
-        .flex()
-        .child(left)
-        .child(right)
+    split_layout(left, right, tokens.line).min_h_0().h_full()
 }
 
-fn preview_pane(preview: Option<&ClipboardPreview>, palette: Palette) -> Div {
-    let theme = palette.theme;
+fn preview_and_metadata(
+    launcher: &Launcher,
+    preview: Option<&ClipboardPreview>,
+    tokens: Tokens,
+    now: u64,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(preview_pane(preview, tokens)),
+        )
+        .child(information(launcher, preview, tokens, now, window, cx))
+}
+
+fn preview_pane(preview: Option<&ClipboardPreview>, tokens: Tokens) -> Div {
     let Some(preview) = preview else {
         return div()
             .flex_1()
@@ -343,8 +390,8 @@ fn preview_pane(preview: Option<&ClipboardPreview>, palette: Palette) -> Div {
             .justify_center()
             .child(
                 div()
-                    .text_sm()
-                    .text_color(theme.muted_text)
+                    .text_size(px(13.))
+                    .text_color(tokens.muted)
                     .child("Select an entry to preview it"),
             );
     };
@@ -355,69 +402,66 @@ fn preview_pane(preview: Option<&ClipboardPreview>, palette: Palette) -> Div {
             .min_h_0()
             .min_w_0()
             .overflow_y_scroll()
-            .p_5()
+            .p(px(20.))
             .font_family(visual::MONO)
             .text_size(px(13.))
             .line_height(px(21.))
-            .text_color(theme.text)
+            .text_color(tokens.ink)
             .child(preview.text.clone())
             .into_any_element(),
         ClipboardKind::Link => {
-            let url = preview
-                .url
-                .clone()
-                .unwrap_or_else(|| preview.text.lines().next().unwrap_or_default().to_owned());
-            let domain = link_domain(&url);
+            let link = preview.link.as_ref();
+            let banner: AnyElement = if let Some(image) = link.and_then(|link| link.image.as_ref())
+            {
+                div()
+                    .w_full()
+                    .h(px(230.))
+                    .overflow_hidden()
+                    .rounded(px(16.))
+                    .child(
+                        img(std::sync::Arc::new(GpuiImage::from_bytes(
+                            GpuiImageFormat::Png,
+                            image.png.clone(),
+                        )))
+                        .size_full()
+                        .rounded(px(16.))
+                        .object_fit(ObjectFit::Cover),
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .w_full()
+                    .h(px(150.))
+                    .rounded(px(16.))
+                    .bg(gpui::linear_gradient(
+                        135.,
+                        gpui::linear_color_stop(tokens.accent.opacity(0.30), 0.),
+                        gpui::linear_color_stop(tokens.surface, 1.),
+                    ))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(tile_box(Icon::Link, 40., tokens))
+                    .into_any_element()
+            };
             div()
                 .id("clipboard-link-preview")
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
                 .overflow_y_scroll()
-                .p_2()
+                .p(px(16.))
                 .flex()
                 .flex_col()
-                .items_center()
-                .justify_center()
                 .child(
                     div()
                         .w_full()
-                        .max_w(px(448.))
-                        .rounded(px(12.))
+                        .rounded(px(16.))
                         .overflow_hidden()
-                        .bg(theme.surface)
+                        .bg(tokens.surface)
                         .border_1()
-                        .border_color(theme.border)
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(72.))
-                                .bg(gpui::linear_gradient(
-                                    135.,
-                                    gpui::linear_color_stop(theme.accent.opacity(0.35), 0.),
-                                    gpui::linear_color_stop(theme.surface_raised, 1.),
-                                ))
-                                .flex()
-                                .items_end()
-                                .px_4()
-                                .pb_3()
-                                .child(tile(Icon::Link, 40., palette)),
-                        )
-                        .child(
-                            div()
-                                .p_3()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(div().text_size(px(20.)).truncate().child(domain))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_text)
-                                        .truncate()
-                                        .child(url),
-                                ),
-                        ),
+                        .border_color(tokens.line)
+                        .child(banner),
                 )
                 .into_any_element()
         }
@@ -427,19 +471,19 @@ fn preview_pane(preview: Option<&ClipboardPreview>, palette: Palette) -> Div {
                     .max_w(px(440.))
                     .max_h(px(230.))
                     .object_fit(ObjectFit::Contain)
-                    .rounded(px(8.))
+                    .rounded(px(12.))
                     .into_any_element(),
-                ImagePreview::Pending => tile(Icon::Image, 48., palette).into_any_element(),
+                ImagePreview::Pending => tile_box(Icon::Image, 48., tokens).into_any_element(),
                 ImagePreview::Unavailable => div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_3()
-                    .child(tile(Icon::Image, 48., palette))
+                    .gap(px(12.))
+                    .child(tile_box(Icon::Image, 48., tokens))
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(theme.muted_text)
+                            .text_size(px(13.))
+                            .text_color(tokens.muted)
                             .child("Image preview is unavailable."),
                     )
                     .into_any_element(),
@@ -450,7 +494,7 @@ fn preview_pane(preview: Option<&ClipboardPreview>, palette: Palette) -> Div {
                 .min_h_0()
                 .min_w_0()
                 .overflow_y_scroll()
-                .p_3()
+                .p(px(12.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -520,9 +564,6 @@ fn source_entry_matches(source: &ansa_clipboard::SourceApp, entry: &AppEntry) ->
         else {
             return false;
         };
-        // Display matching uses the bounded executable name. The caller rejects
-        // the match when several catalog entries share it but have different
-        // targets, so a same-named app cannot lend its title or icon.
         #[cfg(windows)]
         {
             std::path::Path::new(filename)
@@ -544,12 +585,11 @@ fn source_entry_matches(source: &ansa_clipboard::SourceApp, entry: &AppEntry) ->
 fn information(
     launcher: &Launcher,
     preview: Option<&ClipboardPreview>,
-    palette: Palette,
+    tokens: Tokens,
     now: u64,
     window: &mut Window,
     cx: &mut Context<Launcher>,
 ) -> AnyElement {
-    let theme = palette.theme;
     let mut rows: Vec<Div> = Vec::new();
     if let Some(preview) = preview {
         let source = preview.source.as_ref().filter(|source| {
@@ -582,83 +622,87 @@ fn information(
             let artwork = crate::visual::inline_app_icon(
                 icon_source.as_deref(),
                 &launcher.data_dir.join("icons"),
-                theme.muted_text,
+                tokens.muted,
                 window,
                 cx,
             );
-            rows.push(info_value_row(
-                "Source",
+            rows.push(meta_row(
+                "From",
                 div()
                     .flex()
                     .min_w_0()
-                    .h(px(16.))
                     .items_center()
+                    .justify_end()
                     .gap(px(6.))
                     .child(artwork)
-                    .child(
-                        div()
-                            .text_xs()
-                            .line_height(px(16.))
-                            .text_color(theme.text)
-                            .truncate()
-                            .child(name.to_owned()),
-                    ),
-                theme,
+                    .child(meta_value(name.to_owned(), tokens)),
+                tokens,
             ));
         } else {
-            rows.push(info_value_row(
-                "Source",
-                icon(Icon::App, 16., theme.muted_text),
-                theme,
-            ));
+            rows.push(meta_row("From", icon(Icon::App, 16., tokens.muted), tokens));
         }
-        rows.push(info_row("Type", type_label(preview.kind), theme));
+        rows.push(meta_row(
+            "Type",
+            meta_value(type_label(preview.kind), tokens),
+            tokens,
+        ));
         if preview.kind != ClipboardKind::Image {
-            rows.push(info_row(
+            rows.push(meta_row(
                 "Characters",
-                preview.characters.to_string(),
-                theme,
+                meta_value(preview.characters.to_string(), tokens),
+                tokens,
             ));
-            rows.push(info_row("Words", preview.words.to_string(), theme));
+            rows.push(meta_row(
+                "Words",
+                meta_value(preview.words.to_string(), tokens),
+                tokens,
+            ));
         }
         if let Some((width, height)) = preview.dimensions {
-            rows.push(info_row("Dimensions", format!("{width}×{height}"), theme));
+            rows.push(meta_row(
+                "Dimensions",
+                meta_value(format!("{width}×{height}"), tokens),
+                tokens,
+            ));
         }
         if preview.kind == ClipboardKind::Link {
             let url = preview
                 .url
                 .clone()
                 .unwrap_or_else(|| preview.text.lines().next().unwrap_or_default().to_owned());
-            rows.push(info_row("URL", url, theme));
+            rows.push(meta_row("URL", meta_value(url, tokens), tokens));
         }
         if preview.copy_count > 1 {
-            rows.push(info_row(
+            rows.push(meta_row(
                 "Times copied",
-                preview.copy_count.to_string(),
-                theme,
+                meta_value(preview.copy_count.to_string(), tokens),
+                tokens,
             ));
-            rows.push(info_row(
+            rows.push(meta_row(
                 "Last copied",
-                copied_label(preview.last_copied_at, now),
-                theme,
+                meta_value(copied_label(preview.last_copied_at, now), tokens),
+                tokens,
             ));
-            rows.push(info_row(
+            rows.push(meta_row(
                 "First copied",
-                copied_label(preview.first_copied_at, now),
-                theme,
+                meta_value(copied_label(preview.first_copied_at, now), tokens),
+                tokens,
             ));
         } else {
-            rows.push(info_row(
+            rows.push(meta_row(
                 "Copied",
-                day_label(preview.first_copied_at, now),
-                theme,
+                meta_value(copied_label(preview.first_copied_at, now), tokens),
+                tokens,
             ));
         }
         if preview.truncated {
-            rows.push(info_row(
+            rows.push(meta_row(
                 "Preview",
-                format!("truncated at {MAX_CLIPBOARD_PREVIEW_CHARS} characters"),
-                theme,
+                meta_value(
+                    format!("truncated at {MAX_CLIPBOARD_PREVIEW_CHARS} characters"),
+                    tokens,
+                ),
+                tokens,
             ));
         }
     }
@@ -669,53 +713,48 @@ fn information(
         .flex_none()
         .flex()
         .flex_col()
-        .max_h(px(
-            if preview.is_some_and(|preview| preview.copy_count > 1) {
-                252.
-            } else {
-                180.
-            },
-        ))
+        .max_h(px(190.))
         .overflow_y_scroll()
         .border_t_1()
-        .border_color(theme.border)
-        .px_5()
-        .pb_3()
-        .child(
-            div()
-                .pt_3()
-                .pb_1()
-                .text_xs()
-                .text_color(theme.muted_text)
-                .child("Information"),
-        )
+        .border_color(tokens.line)
+        .px(px(24.))
+        .py(px(12.))
+        .when(rows.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(tokens.faint)
+                    .child("No entry selected"),
+            )
+        })
         .children(rows)
         .into_any_element()
 }
 
 fn action_menu(launcher: &Launcher, palette: Palette, cx: &mut Context<Launcher>) -> AnyElement {
-    let theme = palette.theme;
+    let tokens = Tokens::new(palette);
     let items = launcher.clipboard_menu_items();
     let selected = launcher.local.clipboard_menu.unwrap_or(0);
     div()
         .id("clipboard-actions")
         .absolute()
-        .top(px(8.))
-        .right(px(8.))
+        .bottom(px(8.))
+        .right(px(16.))
         .w(px(224.))
-        .rounded(px(9.))
+        .rounded(px(14.))
         .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface_raised)
-        .p_1()
+        .border_color(tokens.line_strong)
+        .bg(tokens.surface)
+        .p(px(4.))
         .occlude()
         .child(
             div()
-                .px_2()
-                .py_1()
-                .text_xs()
-                .text_color(theme.muted_text)
-                .child("Actions"),
+                .px(px(8.))
+                .py(px(4.))
+                .text_size(px(11.5))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(tokens.faint)
+                .child("All actions"),
         )
         .children(
             items
@@ -725,10 +764,11 @@ fn action_menu(launcher: &Launcher, palette: Palette, cx: &mut Context<Launcher>
                     let selected = index == selected;
                     ListItem::new(SharedString::from(format!("clipboard-action:{index}")))
                         .selected(selected)
-                        .px_2()
-                        .py_2()
-                        .rounded(px(6.))
-                        .text_xs()
+                        .h(px(32.))
+                        .px(px(8.))
+                        .py(px(0.))
+                        .rounded(px(10.))
+                        .text_size(px(13.))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.local.clipboard_menu = Some(index);
@@ -743,105 +783,12 @@ fn action_menu(launcher: &Launcher, palette: Palette, cx: &mut Context<Launcher>
                                 .justify_between()
                                 .child(label)
                                 .when(selected, |el| {
-                                    el.child(icon(Icon::Right, 12., theme.accent))
+                                    el.child(icon(Icon::Right, 12., tokens.accent))
                                 }),
                         )
                 }),
         )
         .into_any_element()
-}
-
-/// Clipboard-specific footer with copy and action hints.
-pub(crate) fn footer(launcher: &Launcher, palette: Palette, cx: &mut Context<Launcher>) -> Div {
-    let theme = palette.theme;
-    let status = match launcher.local.mode.as_ref() {
-        Some(FeatureMode::Clipboard(mode)) => match mode.status() {
-            crate::views::clipboard::ClipboardStatus::Message(message) => Some(message.clone()),
-            _ => None,
-        },
-        _ => None,
-    };
-    let paste = control("clipboard-paste", palette, cx)
-        .cursor_pointer()
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.feature_activate(window, cx);
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text)
-                        .child("Copy and Close"),
-                )
-                .child(keys(&["↵"], palette)),
-        );
-    let actions = control("clipboard-actions-button", palette, cx)
-        .cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.toggle_clipboard_menu();
-            cx.notify();
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().text_xs().text_color(theme.text).child("Actions"))
-                .child(keys(&["Ctrl", "K"], palette)),
-        );
-
-    div()
-        .h(px(42.))
-        .flex_none()
-        .px_3()
-        .bg(if launcher.glass {
-            palette.footer.opacity(0.70)
-        } else {
-            palette.footer
-        })
-        .border_t_1()
-        .border_color(theme.border)
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(icon(
-                    result_presentation::feature(ansa_domain::SearchRole::ClipboardHistory).glyph,
-                    16.,
-                    palette.subtle,
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.text)
-                        .child("Clipboard History"),
-                )
-                .when_some(status, |el, status| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_text)
-                            .truncate()
-                            .child(status),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(paste)
-                .child(actions),
-        )
 }
 
 #[cfg(test)]

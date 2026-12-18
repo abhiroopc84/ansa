@@ -4,11 +4,22 @@
 //! Selection, text editing and command dispatch live in `navigation`,
 //! `input` and `dispatch`; feature surfaces live under `views`.
 
-use crate::launcher_view::with_tooltip;
 use crate::*;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::list::ListItem;
+
+/// Minimal transparent root for the main window. The gpui-component Root
+/// paints an opaque surface background behind its view, which would cover the
+/// DWM acrylic backdrop; the launcher draws its own rounded glass panel.
+#[cfg(target_os = "windows")]
+struct LauncherRoot {
+    view: Entity<Launcher>,
+}
+
+#[cfg(target_os = "windows")]
+impl Render for LauncherRoot {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.view.clone())
+    }
+}
 
 pub(crate) struct Launcher {
     pub(crate) input: Entity<TextInput>,
@@ -49,8 +60,6 @@ pub(crate) struct Launcher {
     pub(crate) glass_request: MacGlassRequest,
     pub(crate) light: bool,
     pub(crate) appearance_notice: Option<String>,
-    #[cfg(target_os = "windows")]
-    pub(crate) native_shape: Option<(i32, i32, i32, i32, bool)>,
     #[cfg(windows)]
     pub(crate) native_handle: Option<isize>,
     #[cfg(windows)]
@@ -75,6 +84,11 @@ pub(crate) struct Launcher {
     pub(crate) setup: Option<daily::SetupSession>,
     pub(crate) setup_focus: FocusHandle,
     pub(crate) setup_generation: u64,
+    pub(crate) main_window: Option<gpui::AnyWindowHandle>,
+    pub(crate) settings_window: Option<gpui::WindowHandle<crate::settings_surface::SettingsWindow>>,
+    pub(crate) settings_window_open: bool,
+    pub(crate) _settings_closed: Option<Subscription>,
+    pub(crate) appearance_dirty: bool,
     pub(crate) smoke_fixture: bool,
     pub(crate) emoji_query: Option<String>,
     pub(crate) emoji_results: Vec<ansa_alpha::EmojiHit>,
@@ -103,7 +117,7 @@ impl Launcher {
     ) -> Self {
         let input = cx.new(|cx| {
             let mut input = TextInput::new(cx);
-            input.set_placeholder("Search apps and commands…", cx);
+            input.set_placeholder("Search apps, files, commands, or type = to calculate", cx);
             input.set_typography(17., 26., cx);
             input
         });
@@ -115,16 +129,16 @@ impl Launcher {
         });
         let collection_input = cx.new(|cx| {
             let mut input = TextInput::new(cx);
-            input.set_typography(14., 24., cx);
+            input.set_typography(17., 26., cx);
             input
         });
         let glass = appearance.background == WindowBackgroundAppearance::Blurred;
         crate::component_theme::sync(cx, light, glass);
         let theme = Palette::for_window(light, glass).input_theme();
-        let collection_theme = Palette::collection(light).collection_input_theme();
+        let collection_theme = theme;
         input.update(cx, |input, cx| input.set_theme(theme, cx));
         action_input.update(cx, |input, cx| input.set_theme(theme, cx));
-        collection_input.update(cx, |input, cx| input.set_theme(collection_theme, cx));
+        collection_input.update(cx, |input, cx| input.set_theme(theme, cx));
         let form_inputs: Vec<Entity<TextInput>> = (0..7)
             .map(|index| {
                 cx.new(|cx| {
@@ -195,7 +209,7 @@ impl Launcher {
         });
         let collection_subscription =
             cx.subscribe(&collection_input, |this, _, event: &Changed, cx| {
-                this.filter_collection(&event.0);
+                this.filter_collection(&event.0, cx);
                 cx.notify();
             });
         let rejection_subscriptions = [&input, &action_input, &collection_input]
@@ -276,8 +290,6 @@ impl Launcher {
             glass_request: MacGlassRequest::new(appearance.requested),
             light,
             appearance_notice: appearance.unavailable.map(str::to_owned),
-            #[cfg(target_os = "windows")]
-            native_shape: None,
             #[cfg(windows)]
             native_handle: native_handle(window),
             #[cfg(windows)]
@@ -300,6 +312,11 @@ impl Launcher {
             setup: None,
             setup_focus: cx.focus_handle(),
             setup_generation: 0,
+            main_window: None,
+            settings_window: None,
+            settings_window_open: false,
+            _settings_closed: None,
+            appearance_dirty: false,
             smoke_fixture,
             emoji_query: None,
             emoji_results: Vec::new(),
@@ -342,31 +359,103 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
+        self.toggle_glass_deferred(cx);
+        if !self.appearance_dirty {
+            return;
+        }
+        self.appearance_dirty = false;
+        self.apply_appearance_to_window(window, cx);
+    }
+
+    /// Toggles the glass intent without touching a window. Used when the change
+    /// originates in the separate Settings window; the main launcher applies it
+    /// through its own window on the next render.
+    pub(crate) fn toggle_glass_deferred(&mut self, cx: &mut Context<Self>) {
+        if self.is_composing(cx) {
+            return;
+        }
         #[cfg(windows)]
         if self.appearance_notice.is_none() {
-            self.set_glass(!self.glass, window);
+            self.glass = !self.glass;
+            self.appearance_dirty = true;
         }
         #[cfg(target_os = "macos")]
-        self.set_glass(self.glass_request.toggled(), window);
+        {
+            self.glass_request = self.glass_request.toggled();
+            let appearance = self.glass_request.evaluate(macos_reduce_transparency());
+            self.glass = appearance.background == WindowBackgroundAppearance::Blurred;
+            self.appearance_notice = appearance.unavailable.map(str::to_owned);
+            self.appearance_dirty = true;
+        }
         #[cfg(target_os = "linux")]
         if self.appearance_notice.is_none() {
             let appearance = InitialAppearance::for_linux(!self.glass, linux_wayland());
-            window.set_background_appearance(appearance.background);
             self.glass = appearance.background == WindowBackgroundAppearance::Blurred;
+            self.appearance_notice = appearance.unavailable.map(str::to_owned);
+            self.appearance_dirty = true;
         }
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        let _ = window;
+        let _ = cx;
+        crate::component_theme::sync(cx, self.light, self.glass);
+        cx.notify();
+    }
+
+    #[cfg(target_os = "windows")]
+    fn windows_surface_appearance(&self, enabled: bool) -> WindowBackgroundAppearance {
+        if let Some(handle) = self.native_handle {
+            ansa_platform_windows::set_glass_backdrop(handle, enabled);
+            if ansa_platform_windows::glass_backdrop_available(handle) {
+                return WindowBackgroundAppearance::Transparent;
+            }
+        }
+        if enabled {
+            WindowBackgroundAppearance::Blurred
+        } else {
+            WindowBackgroundAppearance::Transparent
+        }
+    }
+
+    pub(crate) fn apply_appearance_to_window(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(target_os = "windows")]
+        {
+            let appearance = self.windows_surface_appearance(self.glass);
+            window.set_background_appearance(appearance);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let appearance = self.glass_request.evaluate(macos_reduce_transparency());
+            window.set_background_appearance(appearance.background);
+            self.glass = appearance.background == WindowBackgroundAppearance::Blurred;
+            self.appearance_notice = appearance.unavailable.map(str::to_owned);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            // On Wayland, tell GPUI the surface has a transparent shadow
+            // gutter around the rounded panel so the compositor blur region is
+            // clipped to the panel itself.
+            window.set_client_inset(px(crate::visual::SHADOW_INSET));
+            window.set_client_corner_radii(gpui::Corners::all(px(crate::visual::CORNER_RADIUS)));
+            let appearance = InitialAppearance::for_linux(self.glass, linux_wayland());
+            window.set_background_appearance(appearance.background);
+            self.glass = appearance.background == WindowBackgroundAppearance::Blurred;
+            self.appearance_notice = appearance.unavailable.map(str::to_owned);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        {
+            let _ = window;
+        }
         crate::component_theme::sync(cx, self.light, self.glass);
         cx.notify();
     }
 
     #[cfg(target_os = "windows")]
     pub(crate) fn set_glass(&mut self, enabled: bool, window: &Window) {
-        window.set_background_appearance(if enabled {
-            WindowBackgroundAppearance::Blurred
-        } else {
-            WindowBackgroundAppearance::Transparent
-        });
+        let appearance = self.windows_surface_appearance(enabled);
+        window.set_background_appearance(appearance);
         self.glass = enabled;
     }
 
@@ -382,13 +471,6 @@ impl Launcher {
         self.appearance_notice = appearance.unavailable.map(str::to_owned);
     }
 
-    #[cfg(target_os = "windows")]
-    pub(crate) fn glass_unavailable(&mut self, error: String) {
-        self.glass = false;
-        eprintln!("Launcher frosted glass unavailable: {error}");
-        self.appearance_notice = Some(error);
-    }
-
     pub(crate) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         if self.is_composing(cx) {
             return;
@@ -400,13 +482,10 @@ impl Launcher {
             .update(cx, |input, cx| input.set_theme(theme, cx));
         self.action_input
             .update(cx, |input, cx| input.set_theme(theme, cx));
-        self.collection_input.update(cx, |input, cx| {
-            input.set_theme(Palette::collection(self.light).collection_input_theme(), cx)
-        });
+        self.collection_input
+            .update(cx, |input, cx| input.set_theme(theme, cx));
         for input in &self.form_inputs {
-            input.update(cx, |input, cx| {
-                input.set_theme(Palette::collection(self.light).collection_input_theme(), cx)
-            });
+            input.update(cx, |input, cx| input.set_theme(theme, cx));
         }
         cx.notify();
     }
@@ -616,14 +695,12 @@ impl Launcher {
         }
     }
 
-    pub(crate) fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn prepare_setup(&mut self, cx: &mut Context<Self>) -> bool {
         if self.is_composing(cx) {
-            return;
+            return false;
         }
         self.panel = None;
         self.engine.close_actions();
-        self.action_input
-            .update(cx, |input, cx| input.clear(window, cx));
         self.detail = None;
         let onboarding = if let Some(driver) = self.driver.as_ref() {
             driver.onboarding()
@@ -637,15 +714,26 @@ impl Launcher {
                 None => "Storage is still opening — try Start Setup again in a moment.".into(),
             };
             cx.notify();
-            return;
+            return false;
         };
         self.setup_generation = self.setup_generation.wrapping_add(1);
         let mut setup = daily::SetupSession::new(onboarding);
         setup.candidate =
             ansa_onboarding::Shortcut::parse(&self.summon_label()).unwrap_or_default();
         self.setup = Some(setup);
-        compat::focus(window, &self.setup_focus, cx);
         cx.notify();
+        true
+    }
+
+    pub(crate) fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_composing(cx) {
+            return;
+        }
+        self.action_input
+            .update(cx, |input, cx| input.clear(window, cx));
+        if self.prepare_setup(cx) {
+            compat::focus(window, &self.setup_focus, cx);
+        }
     }
 
     pub(crate) fn close_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1172,6 +1260,7 @@ impl Launcher {
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 this.load_unix_window_settings(cx);
                 this.ensure_local_services();
+                this.prefetch_clipboard_links(cx);
                 this.refresh_snippet_mode();
                 this.refresh_script_mode();
                 // Legacy macOS enumeration can trigger System Events consent.
@@ -1250,17 +1339,25 @@ pub(crate) struct InitialAppearance {
 impl InitialAppearance {
     #[cfg(any(target_os = "linux", test))]
     pub(crate) fn for_linux(glass: bool, wayland: bool) -> Self {
-        if !wayland {
-            return Self::new(Platform::Linux, glass, false);
-        }
-        Self {
-            background: if glass {
-                WindowBackgroundAppearance::Blurred
-            } else {
-                WindowBackgroundAppearance::Transparent
-            },
-            unavailable: None,
-            requested: glass,
+        if wayland {
+            Self {
+                background: if glass {
+                    WindowBackgroundAppearance::Blurred
+                } else {
+                    WindowBackgroundAppearance::Transparent
+                },
+                unavailable: None,
+                requested: glass,
+            }
+        } else {
+            Self {
+                // The launcher window reserves a transparent shadow gutter, so
+                // even without a compositor blur backend it must stay
+                // translucent at the window level.
+                background: WindowBackgroundAppearance::Transparent,
+                unavailable: Some("Linux glass requires Wayland"),
+                requested: glass,
+            }
         }
     }
 
@@ -1275,9 +1372,9 @@ impl InitialAppearance {
             Platform::MacOs if glass => (Blurred, None),
             // Only rounded panel corners are clear, not the opaque themed surface.
             Platform::MacOs => (Transparent, None),
-            // GPUI's native blurred backdrop (acrylic on Windows, vibrancy on
-            // macOS, compositor blur on Wayland). The window region clips the
-            // Windows blurred rectangle to the rounded panel while glass is on.
+            // GPUI's native blurred backdrop (DWM Desktop Acrylic on Windows,
+            // vibrancy on macOS, compositor blur on Wayland). On Windows the
+            // rounded window region clips the acrylic to the panel silhouette.
             Platform::Windows if glass => (Blurred, None),
             Platform::Windows => (Transparent, None),
             Platform::Linux => (Opaque, Some("Linux glass requires Wayland")),
@@ -1341,6 +1438,7 @@ fn linux_wayland() -> bool {
     gpui::guess_compositor() == "Wayland"
 }
 
+#[allow(dead_code)]
 fn glass_label(platform: Platform, glass: bool, unavailable: bool) -> &'static str {
     if unavailable {
         "Glass: Unavailable"
@@ -1354,28 +1452,18 @@ fn glass_label(platform: Platform, glass: bool, unavailable: bool) -> &'static s
     }
 }
 
-#[cfg(target_os = "windows")]
-fn launcher_shape(window: &Window) -> (i32, i32, i32, i32) {
-    let viewport = window.viewport_size();
-    let scale = window.scale_factor();
-    (
-        (f32::from(viewport.width) * scale).round() as i32,
-        (f32::from(viewport.height) * scale).round() as i32,
-        (visual::CORNER_RADIUS * scale).round().clamp(1.0, 256.0) as i32,
-        (ansa_platform_windows::LAUNCHER_SHADOW_INSET * scale).round() as i32,
-    )
-}
-
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_item_hotkeys(window, cx);
         #[cfg(windows)]
         self.sync_win_tap(window, cx);
+        if self.appearance_dirty && !self.settings_window_open {
+            self.appearance_dirty = false;
+            self.apply_appearance_to_window(window, cx);
+        }
         if self.engine.query().trim().is_empty() && self.home_needs_refresh() {
             self.resync_search();
         }
-        let presentation = self.presentation();
-        let expanded = presentation == crate::home::Presentation::Expanded;
         // A launcher belongs to the task the user is in: clicking anywhere else has
         // to dismiss it, exactly like Spotlight or Raycast. Scoped to Windows —
         // GPUI's activation state is not a reliable "user clicked away" signal on
@@ -1384,842 +1472,55 @@ impl Render for Launcher {
         if self.activation_subscription.is_none() {
             self.activation_subscription =
                 Some(cx.observe_window_activation(window, |this, window, cx| {
-                    if this.visible && !window.is_window_active() && !this.dismissal_blocked(cx) {
+                    if !window.is_window_active() && this.visible && !this.dismissal_blocked(cx) {
                         this.dismiss(false, window, cx);
                     }
                 }));
         }
         if self.visible {
             self.sync_launcher_size(window, cx);
+            #[cfg(target_os = "windows")]
+            log_windows_glass_diagnostics(window);
         }
         #[cfg(not(windows))]
         {
             self.displayed_catalog_generation = self.catalog_generation;
         }
-        #[cfg(target_os = "windows")]
-        if let Some(handle) = self.native_handle {
-            let (width, height, radius, inset) = launcher_shape(window);
-            let key = (width, height, radius, inset, self.glass);
-            if self.native_shape != Some(key) {
-                self.native_shape = Some(key);
-                if let Err(error) = ansa_platform_windows::set_glass_region(
-                    handle, width, height, radius, inset, self.glass,
-                ) {
-                    window.set_background_appearance(WindowBackgroundAppearance::Transparent);
-                    self.glass_unavailable(error);
-                }
-            }
-        }
-        let collection = matches!(
-            self.local.mode,
-            Some(
-                crate::feature_mode::FeatureMode::Snippets(_)
-                    | crate::feature_mode::FeatureMode::Scripts(_)
-            )
-        );
-        let palette = if collection {
-            Palette::collection(self.light)
-        } else {
-            Palette::for_window(self.light, self.glass && !collection)
-        };
-        let theme = palette.theme;
-        let route = route_query(self.engine.query());
-        let is_calculator = matches!(route, QueryRoute::Calculator(_));
-        let calculation = match &route {
-            QueryRoute::Calculator(Ok(value)) => Some(value.format()),
-            _ => None,
-        };
-        let calculation_error = match &route {
-            QueryRoute::Calculator(Err(error)) => Some(error.to_string()),
-            _ => None,
-        };
-        let count = self.engine.results().len();
-        let is_emoji = self.emoji_query.is_some();
-        let emoji_count = self.emoji_results.len();
-        let feature = self.local.mode.as_ref();
-        let is_feature = feature.is_some();
-        let is_clipboard =
-            feature.is_some_and(|mode| mode.kind() == crate::feature_mode::FeatureKind::Clipboard);
-        let is_snippets =
-            feature.is_some_and(|mode| mode.kind() == crate::feature_mode::FeatureKind::Snippets);
-        let is_scripts =
-            feature.is_some_and(|mode| mode.kind() == crate::feature_mode::FeatureKind::Scripts);
-        let feature_label = feature.map_or("", |mode| mode.kind().label());
-        let feature_primary = feature.map_or("", |mode| mode.kind().primary_label());
-        let feature_rows = feature
-            .filter(|mode| matches!(mode, crate::feature_mode::FeatureMode::Windows(_)))
-            .map(crate::feature_mode::FeatureMode::rows)
-            .unwrap_or_default();
-        let feature_count = feature_rows.len();
-        let feature_status = feature
-            .map(crate::feature_mode::FeatureMode::status)
-            .unwrap_or_default();
-
-        #[cfg(windows)]
-        let hotkey_notice = self.hotkey_notice.as_deref();
-        #[cfg(not(windows))]
-        let native_notice = self.native_host.hotkey_notice();
-        #[cfg(not(windows))]
-        let hotkey_notice = native_notice.as_deref();
-        let root_context = if matches!(feature, Some(crate::feature_mode::FeatureMode::Windows(_)))
-        {
-            &feature_status
-        } else if !is_feature
-            && !is_emoji
-            && !is_calculator
-            && self.detail.is_none()
-            && self.setup.is_none()
-        {
-            if self.engine.query().is_empty() {
-                "Home"
-            } else {
-                "Search"
-            }
-        } else {
-            &self.status
-        };
-        let status_text = match hotkey_notice.filter(|_| self.engine.query().is_empty()) {
-            Some(notice) => format!("{notice} · {root_context}"),
-            None => root_context.to_owned(),
-        };
-        #[cfg(feature = "upstream-candidate")]
-        let status_text = self.selection_announcement.clone().unwrap_or(status_text);
-        let status_text = match &self.appearance_notice {
-            Some(notice) => format!("Appearance unavailable: {notice} · {status_text}"),
-            None => status_text,
-        };
-        let status_content = div()
-            .text_color(theme.muted_text)
-            .truncate()
-            .flex_1()
-            .child(status_text.clone());
-        #[cfg(feature = "upstream-candidate")]
-        let status_node = live_status::LiveStatus::new(status_text, status_content);
-        #[cfg(not(feature = "upstream-candidate"))]
-        let status_node = status_content;
-        let back = self.detail.is_some() || self.setup.is_some();
-        let show_back = back || self.panel.is_some() || is_calculator || is_emoji || is_feature;
-        let search_input = self.feature_search_input();
-        let input_focused = search_input.focus_handle(cx).is_focused(window);
-        let collection_form = self
-            .local
-            .form
-            .as_ref()
-            .filter(|_| is_snippets || is_scripts);
-        #[cfg(windows)]
-        let show_actions = self.local.window_config.editor.is_none();
-        #[cfg(not(windows))]
-        let show_actions = true;
-        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-        let window_menu_primary = self.local.window_menu.as_ref().map(|menu| {
-            self.window_menu_items()
-                .into_iter()
-                .nth(menu.selected)
-                .map(|(label, _)| label)
-        });
-        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-        let window_menu_primary: Option<Option<String>> = None;
-        let show_hotkey = !show_back
-            && self.engine.query().is_empty()
-            && self.hotkey_registered()
-            && window.viewport_size().width >= px(900.);
-        let search_back = icon_control("search-back", Icon::Back, palette.subtle, palette, cx)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                #[cfg(windows)]
-                if this.close_window_editor(window, cx) {
-                    return;
-                }
-                if this.form_open() {
-                    this.cancel_collection_editor(window, cx);
-                } else if this.feature_menu_open() {
-                    this.close_feature_overlays(window, cx);
-                    this.focus_feature_search(window, cx);
-                    cx.notify();
-                } else if (is_calculator || is_emoji || is_feature) && this.panel.is_none() && !back
-                {
-                    if !this.is_composing(cx) {
-                        this.input.update(cx, |input, cx| input.clear(window, cx));
-                        compat::focus(window, &this.input.focus_handle(cx), cx);
-                    }
-                } else {
-                    window.dispatch_action(Box::new(Escape), cx);
-                }
-            }));
-        #[cfg(feature = "upstream-candidate")]
-        let search_back = search_back.accessibility_label("Back");
-        let primary = if back {
-            None
-        } else if let Some(panel) = &self.panel {
-            panel
-                .is_current(&self.engine)
-                .then(|| panel.selected())
-                .flatten()
-                .map(|entry| entry.title.clone())
-        } else if let Some(primary) = window_menu_primary {
-            primary
-        } else if is_feature {
-            let scripts_running = matches!(
-                feature,
-                Some(crate::feature_mode::FeatureMode::Scripts(mode)) if mode.is_running()
-            );
-            let label = if matches!(feature, Some(crate::feature_mode::FeatureMode::Windows(_))) {
-                self.window_action_label().unwrap_or("")
-            } else if self.form_open() {
-                "Save"
-            } else if scripts_running {
-                "Cancel"
-            } else {
-                feature_primary
-            };
-            (!label.is_empty()).then(|| label.to_owned())
-        } else if is_emoji {
-            (emoji_count > 0).then(|| "Copy Emoji".into())
-        } else if is_calculator {
-            calculation.as_ref().map(|_| "Copy Answer".into())
-        } else {
-            self.engine
-                .selected()
-                .and_then(|command| result_presentation::command(command).primary)
-                .map(str::to_owned)
-        };
-        let primary_button = primary.map(|label| {
-            let button = control("launcher-primary", palette, cx)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if this.panel.is_some() {
-                        this.execute_panel(None, window, cx);
-                    } else {
-                        this.execute_primary(window, cx);
-                    }
-                }))
-                .child(label.clone())
-                .child(keys(&["↵"], palette));
-            #[cfg(feature = "upstream-candidate")]
-            let button = button.accessibility_label(label);
-            button
-        });
-        let actions_button = control("actions-button", palette, cx)
-            .track_focus(&self.actions_focus)
-            .border_1()
-            .border_color(if self.actions_focus.is_focused(window) {
-                theme.accent
-            } else {
-                gpui::transparent_black()
-            })
-            .when(self.panel.is_some(), |el| el.bg(theme.surface_raised))
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.is_composing(cx) {
-                    return;
-                }
-                let had_detail = this.detail.take().is_some();
-                let had_setup = this.setup.take().is_some();
-                if had_setup {
-                    this.setup_generation = this.setup_generation.wrapping_add(1);
-                }
-                if had_detail || had_setup {
-                    compat::focus(window, &this.input.focus_handle(cx), cx);
-                    cx.notify();
-                } else {
-                    this.toggle_actions(window, cx);
-                }
-            }))
-            .child(if back { "Back" } else { "Actions" })
-            .child(keys(if back { &["Esc"] } else { &["Ctrl", "K"] }, palette));
-        #[cfg(feature = "upstream-candidate")]
-        let actions_button =
-            actions_button.accessibility_label(if self.detail.is_some() || self.setup.is_some() {
-                "Back"
-            } else {
-                "Actions"
-            });
-        let glass_caption = glass_label(
-            Platform::current(),
-            self.glass,
-            self.appearance_notice.is_some(),
-        );
-        let appearance_button = icon_control(
-            "toggle-glass",
-            Icon::Glass,
-            if self.glass {
-                theme.accent
-            } else {
-                palette.subtle
-            },
-            palette,
-            cx,
-        )
-        .when(self.appearance_notice.is_some(), |el| el.opacity(0.45))
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_glass(window, cx)));
-        let appearance_button = with_tooltip(appearance_button, glass_caption);
-        #[cfg(feature = "upstream-candidate")]
-        let appearance_button =
-            appearance_button.accessibility_label(if self.appearance_notice.is_some() {
-                "Glass unavailable"
-            } else if self.glass {
-                "Disable glass appearance"
-            } else {
-                "Enable glass appearance"
-            });
-        let theme_caption = if self.light {
-            "Switch to dark theme"
-        } else {
-            "Switch to light theme"
-        };
-        let theme_button = icon_control("toggle-theme", Icon::Theme, palette.subtle, palette, cx)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx)));
-        let theme_button = with_tooltip(theme_button, theme_caption);
-        #[cfg(feature = "upstream-candidate")]
-        let theme_button = theme_button.accessibility_label(if self.light {
-            "Switch to dark theme"
-        } else {
-            "Switch to light theme"
-        });
-        let panel = div()
-            .key_context(if self.recording_shortcut() {
-                "RecordShortcut"
-            } else {
-                "Launcher"
-            })
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            // The fill and any elevation use this same rounded silhouette.
-            .rounded(px(visual::CORNER_RADIUS))
-            .bg(theme.window_background(self.glass && !collection))
-            .text_color(theme.text)
-            .font_family(visual::SANS)
-            .text_size(px(14.))
-            .line_height(px(21.))
-            .on_action(cx.listener(|this, _: &Next, _, cx| this.navigate(1, cx)))
-            .on_action(cx.listener(|this, _: &Previous, _, cx| this.navigate(-1, cx)))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.navigate(7, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.navigate(-7, cx)))
-            .on_action(cx.listener(|this, _: &First, _, cx| this.navigate_first(cx)))
-            .on_action(cx.listener(|this, _: &Last, _, cx| this.navigate_last(cx)))
-            .on_action(cx.listener(|this, _: &Execute, window, cx| this.execute(window, cx)))
-            .on_action(
-                cx.listener(|this, _: &SaveCollection, window, cx| this.save_form(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &BrowsePath, window, cx| {
-                for index in [2, 4] {
-                    if this.form_inputs[index].focus_handle(cx).is_focused(window) {
-                        this.pick_script_path(index, window, cx);
-                        break;
-                    }
-                }
-            }))
-            .on_action(cx.listener(|this, _: &RemoveTag, window, cx| {
-                this.remove_editor_tag(None, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &CopyTarget, window, cx| {
-                if this.panel.is_some() {
-                    this.execute_panel(Some(ActionId::CopyTarget), window, cx);
-                } else {
-                    this.copy_target(window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Actions, window, cx| this.toggle_actions(window, cx)))
-            .on_action(cx.listener(|this, _: &ToggleHome, window, cx| this.toggle_home(window, cx)))
-            .on_action(
-                cx.listener(|this, _: &ToggleGlass, window, cx| this.toggle_glass(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| this.toggle_theme(cx)))
-            .on_action(cx.listener(|this, _: &TabNext, window, cx| {
-                this.tab_focus(true, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &TabPrevious, window, cx| {
-                this.tab_focus(false, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SetupActivate, window, cx| {
-                this.setup_activate_focused(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Escape, window, cx| {
-                this.on_escape(window, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &Quit, window, cx| {
-                    this.request_editor_exit(true, window, cx)
-                }),
-            );
-        let panel = if let Some(setup) = &self.setup {
-            panel.child(self.setup_surface(setup, cx))
-        } else {
-            panel
-            .child(
-                div()
-                    .h(px(if collection { 52. } else { crate::home::HEADER_HEIGHT }))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .px(px(16.))
-                    // A divider separates content, not the window from the desktop.
-                    // In search-only mode a full-width line crosses the bottom arcs.
-                    .when(presentation != crate::home::Presentation::SearchOnly, |el| {
-                        el.border_b_1().border_color(palette.line)
-                    })
-                    .when(collection, |el| el.px_5().gap_3())
-                    .when(show_back, |el| el.child(search_back))
-                    .when(!show_back, |el| {
-                        el.child(icon(
-                            Icon::Search,
-                            18.,
-                            if input_focused {
-                                palette.accent_text
-                            } else {
-                                palette.subtle
-                            },
-                        ))
-                    })
-                    .when_else(collection_form.is_some(), |el| {
-                        el.child(div().text_size(px(15.)).font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(collection_form.map_or("", |form| form.title())))
-                    }, |el| {
-                        el.child(div().flex_1().min_w_0().when(is_calculator, |el| el.font_family(visual::MONO)).child(search_input.clone()))
-                    })
-                    .when(is_clipboard, |el| {
-                        el.child(clipboard_surface::header_dropdown(self, palette, cx))
-                    })
-                    .when(show_hotkey && expanded, |el| el.child(keys(&self.summon_label().split('+').collect::<Vec<_>>(), palette)))
-                    .when(!show_back && self.engine.query().is_empty(), |el| {
-                        el.child(self.presentation_control(expanded, palette, cx))
-                    }),
-            )
-            .when(presentation == crate::home::Presentation::FavoritesStrip, |el| {
-                el.child(self.compact_favorites(palette, window, cx))
-            })
-            .when(
-                (self.detail.is_some() && !self.is_launcher_settings())
-                    || is_emoji
-                    || is_calculator,
-                |el| el.child(
-                div()
-                    .px_5()
-                    .py_3()
-                    .flex()
-                    .justify_between()
-                    .text_xs()
-                    .text_color(theme.muted_text)
-                    .child(if self.detail.is_some() {
-                        "COMMAND DETAILS"
-                    } else if is_feature {
-                        feature_label
-                    } else if is_emoji {
-                        "EMOJI"
-                    } else if is_calculator {
-                        "CALCULATOR"
-                    } else if self.engine.query().is_empty() {
-                        "YOUR APPLICATIONS & COMMANDS"
-                    } else {
-                        "SEARCH RESULTS"
-                    })
-                    .child(if self.detail.is_some() {
-                        "Esc to go back".into()
-                    } else if is_feature {
-                        format!("{feature_count} row(s) · {}", feature_status)
-                    } else if is_emoji {
-                        format!("{emoji_count} emoji · Enter copies · paste manually")
-                    } else if is_calculator {
-                        "Local · arithmetic and bounded units".into()
-                    } else {
-                        format!("{count} results")
-                    }),
-            ))
-            .when(
-                expanded && !collection && self.setup.is_none() && !self.engine.query().is_empty()
-                    && (!self.catalog_skipped.is_empty() || self.catalog_warning.is_some()),
-                |el| {
-                    let text = match (
-                        self.catalog_warning.as_deref(),
-                        daily::skipped_warning(&self.catalog_skipped),
-                    ) {
-                        (Some(warning), Some(skipped)) => format!("{warning} · {skipped}"),
-                        (Some(warning), None) => warning.to_owned(),
-                        (None, Some(skipped)) => skipped,
-                        (None, None) => String::new(),
-                    };
-                    el.child(
-                        Alert::error("catalog-warning", text)
-                            .banner()
-                            .flex_none()
-                            .border_0()
-                            .bg(theme.surface)
-                            .px_5()
-                            .py_2()
-                            .text_size(px(12.))
-                            .text_color(theme.danger),
-                    )
-                },
-            )
-            .when(expanded, |root| root.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .when(collection, |el| el.flex().flex_col())
-
-                    .when_some(
-                         self.detail.clone().filter(|_| self.setup.is_none()),
-                         |el, detail| {
-                         if self.is_launcher_settings() {
-                             return el.child(self.launcher_settings(&self.settings_summary(), palette, cx));
-                         }
-                        #[cfg(feature = "upstream-candidate")]
-                        let heading = detail
-                            .lines()
-                            .next()
-                            .unwrap_or("Command details")
-                            .to_owned();
-                        let document = div()
-                            .id("details")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .px_6()
-                            .py_3()
-                            .line_height(px(26.))
-                            .child(
-                                div()
-                                    .font_family(visual::SERIF)
-                                    .text_size(px(22.))
-                                    .child(detail.lines().next().unwrap_or("Command details").to_owned()),
-                            )
-                            .child(detail.lines().skip(1).collect::<Vec<_>>().join("\n"));
-                        #[cfg(feature = "upstream-candidate")]
-                        let document = document.role(Role::Document).aria_label(heading);
-                        el.child(document)
-                    })
-                    .when(
-                        self.setup.is_none()
-                            && !is_emoji
-                            && self.detail.is_none()
-                            && calculation.is_some(),
-                        |el| {
-                        let value = calculation.unwrap_or_default();
-                        let result = div()
-                            .font_family(visual::MONO)
-                            .text_size(px(48.))
-                            .text_color(theme.accent)
-                            .child(value.clone());
-                        #[cfg(feature = "upstream-candidate")]
-                        let result = result
-                            .id("calculator-result")
-                            .role(Role::Label)
-                            .aria_label(format!("Result: {value}"))
-                            .aria_value(value);
-                        el.child(
-                            div()
-                                .size_full()
-                                .flex()
-                                .flex_col()
-                                .justify_center()
-                                .items_center()
-                                .gap_4()
-                                .child(
-                                    div()
-                                        .text_color(theme.muted_text)
-                                        .child(self.engine.query().to_string()),
-                                )
-                                .child(result)
-                                 .child(div().text_color(theme.muted_text).child("↵  Copy result")),
-                         )
-                     })
-                    .when_some(
-                        calculation_error.filter(|_| {
-                            self.detail.is_none() && self.setup.is_none() && !is_emoji
-                        }),
-                        |el, error| {
-                        let alert = Alert::error(
-                            "calculator-error",
-                            format!(
-                                "{error} · Use numbers, + − * / ^ % and parentheses. Type = before units or constants. Enter will not launch a command."
-                            ),
-                        )
-                        .title("Cannot calculate")
-                        .large()
-                        .max_w(px(480.));
-                        el.child(
-                            div()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .px_6()
-                                .child(alert),
-                        )
-                    })
-                    .when(is_clipboard, |el| {
-                        el.child(clipboard_surface::body(self, palette, window, cx))
-                    })
-                    .when(collection_form.is_some(), |el| {
-                        el.child(collection_editor::render(self, window, palette, cx))
-                    })
-                    .when(is_snippets && collection_form.is_none(), |el| {
-                        el.child(snippet_surface::body(self, palette, cx))
-                    })
-                    .when(is_scripts && collection_form.is_none(), |el| {
-                        el.child(script_surface::body(self, palette, cx))
-                    })
-                    .when_some(self.local.collection_notice.as_ref().filter(|_| collection_form.is_none()), |el, notice| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .left(px(16.))
-                                .bottom(px(12.))
-                                .max_w(px(380.))
-                                .child(
-                                    Alert::info("collection-notice", notice.clone())
-                                        .small()
-                                        .rounded(px(7.))
-                                        .border_1()
-                                        .border_color(palette.line)
-                                        .bg(palette.footer)
-                                        .text_size(px(12.))
-                                        .text_color(palette.subtle),
-                                ),
-                        )
-                    })
-                    .when(is_feature && !is_clipboard && !is_snippets && !is_scripts, |el| {
-                        if let Some(crate::feature_mode::FeatureMode::Windows(mode)) = feature {
-                            #[cfg(windows)]
-                            if let Some(editor) = &self.local.window_config.editor {
-                                return el.child(crate::window_editor::render(self, editor, palette, window, cx));
-                            }
-                            let body = el.child(crate::window_surface::body(self, mode, palette, window, cx));
-                            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-                            return body
-                                .when_some(self.local.window_menu.as_ref(), |el, menu| {
-                                    el.child(crate::window_surface::panel(self, menu, palette, cx))
-                                });
-                            #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-                            return body;
-                        }
-                        el
-                    })
-                    .when(!is_feature, |el| {
-                        #[cfg(target_os = "linux")]
-                        let el = el.when_some(self.local.window_menu.as_ref(), |el, menu| {
-                            el.child(crate::window_surface::panel(self, menu, palette, cx))
-                        });
-                        el
-                    })
-                    .when(
-                        self.detail.is_none()
-                            && self.setup.is_none()
-                            && !is_emoji
-                            && !is_feature
-                            && !is_calculator
-                            && count == 0 && !self.engine.query().trim().is_empty(),
-                        |el| el.child(empty_state(Icon::Empty, "No results found", "Try a different search or type an expression to calculate.", palette)),
-                    )
-                    .when(
-                        self.detail.is_none()
-                            && self.setup.is_none()
-                            && !is_emoji
-                            && !is_feature
-                            && !is_calculator
-                            && count > 0,
-                        |el| el.child(self.render_results(palette, cx)),
-                    )
-                    .when(self.setup.is_none() && is_emoji, |el| {
-                        if let Some(error) = &self.emoji_error {
-                            let alert = Alert::error("emoji-error", error.clone())
-                                .title("Emoji search failed")
-                                .large()
-                                .max_w(px(480.));
-                            el.child(
-                                div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .px_6()
-                                    .child(alert),
-                            )
-                        } else if self.emoji_results.is_empty() {
-                            el.child(empty_state(
-                                Icon::Empty,
-                                "No emoji matched",
-                                "Try emoji smile, emoji heart, or type emoji alone to browse.",
-                                palette,
-                            ))
-                        } else {
-                            let list = uniform_list(
-                                "emoji-results",
-                                emoji_count,
-                                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                                    let theme = Palette::for_window(this.light, this.glass).theme;
-                                    range
-                                        .map(|index| {
-                                            let hit = &this.emoji_results[index];
-                                            let selected = this.emoji_selected == index;
-                                            let grapheme = hit.grapheme.clone();
-                                            let name = hit.name.clone();
-                                            let accessible_name = hit.accessible_name.clone();
-                                            let row_id =
-                                                SharedString::from(format!("emoji-row:{index}"));
-                                            let body_id =
-                                                SharedString::from(format!("emoji-body:{index}"));
-                                            let body = ListItem::new(body_id)
-                                                .selected(selected)
-                                                .cursor_pointer()
-                                                .accessibility_label(accessible_name.clone())
-                                                .size_full()
-                                                .text_size(px(14.))
-                                                .px(px(12.))
-                                                .py(px(0.))
-                                                .rounded(px(6.))
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        if this.is_composing(cx)
-                                                            || this.emoji_query.is_none()
-                                                            || index >= this.emoji_results.len()
-                                                        {
-                                                            return;
-                                                        }
-                                                        this.emoji_selected = index;
-                                                        #[cfg(feature = "upstream-candidate")]
-                                                        {
-                                                            compat::focus(
-                                                                window,
-                                                                &this.input.focus_handle(cx),
-                                                                cx,
-                                                            );
-                                                            cx.notify();
-                                                        }
-                                                        #[cfg(not(feature = "upstream-candidate"))]
-                                                        {
-                                                            let _ = window;
-                                                            this.copy_emoji(cx);
-                                                        }
-                                                    },
-                                                ))
-                                                .child(
-                                                    div()
-                                                        .w_full()
-                                                        .flex()
-                                                        .items_center()
-                                                        .gap(px(12.))
-                                                        .child(
-                                                            div()
-                                                                .w(px(44.))
-                                                                .text_size(px(26.))
-                                                                .flex()
-                                                                .items_center()
-                                                                .justify_center()
-                                                                .child(grapheme),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .flex_1()
-                                                                .min_w_0()
-                                                                .flex()
-                                                                .flex_col()
-                                                                .child(div().truncate().child(name))
-                                                                .child(
-                                                                    div()
-                                                                        .text_xs()
-                                                                        .text_color(theme.muted_text)
-                                                                        .truncate()
-                                                                        .child(accessible_name.clone()),
-                                                                ),
-                                                        )
-                                                        .when(selected, |el| {
-                                                            el.child(
-                                                                div()
-                                                                    .text_color(theme.muted_text)
-                                                                    .child("↵ copy"),
-                                                            )
-                                                        }),
-                                                );
-                                            div()
-                                                .id(row_id)
-                                                .h(px(56.))
-                                                .px_3()
-                                                .py_1()
-                                                .child(body)
-                                        })
-                                        .collect::<Vec<_>>()
-                                }),
-                            );
-                            #[cfg(feature = "upstream-candidate")]
-                            let list = list.track_scroll(&self.emoji_scroll);
-                            #[cfg(not(feature = "upstream-candidate"))]
-                            let list = list.track_scroll(self.emoji_scroll.clone());
-                            let list = list.size_full();
-                            let results = div().id("emoji-list").size_full();
-                            #[cfg(feature = "upstream-candidate")]
-                            let results = results
-                                .role(Role::List)
-                                .aria_label("Emoji results")
-                                .aria_size_of_set(emoji_count);
-                            el.child(results.child(list))
-                        }
-                    })
-                    .when_some(self.panel.as_ref(), |el, panel| el.child(self.actions_panel(panel, palette, window, cx)))
-                    .when(self.home.alias_target.is_some(), |el| el.child(self.alias_editor(palette))),
-            ))
-            .when(is_clipboard, |el| {
-                el.child(clipboard_surface::footer(self, palette, cx))
-            })
-            .when(is_snippets, |el| {
-                el.child(snippet_surface::footer(self, palette, cx))
-            })
-            .when(is_scripts, |el| {
-                el.child(script_surface::footer(self, palette, cx))
-            })
-            .when(expanded && !is_clipboard && !is_snippets && !is_scripts, |el| {
-                el.child(
-                    div()
-                        .h(px(crate::home::FOOTER_HEIGHT))
-                        .flex_none()
-                        .px_3()
-                        // The root surface owns the bottom corners as well.
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .text_xs()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(visual::logo_mark(18., palette.subtle))
-                                .child(status_node)
-                                // Appearance utilities stay reachable by mouse
-                                // but sit with the identity and context instead
-                                // of competing with the primary action.
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .opacity(0.85)
-                                        .child(theme_button)
-                                        .child(appearance_button),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .children(primary_button)
-                                .when(show_actions, |el| el.child(actions_button)),
-                        ),
-                )
-            })
-        };
-        #[cfg(target_os = "windows")]
-        let panel = panel.on_mouse_down_out(cx.listener(|this, _, window, cx| {
-            if this.visible {
-                this.dismiss(true, window, cx);
-            }
-        }));
-        panel
+        self.render_modern(window, cx)
     }
+}
+
+/// Log the GPUI viewport and scale next to the native launcher geometry when
+/// glass diagnostics are requested. Viewport logical pixels must map to the
+/// HWND's physical rectangle by exactly `scale_factor` with no second DPI scale.
+#[cfg(target_os = "windows")]
+fn log_windows_glass_diagnostics(window: &Window) {
+    if std::env::var_os("ANSA_GLASS_DIAGNOSTICS").is_none() {
+        return;
+    }
+    thread_local! {
+        static LAST: std::cell::Cell<Option<(i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+    }
+    let viewport = window.viewport_size();
+    let scale = window.scale_factor();
+    let viewport_width = viewport.width.as_f32();
+    let viewport_height = viewport.height.as_f32();
+    let key = (
+        viewport_width.round() as i32,
+        viewport_height.round() as i32,
+        (scale * 1000.).round() as i32,
+    );
+    if LAST.with(|last| last.replace(Some(key))) == Some(key) {
+        return;
+    }
+    eprintln!(
+        "Ansa glass GPUI diagnostics: viewport_logical={:.2}x{:.2} scale={:.3} viewport_physical={:.2}x{:.2}",
+        viewport_width,
+        viewport_height,
+        scale,
+        viewport_width * scale,
+        viewport_height * scale,
+    );
 }
 
 /// Run the launcher with the platform application built by this crate.
@@ -2324,6 +1625,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             KeyBinding::new("ctrl-p", Previous, Some("Launcher")),
             KeyBinding::new("enter", Execute, Some("Launcher")),
             KeyBinding::new("ctrl-enter", SaveCollection, Some("CollectionEditor")),
+            KeyBinding::new("ctrl-s", SaveCollection, Some("CollectionEditor")),
             KeyBinding::new("ctrl-o", BrowsePath, Some("ScriptPath")),
             KeyBinding::new("ctrl-backspace", RemoveTag, Some("SnippetTags")),
             KeyBinding::new("ctrl-k", Actions, Some("Launcher")),
@@ -2333,12 +1635,29 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             KeyBinding::new("escape", Escape, Some("Launcher")),
             KeyBinding::new("ctrl-shift-c", CopyTarget, Some("Launcher")),
             KeyBinding::new("ctrl-q", Quit, Some("Launcher")),
+            KeyBinding::new("ctrl-,", OpenSettings, Some("Launcher")),
+            KeyBinding::new("alt-1", QuickClipboard, Some("Launcher")),
+            KeyBinding::new("alt-2", QuickCalculator, Some("Launcher")),
+            KeyBinding::new("alt-3", QuickSnippets, Some("Launcher")),
+            KeyBinding::new("alt-4", QuickScripts, Some("Launcher")),
+            KeyBinding::new("alt-5", QuickWindows, Some("Launcher")),
+            KeyBinding::new("ctrl-1", ActSlot1, Some("Launcher")),
+            KeyBinding::new("ctrl-2", ActSlot2, Some("Launcher")),
+            KeyBinding::new("ctrl-3", ActSlot3, Some("Launcher")),
+            KeyBinding::new("ctrl-4", ActSlot4, Some("Launcher")),
             KeyBinding::new("tab", TabNext, Some("Launcher")),
             KeyBinding::new("shift-tab", TabPrevious, Some("Launcher")),
             KeyBinding::new("down", TabNext, Some("Setup")),
             KeyBinding::new("up", TabPrevious, Some("Setup")),
             KeyBinding::new("enter", SetupActivate, Some("Setup")),
             KeyBinding::new("space", SetupActivate, Some("Setup")),
+            KeyBinding::new("down", SettingsNext, Some("SettingsWindow")),
+            KeyBinding::new("tab", SettingsNext, Some("SettingsWindow")),
+            KeyBinding::new("up", SettingsPrevious, Some("SettingsWindow")),
+            KeyBinding::new("shift-tab", SettingsPrevious, Some("SettingsWindow")),
+            KeyBinding::new("enter", SettingsActivate, Some("SettingsWindow")),
+            KeyBinding::new("space", SettingsActivate, Some("SettingsWindow")),
+            KeyBinding::new("escape", SettingsBack, Some("SettingsWindow")),
         ]);
         let binding = profile.as_ref().map_or(
             ansa_platform_api::hotkey::HotkeyBinding::DEFAULT,
@@ -2355,6 +1674,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         }) {
             bounds.size.height = px(crate::home::Presentation::SearchOnly.height());
         }
+        // Reserve the transparent shadow gutter around the panel in the
+        // native window on every platform. The panel keeps its own size and
+        // screen position because the gutter is symmetric.
+        let gutter = px(2. * crate::visual::SHADOW_INSET);
+        bounds.size.width += gutter;
+        bounds.size.height += gutter;
+        bounds.origin.x -= gutter / 2.;
+        bounds.origin.y -= gutter / 2.;
         #[cfg(target_os = "linux")]
         let appearance = InitialAppearance::for_linux(glass, linux_wayland());
         #[cfg(target_os = "windows")]
@@ -2362,6 +1689,12 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
         let appearance =
             InitialAppearance::new(Platform::current(), glass, macos_reduce_transparency());
+        // On Windows the glass acrylic is rendered by the companion backdrop
+        // compositor, so the GPUI window itself must stay transparent.
+        #[cfg(target_os = "windows")]
+        let initial_background = WindowBackgroundAppearance::Transparent;
+        #[cfg(not(target_os = "windows"))]
+        let initial_background = appearance.background;
         let launcher_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Launcher>>>> =
             std::rc::Rc::new(std::cell::RefCell::new(None));
         let launcher_slot_for_window = launcher_slot.clone();
@@ -2369,22 +1702,19 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(320.), px(crate::home::HEADER_HEIGHT + 2.))),
-                titlebar: None,
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("ANSA".into()),
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
-                // On X11 the pinned GPUI treats PopUp as a notification window.
-                // Use a regular frameless desktop window on macOS/Linux so it
-                // can be selected again even if global registration fails.
-                kind: if cfg!(windows) {
-                    WindowKind::PopUp
-                } else {
-                    WindowKind::Normal
-                },
+                kind: WindowKind::PopUp,
                 is_resizable: false,
                 is_minimizable: cfg!(target_os = "linux"),
-                // Windows needs its custom composition layer; macOS uses GPUI's
-                // native vibrancy. Both disable GPUI's legacy accent.
-                window_background: appearance.background,
+                // Windows composites the acrylic in the companion backdrop
+                // window; macOS/Linux use GPUI's native window appearance.
+                window_background: initial_background,
                 app_id: Some(LAUNCHER_APP_ID.into()),
                 ..Default::default()
             },
@@ -2414,7 +1744,11 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 {
                     view
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(target_os = "windows")]
+                {
+                    cx.new(|_| LauncherRoot { view })
+                }
+                #[cfg(not(any(target_os = "linux", target_os = "windows")))]
                 {
                     cx.new(|cx| gpui_kit::component::Root::new(view, window, cx))
                 }
@@ -2433,6 +1767,9 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             .borrow_mut()
             .take()
             .expect("launcher view was built with the window");
+        launcher.update(cx, |this, _| {
+            this.main_window = Some(handle.into());
+        });
         if startup_smoke {
             eprintln!("Ansa native startup smoke: GPUI window created.");
         }
@@ -2446,9 +1783,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             .map_err(|error| error.to_string())
             .and_then(|result| result)
         {
-            *error_for_app.borrow_mut() = Some(error);
-            cx.update(|cx| cx.quit());
-            return;
+            eprintln!("Launcher frame preparation: {error}");
         }
         #[cfg(target_os = "windows")]
         let _ = handle.update(cx, |_, window, cx| {
@@ -2459,6 +1794,13 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 }
                 cx.notify();
             });
+        });
+        #[cfg(target_os = "macos")]
+        let _ = handle.update(cx, |_, window, _| {
+            if let Ok(raw) = raw_window_handle::HasWindowHandle::window_handle(window) {
+                let _ = ansa_platform_api::host_lifecycle::HostLifecycle::current()
+                    .set_macos_native_shadow(raw, false);
+            }
         });
         if a11y_fixture {
             // Built-ins only, no discovery, account state, clipboard writes or
@@ -2750,10 +2092,13 @@ mod platform_appearance_tests {
     use super::*;
 
     #[test]
-    pub(crate) fn linux_x11_keeps_an_opaque_fallback() {
+    pub(crate) fn linux_x11_keeps_a_transparent_fallback_for_the_shadow_gutter() {
         for requested in [false, true] {
             let appearance = InitialAppearance::for_linux(requested, false);
-            assert_eq!(appearance.background, WindowBackgroundAppearance::Opaque);
+            assert_eq!(
+                appearance.background,
+                WindowBackgroundAppearance::Transparent
+            );
             assert_eq!(
                 glass_label(
                     Platform::Linux,
