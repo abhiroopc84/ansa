@@ -606,6 +606,46 @@ pub fn glass_support() -> Option<&'static str> {
     }
 }
 
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+const SW_SHOWNOACTIVATE: i32 = 4;
+
+/// Shows or hides the launcher as an ordinary taskbar/Alt-Tab application
+/// window while keeping its frameless custom composition.
+///
+/// Windows uses `WS_EX_TOOLWINDOW` for popup surfaces that must stay off the
+/// taskbar. Swapping it for `WS_EX_APPWINDOW` gives the demo window a normal
+/// taskbar button, icon, title and Alt-Tab entry without changing the GPUI
+/// surface geometry.
+pub fn set_launcher_taskbar_mode(hwnd: isize, enabled: bool) -> Result<(), String> {
+    let window = owned_window(hwnd)?;
+    // SAFETY: owned live HWND on its owning thread; GWL_EXSTYLE is a 32-bit value.
+    let current = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+    let updated = if enabled {
+        (current & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
+    } else {
+        (current & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW
+    };
+    if updated == current {
+        return Ok(());
+    }
+    // SAFETY: same live, thread-owned HWND. The taskbar reads these styles when
+    // a window is shown, so refresh a currently visible window without stealing
+    // focus from the Settings window that owns the toggle.
+    let visible = unsafe { IsWindowVisible(window) } != 0;
+    unsafe {
+        if visible {
+            ShowWindow(window, SW_HIDE);
+        }
+        SetWindowLongW(window, GWL_EXSTYLE, updated as i32);
+        if visible {
+            ShowWindow(window, SW_SHOWNOACTIVATE);
+        }
+    }
+    crate::glass_backdrop::sync(hwnd);
+    Ok(())
+}
+
 /// Remove native chrome from a live window owned by the calling UI thread.
 /// Windows supplies a default caption when a framework creates a zero-style
 /// popup. Set WS_POPUP explicitly and refresh the non-client frame in place.
@@ -828,6 +868,22 @@ mod tests {
                 eprintln!("Cannot destroy appearance test window");
             }
         }
+    }
+
+    #[test]
+    fn taskbar_mode_swaps_toolwindow_and_appwindow_styles() {
+        let window = TestWindow::new();
+        assert!(set_launcher_taskbar_mode(window.0 as isize, true).is_ok());
+        // SAFETY: inspect the owned hidden fixture window.
+        let ex = unsafe { GetWindowLongW(window.0, GWL_EXSTYLE) } as u32;
+        assert_ne!(ex & WS_EX_APPWINDOW, 0);
+        assert_eq!(ex & WS_EX_TOOLWINDOW, 0);
+
+        assert!(set_launcher_taskbar_mode(window.0 as isize, false).is_ok());
+        // SAFETY: inspect the owned hidden fixture window.
+        let ex = unsafe { GetWindowLongW(window.0, GWL_EXSTYLE) } as u32;
+        assert_eq!(ex & WS_EX_APPWINDOW, 0);
+        assert_ne!(ex & WS_EX_TOOLWINDOW, 0);
     }
 
     #[test]

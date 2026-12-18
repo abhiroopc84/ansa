@@ -95,6 +95,8 @@ pub(crate) struct Launcher {
     pub(crate) appearance_dirty: bool,
     pub(crate) smoke_fixture: bool,
     pub(crate) demo: bool,
+    /// Demo-only presentation toggle: show the launcher as a taskbar window.
+    pub(crate) demo_taskbar_window: bool,
     pub(crate) results_scrollbar_visible: bool,
     pub(crate) results_scrollbar_generation: u64,
     pub(crate) emoji_query: Option<String>,
@@ -332,6 +334,7 @@ impl Launcher {
             appearance_dirty: false,
             smoke_fixture,
             demo,
+            demo_taskbar_window: false,
             results_scrollbar_visible: false,
             results_scrollbar_generation: 0,
             emoji_query: None,
@@ -359,6 +362,29 @@ impl Launcher {
         }
         launcher.resync_search();
         launcher
+    }
+
+    /// Applies the demo-only taskbar window presentation. Real launcher mode
+    /// ignores this so the production popup never acquires a taskbar button.
+    pub(crate) fn set_demo_taskbar_window(
+        &mut self,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !self.demo {
+            return Ok(());
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(hwnd) = self.native_handle {
+            if ansa_platform_windows::set_app_icon(hwnd, self.light).is_ok() {
+                self.applied_icon_light = Some(self.light);
+            }
+            ansa_platform_windows::set_launcher_taskbar_mode(hwnd, enabled)?;
+            ansa_platform_windows::set_launcher_topmost(hwnd, !enabled)?;
+        }
+        self.demo_taskbar_window = enabled;
+        cx.notify();
+        Ok(())
     }
 
     /// Keeps the native window icon in step with the active ANSA theme.
@@ -581,6 +607,11 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Demo mode stays on screen until the global shortcut toggles it; an
+        // outside click, focus loss, or Escape must not dismiss the demo.
+        if self.demo && !explicit {
+            return;
+        }
         let blocked = if explicit {
             self.dismissal_blocked_by_input(cx)
         } else {
@@ -708,6 +739,11 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Demo mode stays on screen until the global shortcut toggles it; an
+        // outside click, focus loss, or Escape must not dismiss the demo.
+        if self.demo && !explicit {
+            return;
+        }
         let blocked = if explicit {
             self.dismissal_blocked_by_input(cx)
         } else {
@@ -920,9 +956,10 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if self.visible
-            && self
-                .native_handle
-                .is_some_and(ansa_platform_windows::launcher_is_foreground)
+            && (self.demo
+                || self
+                    .native_handle
+                    .is_some_and(ansa_platform_windows::launcher_is_foreground))
         {
             self.dismiss_explicit(true, window, cx);
             return;
@@ -1615,7 +1652,11 @@ impl Render for Launcher {
         if self.activation_subscription.is_none() {
             self.activation_subscription =
                 Some(cx.observe_window_activation(window, |this, window, cx| {
-                    if !window.is_window_active() && this.visible && !this.dismissal_blocked(cx) {
+                    if !this.demo
+                        && !window.is_window_active()
+                        && this.visible
+                        && !this.dismissal_blocked(cx)
+                    {
                         this.dismiss(false, window, cx);
                     }
                 }));

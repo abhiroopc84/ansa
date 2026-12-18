@@ -71,6 +71,7 @@ const MAINTENANCE_CONTROLS: [PreferenceControl; 2] = [
 
 pub(crate) struct SettingsWindow {
     launcher: WeakEntity<Launcher>,
+    demo: bool,
     focus_handle: FocusHandle,
     section: usize,
     focus: usize,
@@ -102,6 +103,8 @@ struct Snapshot {
     appearance_notice: Option<String>,
     status: crate::home::SettingsSummary,
     summon: String,
+    demo: bool,
+    demo_taskbar_window: bool,
 }
 
 impl SettingsWindow {
@@ -112,8 +115,12 @@ impl SettingsWindow {
     ) -> Self {
         let focus_handle = cx.focus_handle();
         compat::focus(window, &focus_handle, cx);
+        let demo = launcher
+            .upgrade()
+            .is_some_and(|entity| entity.read(cx).demo);
         Self {
             launcher,
+            demo,
             focus_handle,
             section: SECTION_GENERAL,
             focus: 0,
@@ -144,6 +151,8 @@ impl SettingsWindow {
             appearance_notice: launcher.appearance_notice.clone(),
             status: launcher.settings_summary(),
             summon: launcher.summon_label(),
+            demo: launcher.demo,
+            demo_taskbar_window: launcher.demo_taskbar_window,
         })
     }
 
@@ -180,6 +189,17 @@ impl SettingsWindow {
         } else {
             WindowBackgroundAppearance::Opaque
         });
+        cx.notify();
+    }
+
+    fn toggle_demo_taskbar(&mut self, cx: &mut Context<Self>) {
+        if let Some(entity) = self.launcher.upgrade() {
+            entity.update(cx, |launcher, cx| {
+                let next = !launcher.demo_taskbar_window;
+                let _ = launcher.set_demo_taskbar_window(next, cx);
+                cx.notify();
+            });
+        }
         cx.notify();
     }
 
@@ -450,9 +470,9 @@ impl SettingsWindow {
         cx.notify();
     }
 
-    fn row_count(section: usize) -> usize {
+    fn row_count(&self, section: usize) -> usize {
         match section {
-            SECTION_GENERAL => 3,
+            SECTION_GENERAL => 3 + usize::from(self.demo),
             SECTION_APPEARANCE => 2,
             SECTION_HOME => HOME_CONTROLS.len(),
             SECTION_QUICK_BAR => QUICK_BAR_CONTROLS.len(),
@@ -480,7 +500,7 @@ impl SettingsWindow {
         }
         let forward = delta > 0;
         let section = self.section.min(SECTIONS.len() - 1);
-        let rows = Self::row_count(section);
+        let rows = self.row_count(section);
         if !self.focus_visible {
             self.focus_visible = true;
             self.focus = if forward { 0 } else { rows.saturating_sub(1) };
@@ -502,7 +522,7 @@ impl SettingsWindow {
         for _ in 0..SECTIONS.len() {
             candidate =
                 (candidate + if forward { 1 } else { -1 }).rem_euclid(SECTIONS.len() as i32);
-            let rows = Self::row_count(candidate as usize);
+            let rows = self.row_count(candidate as usize);
             if rows > 0 {
                 self.section = candidate as usize;
                 self.focus = if forward { 0 } else { rows - 1 };
@@ -543,6 +563,7 @@ impl SettingsWindow {
                 }
                 1 => self.open_hotkey_editor(cx),
                 2 => self.apply(PreferenceControl::WindowsKey, cx),
+                3 if self.demo => self.toggle_demo_taskbar(cx),
                 _ => {}
             },
             SECTION_APPEARANCE => {
@@ -992,6 +1013,27 @@ impl SettingsWindow {
                     tokens,
                     cx,
                 ));
+                if snapshot.demo {
+                    rows.push(
+                        setting_row(
+                            "Open as desktop window",
+                            Some("Show ansa like a normal window with an icon in the taskbar."),
+                            toggle_control(
+                                ("demo-taskbar-toggle", 0usize),
+                                snapshot.demo_taskbar_window,
+                                tokens,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.focus = 3;
+                                    this.toggle_demo_taskbar(cx);
+                                }),
+                            ),
+                            focus_visible && section == SECTION_GENERAL && focus == 3,
+                            tokens,
+                        )
+                        .into_any_element(),
+                    );
+                }
             }
             SECTION_APPEARANCE => {
                 let light = snapshot.light;

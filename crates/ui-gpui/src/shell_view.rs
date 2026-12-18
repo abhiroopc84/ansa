@@ -232,7 +232,9 @@ impl Launcher {
                     #[cfg(windows)]
                     if let Some(handle) = this.native_handle {
                         let _ = ansa_platform_windows::set_launcher_visible(handle, true);
-                        let _ = ansa_platform_windows::set_launcher_topmost(handle, true);
+                        if !(this.demo && this.demo_taskbar_window) {
+                            let _ = ansa_platform_windows::set_launcher_topmost(handle, true);
+                        }
                         this.visible = true;
                     }
                     this.status = format!("Could not open settings: {error}");
@@ -255,7 +257,9 @@ impl Launcher {
         if let Some(handle) = self.native_handle {
             self.place_windows_launcher();
             let _ = ansa_platform_windows::set_launcher_visible(handle, true);
-            let _ = ansa_platform_windows::set_launcher_topmost(handle, true);
+            if !(self.demo && self.demo_taskbar_window) {
+                let _ = ansa_platform_windows::set_launcher_topmost(handle, true);
+            }
             self.visible = true;
         }
         window.activate_window();
@@ -595,7 +599,7 @@ impl Launcher {
 
         #[cfg(target_os = "windows")]
         let panel = panel.on_mouse_down_out(cx.listener(|this, _, window, cx| {
-            if this.visible {
+            if this.visible && !this.demo {
                 this.dismiss(true, window, cx);
             }
         }));
