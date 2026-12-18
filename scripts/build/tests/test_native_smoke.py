@@ -181,7 +181,10 @@ class NativeSmokeWorkflowContractTests(unittest.TestCase):
 
     def test_hwnd_lookup_is_windows_only(self) -> None:
         application = self.application_source()
-        self.assertIn('#[cfg(target_os = "windows")]\nfn native_handle(window:', application)
+        self.assertIn(
+            '#[cfg(target_os = "windows")]\npub(crate) fn native_handle(window:',
+            application,
+        )
         self.assertIn('#[cfg(not(target_os = "windows"))]\nfn native_handle(_window:', application)
 
 
