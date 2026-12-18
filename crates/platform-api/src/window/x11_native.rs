@@ -387,7 +387,7 @@ pub fn apply_x11_with_preferences(
             return Ok(result);
         }
         return Ok(WindowOutcome::Denied {
-            reason: "no unchanged ANSA placement to undo".into(),
+            reason: "no unchanged ansa placement to undo".into(),
         });
     }
     let cycle = history.cycle(target, prior, operation);
@@ -947,7 +947,7 @@ fn observe_request(
 
 fn action_denied(action: &str) -> WindowOutcome {
     WindowOutcome::Denied {
-        reason: format!("the window manager did not allow ANSA to {action}"),
+        reason: format!("the window manager did not allow ansa to {action}"),
     }
 }
 
@@ -1664,7 +1664,7 @@ pub(super) fn is_wayland() -> bool {
 }
 
 const WAYLAND_REASON: &str =
-    "Wayland does not expose window enumeration or placement to applications; Ansa does not fall back to X11 under Wayland";
+    "Wayland does not expose window enumeration or placement to applications; ansa does not fall back to X11 under Wayland";
 
 #[cfg(test)]
 mod tests {

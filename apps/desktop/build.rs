@@ -139,14 +139,14 @@ fn resource_script(icon: &Path, icon_light: &Path, numbers: &[u16; 4], version: 
          \x20   BEGIN\r\n\
          \x20       BLOCK \"040904b0\"\r\n\
          \x20       BEGIN\r\n\
-         \x20           VALUE \"FileDescription\", \"Ansa keyboard launcher\"\r\n\
+         \x20           VALUE \"FileDescription\", \"ansa keyboard launcher\"\r\n\
          \x20           VALUE \"FileVersion\", \"{version}\"\r\n\
          \x20           VALUE \"InternalName\", \"ansa-desktop\"\r\n\
          \x20           VALUE \"OriginalFilename\", \"ansa-desktop.exe\"\r\n\
-         \x20           VALUE \"ProductName\", \"Ansa\"\r\n\
+         \x20           VALUE \"ProductName\", \"ansa\"\r\n\
          \x20           VALUE \"ProductVersion\", \"{version}\"\r\n\
-         \x20           VALUE \"CompanyName\", \"Ansa contributors\"\r\n\
-         \x20           VALUE \"LegalCopyright\", \"Copyright Ansa contributors. Apache-2.0.\"\r\n\
+         \x20           VALUE \"CompanyName\", \"ansa contributors\"\r\n\
+         \x20           VALUE \"LegalCopyright\", \"Copyright ansa contributors. Apache-2.0.\"\r\n\
          \x20           VALUE \"Comments\", \"Local-first keyboard launcher. Apache-2.0.\"\r\n\
          \x20       END\r\n\
          \x20   END\r\n\

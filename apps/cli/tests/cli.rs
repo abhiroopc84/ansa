@@ -97,7 +97,7 @@ fn doctor_reports_platform_and_is_offline() {
     let output = ansa(&["doctor"]);
     assert!(output.status.success(), "doctor exited nonzero");
     let text = stdout(&output);
-    assert!(text.contains("Ansa doctor"));
+    assert!(text.contains("ansa doctor"));
     assert!(text.contains("platform:"));
     assert!(text.contains("emoji dataset:"));
     assert!(text.contains("ranking corpus:"));
@@ -132,7 +132,7 @@ fn data_dir_lock_is_reported_actionably() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             stderr.contains(
-                "Ansa is running and holds the data directory; close it before importing/exporting quicklinks or running doctor."
+                "ansa is running and holds the data directory; close it before importing/exporting quicklinks or running doctor."
             ),
             "{args:?} did not explain the lock: {stderr}"
         );

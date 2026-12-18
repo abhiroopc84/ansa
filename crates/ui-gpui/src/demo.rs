@@ -27,7 +27,7 @@ pub const APP_VALORANT: &str = "app:valorant";
 
 pub const FAVORITE_APP_IDS: [&str; 4] = [APP_OPENCODE, APP_HELIUM, APP_HERMES, APP_VALORANT];
 
-pub const DEMO_TEXT: &str = "Demo note: ANSA keeps clipboard history, snippets and scripts local.";
+pub const DEMO_TEXT: &str = "Demo note: ansa keeps clipboard history, snippets and scripts local.";
 pub const DEMO_LINK_URL: &str = "https://example.com/ansa-demo";
 
 fn unix_now() -> u64 {
@@ -76,9 +76,10 @@ fn base_app_entries() -> Vec<AppEntry> {
 
 /// Demo application entries shown on Home, Search and Settings.
 ///
-/// When a matching application is installed on this machine, its real path,
-/// target and icon source are reused (while keeping the stable demo identity
-/// and title) so the demo shows the actual application icons.
+/// When a matching application is installed on this machine, its real icon
+/// source and metadata are reused (while keeping the stable demo identity and
+/// title) so the demo shows the actual application icons. Displayed paths are
+/// always deterministic demo URIs, never the local machine's real paths.
 pub fn app_entries() -> Vec<AppEntry> {
     let discovered = ansa_platform_api::discover_applications().unwrap_or_default();
     let mut apps = base_app_entries();
@@ -96,6 +97,14 @@ pub fn app_entries() -> Vec<AppEntry> {
         app.id = id;
         app.title = title;
         app.broken = None;
+    }
+    for app in &mut apps {
+        let slug = app.id.strip_prefix("app:").unwrap_or(app.id.as_str());
+        app.path = format!("demo://apps/{slug}");
+        app.target = None;
+        app.arguments = None;
+        app.working_directory = None;
+        app.selection = 0;
     }
     apps
 }
@@ -226,7 +235,7 @@ pub fn link_previews() -> Vec<(String, LinkPreview)> {
     vec![(
         DEMO_LINK_URL.to_owned(),
         LinkPreview {
-            title: Some("ANSA — demo link".to_owned()),
+            title: Some("ansa — demo link".to_owned()),
             description: Some("Placeholder link preview for demo mode.".to_owned()),
             site_name: Some("example.com".to_owned()),
             image: Some(PreviewImage { png, width, height }),
@@ -340,7 +349,7 @@ fn seed_snippets(driver: &DailyDriver, now: u64) -> Result<(), String> {
         (
             "Demo - Greeting",
             "greet",
-            "Hi there,\n\nThanks for trying ANSA's demo mode. This is placeholder snippet content.\n\nBest,\nThe ANSA demo team",
+            "Hi there,\n\nThanks for trying ansa's demo mode. This is placeholder snippet content.\n\nBest,\nThe ansa demo team",
             ["demo", "email"],
         ),
         (
@@ -437,7 +446,7 @@ fn seed_clipboard(driver: &DailyDriver, now: u64) -> Result<(), String> {
         .capture_snapshot(text, now.saturating_sub(240))
         .map_err(|error| error.to_string())?;
 
-    let mut link = ClipboardSnapshot::text(3, format!("{DEMO_LINK_URL}\nANSA demo link"));
+    let mut link = ClipboardSnapshot::text(3, format!("{DEMO_LINK_URL}\nansa demo link"));
     if let Some(app) = source("Helium") {
         link = link.with_source(app, SourceConfidence::Probable);
     }
@@ -479,6 +488,20 @@ mod tests {
             })
             .collect();
         assert_eq!(titles, ["Opencode (Rune)", "helium", "hermes", "valorant"]);
+    }
+
+    #[test]
+    fn demo_app_paths_are_placeholders_not_machine_paths() {
+        for app in app_entries() {
+            assert!(
+                app.path.starts_with("demo://apps/"),
+                "demo app {} leaked path {}",
+                app.id,
+                app.path
+            );
+            assert!(app.target.is_none());
+            assert!(app.working_directory.is_none());
+        }
     }
 
     #[test]

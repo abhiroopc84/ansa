@@ -151,7 +151,7 @@ impl Launcher {
                         .text_color(muted)
                         .child(
                             "You’re already in it. Setup happens right here, the way you’ll use \
-                             Ansa every day: arrows to move, Enter to choose.",
+                             ansa every day: arrows to move, Enter to choose.",
                         ),
                 )
                 .child(
@@ -193,7 +193,7 @@ impl Launcher {
                         .line_height(px(19.))
                         .text_color(muted)
                         .child(
-                            "Press it anywhere to open Ansa, then search and press Enter to run \
+                            "Press it anywhere to open ansa, then search and press Enter to run \
                              something.",
                         ),
                 )

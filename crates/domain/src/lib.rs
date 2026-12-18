@@ -198,7 +198,7 @@ impl BuiltinCommand {
         match self {
             Self::Settings => "Settings",
             Self::RefreshApplications => "Refresh Applications",
-            Self::About => "About Ansa",
+            Self::About => "About ansa",
         }
     }
 
@@ -484,7 +484,7 @@ mod tests {
             CommandId::builtin(BuiltinCommand::RefreshApplications).as_str(),
             "builtin:refresh-applications"
         );
-        assert_eq!(BuiltinCommand::About.title(), "About Ansa");
+        assert_eq!(BuiltinCommand::About.title(), "About ansa");
         assert_eq!(BuiltinCommand::ALL.len(), 3);
     }
 

@@ -384,7 +384,7 @@ pub fn execute_insertion(
     static INSERTION: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let Ok(_operation) = INSERTION.lock() else {
         return InsertionOutcome::Denied {
-            reason: "ANSA clipboard insertion is unavailable".to_owned(),
+            reason: "ansa clipboard insertion is unavailable".to_owned(),
             copied: false,
         };
     };

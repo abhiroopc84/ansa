@@ -146,7 +146,7 @@ pub fn builtin_commands() -> Vec<Command> {
         .with_alias("settings"),
         builtin(
             "ansa:about",
-            "About Ansa",
+            "About ansa",
             "An open-source shortcut to your everyday",
             BuiltinCommand::About,
         ),
@@ -478,7 +478,7 @@ pub fn refresh_catalog(
 /// Actionable recovery line for a storage failure.
 pub fn storage_recovery(data_dir: &Path, error: &str) -> String {
     format!(
-        "Storage unavailable: {error}. Using built-ins and discovered applications only. Data directory: {}. Close another Ansa instance, or move a corrupt or newer database aside, then refresh.",
+        "Storage unavailable: {error}. Using built-ins and discovered applications only. Data directory: {}. Close another ansa instance, or move a corrupt or newer database aside, then refresh.",
         data_dir.display()
     )
 }
@@ -1336,7 +1336,7 @@ mod tests {
         let database = locked.main_database_path().to_owned();
         let locked_error = DailyDriver::open(dir.path()).expect_err("exclusive profile lock");
         let recovery = storage_recovery(dir.path(), &locked_error.to_string());
-        assert!(recovery.contains("Close another Ansa instance"));
+        assert!(recovery.contains("Close another ansa instance"));
         assert!(recovery.contains(&dir.path().display().to_string()));
         drop(locked);
 

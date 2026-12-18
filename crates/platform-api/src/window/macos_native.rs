@@ -23,7 +23,7 @@ use super::{
 };
 
 const ACCESSIBILITY: &str =
-    "Allow ANSA in System Settings → Privacy & Security → Accessibility, then try again.";
+    "Allow ansa in System Settings → Privacy & Security → Accessibility, then try again.";
 const MAX_WINDOWS: usize = 256;
 const TIMEOUT: f32 = 0.15;
 const UTF8: u32 = 0x0800_0100;
@@ -720,7 +720,7 @@ pub fn apply_macos_placement(
         if operation == Operation::Undo || operation == Operation::Restore || toggle_restore {
             let Some(original) = original else {
                 return Ok(WindowOutcome::Denied {
-                    reason: "no unchanged ANSA placement to restore".into(),
+                    reason: "no unchanged ansa placement to restore".into(),
                 });
             };
             if original.state == WindowState::Fullscreen {

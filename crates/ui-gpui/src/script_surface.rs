@@ -80,7 +80,7 @@ pub(crate) fn body(launcher: &Launcher, palette: Palette, cx: &mut Context<Launc
             .child(ui::empty(
                 result_presentation::feature(ansa_domain::SearchRole::Scripts).glyph,
                 "No script commands yet",
-                "Run your local scripts and commands directly from ANSA.",
+                "Run your local scripts and commands directly from ansa.",
                 palette,
             ))
             .child(ui::create_button(launcher, false, palette, cx))

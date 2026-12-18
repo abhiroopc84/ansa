@@ -15,7 +15,7 @@ use crate::portable::NativeKeyStore;
 
 pub(crate) struct LinuxKeyStore;
 
-const LABEL: &str = "Ansa Vault";
+const LABEL: &str = "ansa vault";
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(30);
 

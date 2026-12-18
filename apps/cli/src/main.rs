@@ -20,7 +20,7 @@ use ansa_quicklinks::{
 };
 use ansa_storage::{SettingKey, SettingValue};
 
-const HELP: &str = "Ansa — local-first Rust launcher
+const HELP: &str = "ansa — local-first Rust launcher
 
   ansa search <query>             Search Windows Start Menu applications
   ansa apps                       List discovered applications
@@ -34,7 +34,7 @@ const HELP: &str = "Ansa — local-first Rust launcher
   ansa quicklink export (--library <file> | --data-dir <dir>) [--out <path>]
     --library reads/writes a portable versioned JSON file.
     --data-dir reads/writes the persisted SQLite quicklink record used by the desktop.
-    Close a running Ansa before using --data-dir; the durable store is single-instance locked.
+    Close a running ansa before using --data-dir; the durable store is single-instance locked.
   ansa storage [--data-dir <dir>] [--demo]
   ansa onboard --state <path> [--demo]
   ansa alpha-smoke [--cycles N]   Run the deterministic 1,000-cycle harness
@@ -42,7 +42,7 @@ const HELP: &str = "Ansa — local-first Rust launcher
 Desktop: cargo run -p ansa-desktop
 No IPC show command exists yet; use the desktop's Ctrl+Space shortcut.";
 
-const DATA_DIR_LOCKED: &str = "Ansa is running and holds the data directory; close it before importing/exporting quicklinks or running doctor.";
+const DATA_DIR_LOCKED: &str = "ansa is running and holds the data directory; close it before importing/exporting quicklinks or running doctor.";
 
 /// Opens the durable alpha store without the native vault.
 ///
@@ -164,7 +164,7 @@ fn run_catalog(command: &str, args: &[String]) -> Result<bool, String> {
 fn run_doctor(args: &[String]) -> Result<bool, String> {
     let data_dir = option_value(args, "--data-dir");
     let capabilities = ansa_platform_windows::host_capabilities();
-    println!("Ansa doctor");
+    println!("ansa doctor");
     println!(
         "platform: {} (adapter {})",
         capabilities.platform, capabilities.adapter
@@ -664,7 +664,7 @@ fn run_onboard(args: &[String]) -> Result<bool, String> {
         return Ok(true);
     }
 
-    println!("Ansa onboarding demo (fake probes)");
+    println!("ansa onboarding demo (fake probes)");
     println!("- This demo does NOT register a real global hotkey.");
     println!("- This demo does NOT launch an application.");
     println!("state file: {state_path}");
@@ -854,7 +854,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
-            eprintln!("Ansa: {error}");
+            eprintln!("ansa: {error}");
             ExitCode::FAILURE
         }
     }

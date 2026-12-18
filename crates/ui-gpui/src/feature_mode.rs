@@ -3862,7 +3862,7 @@ impl crate::Launcher {
                         self.open_x11_workspace_menu(Some(target), window, cx);
                     } else {
                         self.notify_collection(
-                            "Focus a window and summon ANSA before moving it to a workspace."
+                            "Focus a window and summon ansa before moving it to a workspace."
                                 .into(),
                             cx,
                         );
@@ -3926,7 +3926,7 @@ impl crate::Launcher {
             #[cfg(target_os = "linux")]
             {
                 if let Err(error) = self.dismiss_x11(true, window, cx) {
-                    self.notify_collection(format!("Could not dismiss ANSA: {error}"), cx);
+                    self.notify_collection(format!("Could not dismiss ansa: {error}"), cx);
                     return;
                 }
                 let task = cx
@@ -4008,7 +4008,7 @@ impl crate::Launcher {
         cx: &mut Context<Self>,
     ) {
         if let Err(error) = self.dismiss_x11(false, window, cx) {
-            self.notify_collection(format!("Could not dismiss ANSA: {error}"), cx);
+            self.notify_collection(format!("Could not dismiss ansa: {error}"), cx);
             return;
         }
         self.local.window_menu = None;
@@ -4098,7 +4098,7 @@ impl crate::Launcher {
         let target = self.local.macos_placement_target;
         let Some(target) = target else {
             self.notify_collection(
-                "Focus an application and use the global ANSA shortcut to capture a target.".into(),
+                "Focus an application and use the global ansa shortcut to capture a target.".into(),
                 cx,
             );
             return;
@@ -4152,7 +4152,7 @@ impl crate::Launcher {
                     | Operation::WorkspaceStep(_)
             );
             if let Err(error) = self.dismiss_x11(restore, window, cx) {
-                self.notify_collection(format!("Could not dismiss ANSA: {error}"), cx);
+                self.notify_collection(format!("Could not dismiss ansa: {error}"), cx);
                 return;
             }
             let task = cx.background_executor().spawn(async move {
@@ -4675,7 +4675,7 @@ impl crate::Launcher {
     ) {
         let Some(target) = target else {
             self.notify_collection(
-                "No eligible target window. Focus an application and summon ANSA again.".into(),
+                "No eligible target window. Focus an application and summon ansa again.".into(),
                 cx,
             );
             return;
@@ -5067,7 +5067,7 @@ impl crate::Launcher {
         };
         if let Err(error) = self.dismiss_x11(false, window, cx) {
             self.notify_collection(
-                format!("Could not dismiss ANSA: {error}. Choose Copy Snippet."),
+                format!("Could not dismiss ansa: {error}. Choose Copy Snippet."),
                 cx,
             );
             return;
@@ -5103,7 +5103,7 @@ impl crate::Launcher {
         use ansa_platform_api::window::{WindowOutcome, management::insert_macos_selected_text};
         let Some(target) = self.local.macos_placement_target else {
             self.notify_collection(
-                "Summon ANSA from the editor with Accessibility granted, or choose Copy Snippet."
+                "Summon ansa from the editor with Accessibility granted, or choose Copy Snippet."
                     .into(),
                 cx,
             );
@@ -5122,7 +5122,7 @@ impl crate::Launcher {
         self.dismiss(false, window, cx);
         if self.visible {
             self.notify_collection(
-                "ANSA could not dismiss safely; choose Copy Snippet.".into(),
+                "ansa could not dismiss safely; choose Copy Snippet.".into(),
                 cx,
             );
             return;
@@ -5229,7 +5229,7 @@ impl crate::Launcher {
                                 .map(|sequence| Some(InsertionOutcome::Copied { sequence }))
                                 .map_err(|error| error.to_string()),
                             None => Err(
-                                "Clipboard window is unavailable. Reopen Ansa and try again."
+                                "Clipboard window is unavailable. Reopen ansa and try again."
                                     .into(),
                             ),
                         }

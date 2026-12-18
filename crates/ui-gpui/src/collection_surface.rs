@@ -269,7 +269,7 @@ pub(crate) fn library_state(launcher: &Launcher, snippet: bool, palette: Palette
         empty(
             Icon::Warning,
             "Library unavailable",
-            "Ansa couldn't open this collection.",
+            "ansa couldn't open this collection.",
             palette,
         )
     })

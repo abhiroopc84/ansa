@@ -84,12 +84,12 @@ impl fmt::Display for StorageError {
             Self::AlreadyLocked { path, holder_pid } => match holder_pid {
                 Some(pid) => write!(
                     f,
-                    "another Ansa instance (pid {pid}) already holds the storage lock at {}; close it and retry",
+                    "another ansa instance (pid {pid}) already holds the storage lock at {}; close it and retry",
                     path.display()
                 ),
                 None => write!(
                     f,
-                    "another Ansa instance already holds the storage lock at {}; close it and retry",
+                    "another ansa instance already holds the storage lock at {}; close it and retry",
                     path.display()
                 ),
             },

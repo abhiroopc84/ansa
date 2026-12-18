@@ -1,8 +1,8 @@
-//! Modernized ANSA window composition.
+//! Modernized ansa window composition.
 //!
 //! Mirrors the reference layout: a focused search/breadcrumb header, scope bar,
 //! 5:6 split list and live preview with numbered action tiles, and a compact
-//! footer. Every surface keeps ANSA's existing state, handlers and shortcuts.
+//! footer. Every surface keeps ansa's existing state, handlers and shortcuts.
 
 use crate::design::{
     self, Tokens, action_area, action_button, empty_message, group_label, preview_column,
@@ -226,7 +226,7 @@ impl Launcher {
                 });
             }
             Err(error) => {
-                eprintln!("ANSA settings window: {error}");
+                eprintln!("ansa settings window: {error}");
                 let _ = weak_for_spawn.update(cx, |this, cx| {
                     this.settings_window_open = false;
                     #[cfg(windows)]
@@ -1329,7 +1329,7 @@ impl Launcher {
             CommandKind::Feature { namespace } => {
                 format!("Local feature command · {namespace}")
             }
-            CommandKind::Builtin(_) => "Built-in ANSA command".to_owned(),
+            CommandKind::Builtin(_) => "Built-in ansa command".to_owned(),
         };
         let artwork = self.result_artwork(command, 56., palette, window, cx);
         let favorite = self.engine.signals().is_favorite(&command.id);

@@ -102,7 +102,7 @@ pub fn release_version() -> &'static str {
 /// a follow-up, not claimed here.
 pub fn about_text() -> String {
     format!(
-        "Ansa {version}\n\n\
+        "ansa {version}\n\n\
          A little less friction. A little more flow.\n\n\
          A free, open-source, local-first keyboard launcher for Windows. Rust core, \
          native renderer, no webview, no account and no query telemetry.\n\n\
@@ -206,7 +206,7 @@ mod tests {
     fn the_about_surface_reports_the_real_version_and_repository() {
         let text = about_text();
         assert!(
-            text.starts_with(&format!("Ansa {}", release_version())),
+            text.starts_with(&format!("ansa {}", release_version())),
             "the heading carries the embedded version: {text}"
         );
         assert!(text.contains("https://github.com/ansalabs/ansa"));

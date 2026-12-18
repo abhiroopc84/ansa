@@ -387,7 +387,7 @@ pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>, bindi
                             .lifecycle
                             .x11_launcher_follow_workspace(crate::shell::LAUNCHER_APP_ID)
                         {
-                            this.status = format!("Cannot summon ANSA on this workspace: {error}");
+                            this.status = format!("Cannot summon ansa on this workspace: {error}");
                             cx.notify();
                             return None;
                         }

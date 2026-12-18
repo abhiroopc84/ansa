@@ -24,7 +24,7 @@ const EVENT_NOT_HANDLED: i32 = -9874;
 const EVENT_HOTKEY_EXISTS: i32 = -9878;
 const EVENT_HOTKEY_EXCLUSIVE: u32 = 1;
 const SECURE_INPUT: &str =
-    "macOS Secure Event Input is active; use the Ansa desktop window until it ends";
+    "macOS Secure Event Input is active; use the ansa desktop window until it ends";
 
 #[repr(C)]
 struct EventTypeSpec {
@@ -230,7 +230,7 @@ fn remove_unused_handler() {
         if status == 0 {
             let _ = STATE.try_with(|state| state.borrow_mut().handler = None);
         } else {
-            eprintln!("Ansa: macOS shortcut handler removal failed ({status})");
+            eprintln!("ansa: macOS shortcut handler removal failed ({status})");
         }
     }
 }
@@ -324,7 +324,7 @@ impl Drop for Registration {
         let status = unsafe { UnregisterEventHotKey(self.hotkey.as_ptr()) };
         if status != 0 {
             eprintln!(
-                "Ansa: macOS shortcut teardown error ({status}); restart Ansa before rebinding"
+                "ansa: macOS shortcut teardown error ({status}); restart ansa before rebinding"
             );
         }
         remove_unused_handler();

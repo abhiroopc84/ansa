@@ -105,11 +105,11 @@ impl Editor<'_> {
     fn helper(&self, index: usize) -> &'static str {
         match (self.form.is_snippet(), index) {
             (true, 0) => "Use a name you'll recognize in search.",
-            (true, 1) => "Type it in any app and ANSA expands it.",
+            (true, 1) => "Type it in any app and ansa expands it.",
             (true, 2) => "Enter adds a tag. Ctrl+Backspace removes the last.",
             (true, 3) => "Placeholders fill in values such as the date or clipboard text.",
             (false, 0) => "Use a name you'll recognize in search.",
-            (false, 1) => "A short alias for finding this entry in ANSA.",
+            (false, 1) => "A short alias for finding this entry in ansa.",
             (false, 2) => "Executable name or path. Ctrl+O opens the picker.",
             (false, 3) => "Quote values containing spaces. Arguments are passed directly.",
             (false, 4) => "Leave blank to inherit. Ctrl+O opens the picker.",

@@ -85,7 +85,7 @@ impl ErrorCode {
             Self::Cancelled => "The action was cancelled. Nothing was changed.",
             Self::Conflict => "The item changed while you were deciding. Reopen it and try again.",
             Self::Uncertain => {
-                "Ansa cannot confirm whether the action finished. Reconcile before retrying."
+                "ansa cannot confirm whether the action finished. Reconcile before retrying."
             }
             Self::ResourceExhausted => {
                 "The launcher has reached a safety limit. Restart it and try again."
@@ -563,7 +563,7 @@ mod tests {
             ),
             (
                 "uncertain",
-                "Ansa cannot confirm whether the action finished. Reconcile before retrying.",
+                "ansa cannot confirm whether the action finished. Reconcile before retrying.",
             ),
             (
                 "resource_exhausted",

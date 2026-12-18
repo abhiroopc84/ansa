@@ -95,7 +95,7 @@ pub fn apply(
     if action == Undo {
         let Some(previous) = previous else {
             return Ok(denied(
-                "There is no previous ANSA placement for this window",
+                "There is no previous ansa placement for this window",
             ));
         };
         let outcome =

@@ -654,7 +654,7 @@ impl Launcher {
                     break;
                 }
                 if std::time::Instant::now() >= deadline {
-                    return Err("the window manager did not minimize ANSA".into());
+                    return Err("the window manager did not minimize ansa".into());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
@@ -1694,7 +1694,7 @@ pub fn run() -> Result<(), String> {
             } else {
                 ""
             };
-            format!("ANSA cannot start the GPUI Wayland renderer: {reason}.{alternative}")
+            format!("ansa cannot start the GPUI Wayland renderer: {reason}.{alternative}")
         })?;
     }
     run_with_application(gpui_platform::application())
@@ -1865,7 +1865,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(320.), px(crate::home::HEADER_HEIGHT + 2.))),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("ANSA".into()),
+                    title: Some("ansa".into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
@@ -1928,7 +1928,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         // once the window handle is available.
         cx.spawn(async move |cx| {
         let Ok(handle) = window_task.await else {
-            *error_for_app.borrow_mut() = Some("Ansa could not create a GPUI window. Check your GPU driver and native dependencies.".to_string());
+            *error_for_app.borrow_mut() = Some("ansa could not create a GPUI window. Check your GPU driver and native dependencies.".to_string());
             cx.update(|cx| cx.quit());
             return;
         };
@@ -2161,7 +2161,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         reopen_handle.set(Some(handle));
         #[cfg(not(windows))]
-        let _ = handle.update(cx, |_, window, _| window.set_window_title("Ansa"));
+        let _ = handle.update(cx, |_, window, _| window.set_window_title("ansa"));
         #[cfg(windows)]
         cx.update(|cx| cx.activate(true));
         #[cfg(target_os = "macos")]

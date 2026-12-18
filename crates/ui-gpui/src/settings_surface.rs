@@ -1,7 +1,7 @@
 //! Native Settings window.
 //!
 //! Opens as its own ordinary, resizable, minimizable/maximizable top-level
-//! window grouped with ANSA in the taskbar/dock. The visual hierarchy follows
+//! window grouped with ansa in the taskbar/dock. The visual hierarchy follows
 //! the React reference; all values and actions remain backed by the launcher's
 //! existing preferences, theme, glass and integration controls.
 
@@ -340,7 +340,7 @@ impl SettingsWindow {
             }
             None => {
                 self.hotkey_valid = false;
-                self.hotkey_message = Some("ANSA is unavailable.".to_owned());
+                self.hotkey_message = Some("ansa is unavailable.".to_owned());
                 cx.notify();
                 false
             }
@@ -406,7 +406,7 @@ impl SettingsWindow {
                 true
             }
             None => {
-                self.hotkey_message = Some("ANSA is unavailable.".to_owned());
+                self.hotkey_message = Some("ansa is unavailable.".to_owned());
                 cx.notify();
                 true
             }
@@ -437,7 +437,7 @@ impl SettingsWindow {
             }
             None => {
                 self.hotkey_feedback = Some((
-                    "Could not reset shortcut: ANSA is unavailable.".to_owned(),
+                    "Could not reset shortcut: ansa is unavailable.".to_owned(),
                     true,
                 ));
             }
@@ -762,7 +762,7 @@ impl SettingsWindow {
                                     .text_size(px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(tokens.muted)
-                                    .child("ANSA"),
+                                    .child("ansa"),
                             ),
                     )
                     .child(
@@ -785,7 +785,7 @@ impl SettingsWindow {
             )
     }
 
-    /// HotkeySettingsRow: ANSA Hotkey row with shortcut keycaps and reset.
+    /// HotkeySettingsRow: ansa Hotkey row with shortcut keycaps and reset.
     fn hotkey_settings_row(
         &self,
         snapshot: &Snapshot,
@@ -815,8 +815,8 @@ impl SettingsWindow {
             reset_label,
         );
         setting_row(
-            "ANSA Hotkey",
-            Some("Global shortcut to open ANSA from any app."),
+            "ansa Hotkey",
+            Some("Global shortcut to open ansa from any app."),
             div()
                 .flex()
                 .items_center()
@@ -962,7 +962,7 @@ impl SettingsWindow {
                 rows.push(
                     setting_row(
                         "Window size",
-                        Some("How ANSA opens before anything is typed."),
+                        Some("How ansa opens before anything is typed."),
                         choice_group(
                             tokens,
                             vec![
@@ -1031,7 +1031,7 @@ impl SettingsWindow {
                 rows.push(
                     setting_row(
                         "Theme",
-                        Some("Use the light or dark ANSA palette."),
+                        Some("Use the light or dark ansa palette."),
                         choice_group(
                             tokens,
                             vec![
@@ -1081,7 +1081,7 @@ impl SettingsWindow {
                     setting_row(
                         "Window background",
                         Some(
-                            "Glass blurs whatever is behind ANSA. Solid paints an opaque surface.",
+                            "Glass blurs whatever is behind ansa. Solid paints an opaque surface.",
                         ),
                         choice_group(
                             tokens,
@@ -1198,7 +1198,7 @@ impl SettingsWindow {
                 rows.push(
                     setting_row(
                         label,
-                        Some("How long after dismissing ANSA the next summon starts fresh."),
+                        Some("How long after dismissing ansa the next summon starts fresh."),
                         choice_group(
                             tokens,
                             vec![link_button(
@@ -1334,7 +1334,7 @@ impl Render for SettingsWindow {
                 .justify_center()
                 .bg(palette.theme.background)
                 .text_color(palette.theme.muted_text)
-                .child("Settings are unavailable because the main ANSA window has closed.")
+                .child("Settings are unavailable because the main ansa window has closed.")
                 .into_any_element();
         };
         let palette = snapshot.palette;
@@ -1642,9 +1642,9 @@ fn pref_toggle_row(
 ) -> AnyElement {
     let (label, _) = control.text(prefs);
     let hint = match control {
-        PreferenceControl::Strip => "Show a compact favorites row when ANSA is collapsed.",
+        PreferenceControl::Strip => "Show a compact favorites row when ansa is collapsed.",
         PreferenceControl::Favorites => "Show the Favorites section on Home.",
-        PreferenceControl::Suggestions => "Show suggestions learned from how you use ANSA.",
+        PreferenceControl::Suggestions => "Show suggestions learned from how you use ansa.",
         PreferenceControl::Commands => "Show the curated Commands section on Home.",
         PreferenceControl::Runs => "Show a running script at the top of Home.",
         PreferenceControl::QuickBar => "Show the quick access bar below the search field.",
@@ -1655,7 +1655,7 @@ fn pref_toggle_row(
         PreferenceControl::QuickWindows => "Show Windows in the quick access bar.",
         PreferenceControl::Navigation => "Down Arrow from the compact field opens Home.",
         PreferenceControl::Usage => "Learn from usage to rank frequently used commands higher.",
-        PreferenceControl::WindowsKey => "A single tap of the Windows key opens ANSA.",
+        PreferenceControl::WindowsKey => "A single tap of the Windows key opens ansa.",
         _ => "",
     };
     setting_row(

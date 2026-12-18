@@ -25,7 +25,7 @@ const GET_TREE: u32 = 4;
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const MAX_WINDOWS: usize = 512;
 const TIMEOUT: Duration = Duration::from_millis(800);
-const SCOPE: &str = "Sway IPC supports listing and focusing windows; ANSA does not change tiling or floating arrangements";
+const SCOPE: &str = "Sway IPC supports listing and focusing windows; ansa does not change tiling or floating arrangements";
 
 pub(super) fn selected() -> bool {
     super::x11_imp::is_wayland() && std::env::var_os("SWAYSOCK").is_some()

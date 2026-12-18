@@ -659,7 +659,7 @@ pub(crate) fn capability(backend: HostBackend) -> crate::CapabilityStatus {
 pub fn availability(backend: HostBackend) -> HotkeyStatus {
     match backend {
         HostBackend::Wayland => HotkeyStatus::Unsupported(
-            "Wayland global shortcuts require a GlobalShortcuts portal client; none is implemented. Open Ansa from the desktop instead.",
+            "Wayland global shortcuts require a GlobalShortcuts portal client; none is implemented. Open ansa from the desktop instead.",
         ),
         HostBackend::Headless | HostBackend::Other => {
             HotkeyStatus::Unsupported("There is no interactive desktop global-shortcut route")
@@ -675,7 +675,7 @@ fn native_register(
 ) -> Result<Native, HotkeyError> {
     if HostBackend::current() != backend {
         return Err(HotkeyError::Unavailable(
-            "The display session changed; restart Ansa from the desktop".into(),
+            "The display session changed; restart ansa from the desktop".into(),
         ));
     }
     if let HotkeyStatus::Unsupported(reason) = availability(backend) {
