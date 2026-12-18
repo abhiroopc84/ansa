@@ -475,6 +475,12 @@ fn hide_launcher(launcher: *mut c_void) -> Result<(), String> {
         );
     }
 
+    // The glass companion is a separate top-level HWND. Keep it in step with
+    // the launcher no matter which hide path ran (hotkey toggle, Escape, or
+    // visibility control); otherwise the acrylic blur stays behind after the
+    // main window is hidden.
+    crate::glass_backdrop::sync(launcher as isize);
+
     Ok(())
 }
 
