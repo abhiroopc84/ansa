@@ -90,7 +90,6 @@ pub(crate) struct SettingsWindow {
     hotkey_modifiers_captured: bool,
     hotkey_valid: bool,
     hotkey_message: Option<String>,
-    hotkey_feedback: Option<(String, bool)>,
     applied_icon_light: Option<bool>,
 }
 
@@ -128,7 +127,6 @@ impl SettingsWindow {
             hotkey_modifiers_captured: false,
             hotkey_valid: true,
             hotkey_message: None,
-            hotkey_feedback: None,
             applied_icon_light: None,
         }
     }
@@ -201,7 +199,6 @@ impl SettingsWindow {
         self.hotkey_modifiers_captured = false;
         self.hotkey_valid = true;
         self.hotkey_message = None;
-        self.hotkey_feedback = None;
         self.start_hotkey_capture(cx);
         cx.notify();
     }
@@ -394,7 +391,6 @@ impl SettingsWindow {
         });
         match result {
             Some(Ok(())) => {
-                self.hotkey_feedback = Some(("Shortcut updated".to_owned(), false));
                 self.hotkey_message = None;
                 self.close_hotkey_editor(cx);
                 false
@@ -424,23 +420,10 @@ impl SettingsWindow {
                 result
             })
         });
-        match result {
-            Some(Ok(())) => {
-                self.hotkey_feedback =
-                    Some((format!("Default shortcut restored: {display}"), false));
-                self.hotkey_draft = Some(Self::native_hotkey_label(&display));
-                self.hotkey_valid = true;
-                self.hotkey_message = None;
-            }
-            Some(Err(error)) => {
-                self.hotkey_feedback = Some((format!("Could not reset shortcut: {error}"), true));
-            }
-            None => {
-                self.hotkey_feedback = Some((
-                    "Could not reset shortcut: ansa is unavailable.".to_owned(),
-                    true,
-                ));
-            }
+        if let Some(Ok(())) = result {
+            self.hotkey_draft = Some(Self::native_hotkey_label(&display));
+            self.hotkey_valid = true;
+            self.hotkey_message = None;
         }
         cx.notify();
     }
@@ -1000,22 +983,6 @@ impl SettingsWindow {
                     focus_visible && section == SECTION_GENERAL && focus == 1,
                     cx,
                 ));
-                if let Some((message, is_error)) = self.hotkey_feedback.clone() {
-                    rows.push(
-                        div()
-                            .px(px(8.))
-                            .pb(px(8.))
-                            .text_size(px(11.5))
-                            .line_height(px(16.))
-                            .text_color(if is_error {
-                                tokens.danger
-                            } else {
-                                tokens.muted
-                            })
-                            .child(message)
-                            .into_any_element(),
-                    );
-                }
                 rows.push(pref_toggle_row(
                     prefs,
                     PreferenceControl::WindowsKey,
