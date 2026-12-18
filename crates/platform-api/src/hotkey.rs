@@ -498,6 +498,19 @@ impl HotkeyRegistration {
         self.lifecycle.accepts(event) && self.status() == HotkeyStatus::Registered
     }
 
+    /// Tests whether a binding can be registered right now without replacing
+    /// the active registration. Used by the shortcut recorder to validate a
+    /// draft before committing it.
+    pub fn probe_binding(&self, binding: HotkeyBinding) -> Result<(), HotkeyError> {
+        if self.status() == HotkeyStatus::Registered && self.binding() == binding {
+            return Ok(());
+        }
+        let delivery = Delivery::new(self.lifecycle.callback.clone())?;
+        let native = native_register(self.backend, binding, delivery)?;
+        drop(native);
+        Ok(())
+    }
+
     /// Attempts real acquisition before saving. Pass the existing settings
     /// store's atomic save callback, using `binding.canonical()`. Native
     /// conflict or persistence failure keeps the old registration intact.

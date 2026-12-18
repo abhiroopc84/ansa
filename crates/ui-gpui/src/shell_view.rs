@@ -149,7 +149,7 @@ impl Launcher {
                 px(crate::settings_surface::SETTINGS_MIN_HEIGHT),
             )),
             titlebar: Some(gpui::TitlebarOptions {
-                title: Some("ANSA Settings".into()),
+                title: Some("ansa settings".into()),
                 appears_transparent: true,
                 traffic_light_position: None,
             }),

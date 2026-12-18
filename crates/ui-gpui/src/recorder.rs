@@ -23,9 +23,12 @@ pub(crate) enum Recorded {
     Escape,
     /// An unmodified Enter confirms and closes a shortcut editor.
     Confirm,
-    /// A chord in the shared grammar, for example `Win+Space`.
+    /// A complete chord in the shared grammar, for example `Win+Space`.
     Chord,
-    /// A press the grammar cannot accept (a lone modifier, an arrow, Tab).
+    /// The modifier keys currently held (bit 1 Ctrl, 2 Alt, 4 Shift, 8 Win).
+    /// The recorder shows them as a live, incomplete keycap preview.
+    Modifiers(u8),
+    /// A press the grammar cannot accept (unmodified key, arrow, Tab).
     Unusable,
 }
 
@@ -88,23 +91,28 @@ pub(crate) fn take() -> Vec<(Recorded, Option<String>)> {
         let Some(camera) = camera.as_ref() else {
             return Vec::new();
         };
-        let events: Vec<(Recorded, Option<String>)> = camera
-            .drain()
-            .into_iter()
-            .filter(|event| event.down)
-            .map(|event| {
-                if event.is_escape() {
-                    (Recorded::Escape, None)
-                } else if event.key == 0x0D && event.modifiers == 0 {
-                    (Recorded::Confirm, None)
-                } else {
-                    match event.chord() {
-                        Some(chord) => (Recorded::Chord, Some(chord)),
-                        None => (Recorded::Unusable, None),
-                    }
+        let mut events = Vec::new();
+        for event in camera.drain() {
+            // Modifier transitions drive the live keycap preview while the
+            // combination is still incomplete (and clear it on release).
+            if event.is_modifier() {
+                events.push((Recorded::Modifiers(event.modifiers), None));
+                continue;
+            }
+            if !event.down {
+                continue;
+            }
+            if event.is_escape() {
+                events.push((Recorded::Escape, None));
+            } else if event.key == 0x0D && event.modifiers == 0 {
+                events.push((Recorded::Confirm, None));
+            } else {
+                match event.chord() {
+                    Some(chord) => events.push((Recorded::Chord, Some(chord))),
+                    None => events.push((Recorded::Unusable, None)),
                 }
-            })
-            .collect();
+            }
+        }
         events
     }
     #[cfg(not(windows))]

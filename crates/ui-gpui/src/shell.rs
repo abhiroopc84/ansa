@@ -1077,6 +1077,7 @@ impl Launcher {
                 crate::recorder::Recorded::Confirm | crate::recorder::Recorded::Unusable => {
                     setup.record_unusable()
                 }
+                crate::recorder::Recorded::Modifiers(_) => {}
             }
             if !setup.recording {
                 break;

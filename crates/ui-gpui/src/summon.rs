@@ -51,6 +51,22 @@ impl Launcher {
         true
     }
 
+    /// Checks whether a candidate can be registered without replacing the
+    /// current global shortcut.
+    pub(crate) fn validate_shortcut(
+        &self,
+        candidate: &ansa_onboarding::Shortcut,
+    ) -> Result<HotkeyBinding, String> {
+        let binding = HotkeyBinding::parse(&candidate.display()).map_err(|e| e.to_string())?;
+        let registration = self
+            .registration()
+            .ok_or_else(|| "Global shortcuts are unavailable.".to_owned())?;
+        registration
+            .probe_binding(binding)
+            .map_err(|error| error.to_string())?;
+        Ok(binding)
+    }
+
     pub(crate) fn apply_shortcut(
         &mut self,
         candidate: ansa_onboarding::Shortcut,
