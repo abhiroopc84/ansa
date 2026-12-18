@@ -29,13 +29,21 @@ fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     println!("cargo:rerun-if-changed=../../VERSION");
     let icon = manifest_dir.join("../../assets/branding/ansa.ico");
+    let icon_light = manifest_dir.join("../../assets/branding/ansa-light.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
+    println!("cargo:rerun-if-changed={}", icon_light.display());
     if !icon.is_file() {
         println!(
             "cargo:warning=missing {}; the executable will have no icon",
             icon.display()
         );
         return;
+    }
+    if !icon_light.is_file() {
+        println!(
+            "cargo:warning=missing {}; light-theme window icon will reuse the dark icon",
+            icon_light.display()
+        );
     }
 
     let version = release_version(&manifest_dir);
@@ -44,7 +52,7 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
     let rc_path = out_dir.join("ansa.resource.rc");
     let res_path = out_dir.join("ansa.resource.res");
-    let source = resource_script(&icon, &numbers, &version);
+    let source = resource_script(&icon, &icon_light, &numbers, &version);
     if let Err(error) = std::fs::write(&rc_path, source) {
         println!("cargo:warning=could not write the resource script: {error}");
         return;
@@ -103,10 +111,20 @@ fn windows_version(version: &str) -> [u16; 4] {
     numbers
 }
 
-fn resource_script(icon: &Path, numbers: &[u16; 4], version: &str) -> String {
-    // `1` is the icon group Windows uses for the window, taskbar and Alt+Tab.
+fn resource_script(icon: &Path, icon_light: &Path, numbers: &[u16; 4], version: &str) -> String {
+    // `1` is the icon group Windows uses for Explorer, the taskbar and Alt+Tab.
+    // `2` is loaded at runtime for the light theme.
+    let light_resource = if icon_light.is_file() {
+        format!(
+            "2 ICON \"{}\"\r\n",
+            icon_light.display().to_string().replace('\\', "\\\\")
+        )
+    } else {
+        String::new()
+    };
     format!(
         "1 ICON \"{icon}\"\r\n\
+         {light_resource}\
          \r\n\
          1 VERSIONINFO\r\n\
          FILEVERSION {a},{b},{c},{d}\r\n\
@@ -138,6 +156,7 @@ fn resource_script(icon: &Path, numbers: &[u16; 4], version: &str) -> String {
          \x20   END\r\n\
          END\r\n",
         icon = icon.display().to_string().replace('\\', "\\\\"),
+        light_resource = light_resource,
         a = numbers[0],
         b = numbers[1],
         c = numbers[2],

@@ -379,7 +379,7 @@ pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>, bindi
                     if let Ok((visible, active)) = this.native_host.x11_state() {
                         this.visible = visible;
                         if active {
-                            this.dismiss(true, window, cx);
+                            this.dismiss_explicit(true, window, cx);
                             return None;
                         }
                         if let Err(error) = this
@@ -396,7 +396,7 @@ pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>, bindi
                 }
                 #[cfg(target_os = "macos")]
                 if this.visible && this.native_host.is_focused(window) {
-                    this.dismiss(true, window, cx);
+                    this.dismiss_explicit(true, window, cx);
                     return None;
                 }
                 #[cfg(target_os = "macos")]

@@ -141,9 +141,7 @@ impl Launcher {
             ),
             cx,
         );
-        let icon = image::load_from_memory(include_bytes!("../../../assets/branding/ansa-128.png"))
-            .ok()
-            .map(|img| std::sync::Arc::new(img.to_rgba8()));
+        let icon = crate::visual::window_icon(self.light);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(

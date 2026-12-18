@@ -63,6 +63,8 @@ pub(crate) struct Launcher {
     #[cfg(windows)]
     pub(crate) native_handle: Option<isize>,
     #[cfg(windows)]
+    pub(crate) applied_icon_light: Option<bool>,
+    #[cfg(windows)]
     pub(crate) previous_target: Option<ansa_platform_windows::FocusTarget>,
     pub(crate) catalog_refresh: ansa_core::refresh::RefreshGate,
     pub(crate) driver: Option<ansa_alpha::DailyDriver>,
@@ -300,6 +302,8 @@ impl Launcher {
             #[cfg(windows)]
             native_handle: native_handle(window),
             #[cfg(windows)]
+            applied_icon_light: None,
+            #[cfg(windows)]
             previous_target: None,
             catalog_refresh: Default::default(),
             driver: None,
@@ -355,6 +359,22 @@ impl Launcher {
         }
         launcher.resync_search();
         launcher
+    }
+
+    /// Keeps the native window icon in step with the active ANSA theme.
+    fn sync_app_icon(&mut self) {
+        #[cfg(windows)]
+        {
+            let Some(hwnd) = self.native_handle else {
+                return;
+            };
+            if self.applied_icon_light == Some(self.light) {
+                return;
+            }
+            if ansa_platform_windows::set_app_icon(hwnd, self.light).is_ok() {
+                self.applied_icon_light = Some(self.light);
+            }
+        }
     }
 
     /// Briefly reveals the results scrollbar after wheel or keyboard scrolling.
@@ -537,7 +557,36 @@ impl Launcher {
 impl Launcher {
     #[cfg(windows)]
     pub(crate) fn dismiss(&mut self, restore: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dismissal_blocked(cx) {
+        self.dismiss_with(restore, false, window, cx);
+    }
+
+    /// Dismiss triggered directly by the registered global hotkey. Unlike an
+    /// activation/focus dismissal, an open Settings window must not swallow
+    /// the second press when the launcher is currently foreground.
+    #[cfg(windows)]
+    pub(crate) fn dismiss_explicit(
+        &mut self,
+        restore: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_with(restore, true, window, cx);
+    }
+
+    #[cfg(windows)]
+    fn dismiss_with(
+        &mut self,
+        restore: bool,
+        explicit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let blocked = if explicit {
+            self.dismissal_blocked_by_input(cx)
+        } else {
+            self.dismissal_blocked(cx)
+        };
+        if blocked {
             return;
         }
         if self.hotkey_registered() {
@@ -578,10 +627,16 @@ impl Launcher {
     pub(crate) fn dismiss_x11(
         &mut self,
         restore: bool,
+        explicit: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        if self.dismissal_blocked(cx) {
+        let blocked = if explicit {
+            self.dismissal_blocked_by_input(cx)
+        } else {
+            self.dismissal_blocked(cx)
+        };
+        if blocked {
             return Err("Finish the current input or dialog first".into());
         }
         let (mut visible, active) = self.native_host.x11_state()?;
@@ -632,13 +687,39 @@ impl Launcher {
 
     #[cfg(not(windows))]
     pub(crate) fn dismiss(&mut self, escape: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dismissal_blocked(cx) {
+        self.dismiss_with(escape, false, window, cx);
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn dismiss_explicit(
+        &mut self,
+        escape: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_with(escape, true, window, cx);
+    }
+
+    #[cfg(not(windows))]
+    fn dismiss_with(
+        &mut self,
+        escape: bool,
+        explicit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let blocked = if explicit {
+            self.dismissal_blocked_by_input(cx)
+        } else {
+            self.dismissal_blocked(cx)
+        };
+        if blocked {
             return;
         }
         #[cfg(target_os = "linux")]
         if self.native_host.lifecycle.backend == ansa_platform_api::host_lifecycle::HostBackend::X11
         {
-            if let Err(error) = self.dismiss_x11(escape, window, cx) {
+            if let Err(error) = self.dismiss_x11(escape, explicit, window, cx) {
                 self.status = format!("Cannot hide launcher: {error}");
                 cx.notify();
             }
@@ -843,7 +924,7 @@ impl Launcher {
                 .native_handle
                 .is_some_and(ansa_platform_windows::launcher_is_foreground)
         {
-            self.dismiss(true, window, cx);
+            self.dismiss_explicit(true, window, cx);
             return;
         }
         self.local.invocation = self.local.invocation.wrapping_add(1);
@@ -1515,6 +1596,7 @@ fn glass_label(platform: Platform, glass: bool, unavailable: bool) -> &'static s
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_item_hotkeys(window, cx);
+        self.sync_app_icon();
         #[cfg(windows)]
         self.sync_win_tap(window, cx);
         if self.appearance_dirty && !self.settings_window_open {
@@ -1802,6 +1884,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 // window; macOS/Linux use GPUI's native window appearance.
                 window_background: initial_background,
                 app_id: Some(LAUNCHER_APP_ID.into()),
+                icon: visual::window_icon(light),
                 ..Default::default()
             },
             move |window, cx| {
@@ -2157,7 +2240,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn native_handle(window: &Window) -> Option<isize> {
+pub(crate) fn native_handle(window: &Window) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),

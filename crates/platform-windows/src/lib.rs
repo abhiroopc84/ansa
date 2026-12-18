@@ -81,6 +81,8 @@ mod win32;
 mod win_tap;
 #[cfg(windows)]
 pub mod window;
+#[cfg(windows)]
+mod window_icon;
 
 #[cfg(windows)]
 pub use console::attach_parent_console;
@@ -126,6 +128,8 @@ pub use watch::{
 };
 #[cfg(windows)]
 pub use win_tap::WinTap;
+#[cfg(windows)]
+pub use window_icon::set_app_icon;
 
 /// Returns a deterministic, multi-line structured identity for an entry.
 ///

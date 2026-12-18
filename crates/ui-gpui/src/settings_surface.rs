@@ -83,6 +83,7 @@ pub(crate) struct SettingsWindow {
     hotkey_generation: u64,
     hotkey_draft: Option<String>,
     hotkey_message: Option<String>,
+    applied_icon_light: Option<bool>,
 }
 
 struct Snapshot {
@@ -117,6 +118,7 @@ impl SettingsWindow {
             hotkey_generation: 0,
             hotkey_draft: None,
             hotkey_message: None,
+            applied_icon_light: None,
         }
     }
 
@@ -1122,6 +1124,13 @@ impl Render for SettingsWindow {
         let tokens = snapshot.tokens;
         let theme = palette.theme;
         let glass = snapshot.glass;
+        #[cfg(windows)]
+        if let Some(hwnd) = crate::shell::native_handle(window)
+            && self.applied_icon_light != Some(snapshot.light)
+            && ansa_platform_windows::set_app_icon(hwnd, snapshot.light).is_ok()
+        {
+            self.applied_icon_light = Some(snapshot.light);
+        }
         let body = self.render_content(&snapshot, cx);
         let editor = self
             .hotkey_editor_open

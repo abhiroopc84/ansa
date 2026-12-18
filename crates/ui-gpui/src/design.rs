@@ -13,7 +13,7 @@ use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
 
-use crate::visual::{Icon, MONO, Palette, icon};
+use crate::visual::{self, Icon, MONO, Palette, icon};
 
 /// Horizontal window width. Matches the 860 px reference panel.
 pub(crate) const WIDTH: f32 = 860.;
@@ -148,7 +148,12 @@ pub(crate) fn tile_box(glyph: Icon, size: f32, tokens: Tokens) -> Div {
         .justify_center()
         .rounded(px((size * 0.32).clamp(8., 16.)))
         .bg(tokens.tile)
-        .child(icon(glyph, glyph_size, tokens.ink))
+        .child(visual::CenteredTileIcon {
+            glyph,
+            tile_size: size,
+            glyph_size,
+            color: tokens.ink,
+        })
 }
 
 /// The reference's primary/secondary action tile used in the 2x2 action grid.

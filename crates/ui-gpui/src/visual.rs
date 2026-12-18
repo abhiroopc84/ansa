@@ -6,9 +6,9 @@ use std::{
 
 use ansa_ui_components::Theme;
 use gpui::{
-    AnyElement, App, Asset, AssetSource, Bounds, Div, FontWeight, HighlightStyle, Hsla, Pixels,
-    Point, SharedString, StyledImage, StyledText, UniformListDecoration, Window, div, img,
-    prelude::*, px, rgb, svg,
+    AnyElement, App, Asset, AssetSource, Bounds, Div, FontWeight, HighlightStyle, Hsla,
+    IntoElement, Pixels, Point, RenderOnce, SharedString, StyledImage, StyledText,
+    UniformListDecoration, Window, div, img, prelude::*, px, rgb, svg,
 };
 
 /// A softer, Raycast-like 24 px silhouette shared by every platform. On
@@ -251,6 +251,7 @@ pub(crate) fn logo_mark(size: f32, color: Hsla) -> Div {
         .flex_none()
         .flex()
         .size(px(size))
+        .pl(px(size * 0.10))
         .items_center()
         .justify_center()
         .text_center()
@@ -260,6 +261,45 @@ pub(crate) fn logo_mark(size: f32, color: Hsla) -> Div {
         .line_height(px(size))
         .text_color(color)
         .child(LOGO_MARK)
+}
+
+/// Center a tile glyph while preserving the tile's physical-pixel parity.
+///
+/// GPUI snaps painted SVG origins to device pixels. Centering an even-width
+/// glyph in an odd-width tile therefore lands half a physical pixel up-left;
+/// matching the physical parities makes the snap land on the true center at
+/// every scale factor.
+#[derive(Clone, Copy, IntoElement)]
+pub(crate) struct CenteredTileIcon {
+    pub(crate) glyph: Icon,
+    pub(crate) tile_size: f32,
+    pub(crate) glyph_size: f32,
+    pub(crate) color: Hsla,
+}
+
+fn centered_tile_glyph_size(tile_size: f32, glyph_size: f32, scale: f32) -> f32 {
+    let scale = scale.max(f32::EPSILON);
+    let tile_physical = (tile_size * scale).round().max(1.);
+    let requested_physical = (glyph_size * scale).round().max(1.);
+    let mut glyph_physical = requested_physical;
+    if ((glyph_physical as i32) & 1) != ((tile_physical as i32) & 1) {
+        glyph_physical = if glyph_physical > 2. {
+            glyph_physical - 1.
+        } else {
+            glyph_physical + 1.
+        };
+    }
+    glyph_physical / scale
+}
+
+impl RenderOnce for CenteredTileIcon {
+    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        icon(
+            self.glyph,
+            centered_tile_glyph_size(self.tile_size, self.glyph_size, window.scale_factor()),
+            self.color,
+        )
+    }
 }
 
 pub(crate) fn tile(glyph: Icon, size: f32, palette: Palette) -> Div {
@@ -273,11 +313,24 @@ pub(crate) fn tile(glyph: Icon, size: f32, palette: Palette) -> Div {
         .justify_center()
         .rounded(px((size * 0.28).clamp(6., 14.)))
         .bg(palette.theme.surface)
-        .child(icon(
+        .child(CenteredTileIcon {
             glyph,
-            (size * 0.58).clamp(12., 24.).round(),
-            palette.theme.text,
-        ))
+            tile_size: size,
+            glyph_size: (size * 0.58).clamp(12., 24.).round(),
+            color: palette.theme.text,
+        })
+}
+
+/// Raster icon shown in a launcher window/taskbar slot for the active theme.
+pub(crate) fn window_icon(light: bool) -> Option<std::sync::Arc<image::RgbaImage>> {
+    let bytes: &[u8] = if light {
+        include_bytes!("../../../assets/branding/ansa-light-256.png")
+    } else {
+        include_bytes!("../../../assets/branding/ansa-256.png")
+    };
+    image::load_from_memory(bytes)
+        .ok()
+        .map(|image| std::sync::Arc::new(image.to_rgba8()))
 }
 
 struct AppIcon;
@@ -530,6 +583,28 @@ impl UniformListDecoration for ScrollThumb {
                     .bg(self.0),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tile_icon_tests {
+    use super::centered_tile_glyph_size;
+
+    #[test]
+    fn centered_tile_glyphs_match_the_tile_physical_parity() {
+        for scale in [1_f32, 1.25, 1.5, 1.75, 2.] {
+            for (tile, glyph) in [(28_f32, 16.), (40., 22.), (48., 27.), (24., 14.)] {
+                let tile_physical = (tile * scale).round() as i32;
+                let glyph_physical =
+                    (centered_tile_glyph_size(tile, glyph, scale) * scale).round() as i32;
+                assert_eq!(
+                    tile_physical & 1,
+                    glyph_physical & 1,
+                    "tile {tile} glyph {glyph} at scale {scale}"
+                );
+                assert!((glyph_physical - (glyph * scale).round() as i32).abs() <= 1);
+            }
+        }
     }
 }
 

@@ -1008,8 +1008,12 @@ impl Launcher {
     }
 
     pub(crate) fn dismissal_blocked(&self, cx: &App) -> bool {
-        self.settings_window_open
-            || self.is_composing(cx)
+        self.settings_window_open || self.dismissal_blocked_by_input(cx)
+    }
+
+    /// Input/dialog guards that also block an explicit global-hotkey hide.
+    pub(crate) fn dismissal_blocked_by_input(&self, cx: &App) -> bool {
+        self.is_composing(cx)
             || self
                 .local
                 .form
