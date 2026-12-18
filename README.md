@@ -1,152 +1,283 @@
-<img src="assets/branding/ansa-128.png" width="72" height="72" alt="Ansa">
+<div align="center">
 
-# Ansa
+<a href="https://github.com/abhiroopc84/ansa"><img width="100%" alt="Ansa: your shortcut to everything. Built open. One shortcut, no account, no telemetry." src="assets/readme/github-hero.png" /></a>
 
-**A little less friction. A little more flow.**
+### Ansa
 
-Ansa is a free, open-source keyboard launcher for Windows. Press `Ctrl+Space`,
-type, press `Enter`. It is written in Rust with a native renderer ÔÇö no webview,
-no account, and no cloud dependency for anything it does locally.
+Your shortcut to everything. Built open.
+
+**Try it:** [**Build from source**](#build-and-run) &nbsp;&bull;&nbsp; [**Roadmap**](ROADMAP.md)
+
+[Quick start](#quick-start) &nbsp;&bull;&nbsp; [Features](#features) &nbsp;&bull;&nbsp; [Privacy](#privacy-and-security) &nbsp;&bull;&nbsp; [FAQ](#faq) &nbsp;&bull;&nbsp; [Changelog](CHANGELOG.md) &nbsp;&bull;&nbsp; [Contributing](CONTRIBUTING.md)
 
 [![CI](https://github.com/abhiroopc84/ansa/actions/workflows/ci.yml/badge.svg)](https://github.com/abhiroopc84/ansa/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-![Windows 11 x64](https://img.shields.io/badge/platform-Windows%2011%20x64-0078D4)
+[![GitHub stars](https://img.shields.io/github/stars/abhiroopc84/ansa?style=flat&logo=github)](https://github.com/abhiroopc84/ansa/stargazers)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat)](LICENSE)
 
-> **Status: alpha (`0.1.0-alpha.1`).** Windows 11 x64 is the only tested
-> platform. Builds are not code-signed and there is no auto-update. This page
-> describes what the software does today, not what it will do.
+</div>
 
-## What it does
+> **In development.** Ansa is a free, open-source keyboard launcher for **Windows 11 x64**, and there are no published builds yet — build it from source to try it. Linux and macOS adapters are in the tree and run in hosted CI, but their native acceptance is still open — see [Roadmap](ROADMAP.md). This page describes what the software does today, not what it will do.
 
-- **Application search that does not guess.** Results come from a deterministic
-  tiered ranker (exact, prefix, token, fuzzy) over a golden relevance corpus.
-  Your Start Menu and packaged apps are discovered locally, and broken shortcuts
-  are reported instead of silently vanishing.
-- **A home screen that is useful before you type.** Currently running apps, your
-  ordered favourites, learned suggestions and a few first-use commands.
-- **Real confirmation for real actions.** Launching an application or a
-  quicklink goes through a typed command/action registry: opaque references,
-  kind capabilities, explicit confirmation, and reconciliation instead of a
-  blind retry when the outcome is uncertain.
-- **A calculator that stays offline.** `=12*(3+4)`, `=240*15%`, `=10 km to mi`,
-  `=2^10`. Typed errors, no shell evaluation. A search for `7-Zip` stays a
-  search.
-- **Clipboard history, sealed at rest.** Text and images, searchable, with pause
-  and private mode. Sealed with Windows DPAPI; links are previewed locally
-  instead of shipping your history anywhere.
-- **Snippets, scripts and window actions.** Store the text you retype; keep the
-  commands you keep looking up; move, resize, focus or close the window you are
-  looking at.
-- **Emoji search** over a licensed Unicode 16.0 dataset.
-- **Keyboard only.** Arrows or `Ctrl+N`/`Ctrl+P`, `Ctrl+K` for the action panel,
-  `Tab` to reach footer controls, `Escape` to leave one layer at a time ÔÇö or a
-  single tap of the Windows key, if you enable it in Settings.
+## Why Ansa
 
-## Build and run
+Ansa is a keyboard launcher for Windows. Press `Ctrl+Space`, type, press `Enter`. It is written in Rust with a native GPUI renderer — no webview, no account, no telemetry, and no cloud dependency for anything it does locally.
 
-Prerequisites: Rust 1.100.1 (`rust-toolchain.toml` pins it), the Visual Studio
-C++ Build Tools with the Windows SDK (linker and `rc.exe`), and Python 3.11+ for
-the repository tooling. The icons and fonts the binary embeds are already in
-`assets/` and `crates/ui-gpui/assets/`.
+- **Everything is one shortcut away.** Launch apps, calculate, paste from clipboard history, expand snippets, run scripts, and move windows without leaving the keyboard.
+- **Native, not a wrapped web page.** A Rust core and a GPU-rendered GPUI interface. Glass uses the native Windows 11 backdrop, and the same renderer-independent core drives the Windows, macOS and Linux adapters.
+- **Local by default.** No sign-up, analytics, telemetry or crash reporting. Clipboard history is sealed at rest, and search never sends a query anywhere.
+- **Careful with real actions.** Launches, quicklinks and window actions go through a typed command/action registry with explicit confirmation and reconciliation when an outcome is uncertain. Discovered metadata never becomes a shell command.
+- **Open source, with honest docs.** Apache-2.0, no paid tier, no company behind it. What is unverified is written down as unverified.
 
-```powershell
-rustup toolchain install 1.99.1 --component rustfmt clippy
-cargo run --locked -p ansa-desktop       # the launcher
-cargo test --workspace --locked          # what CI runs
-cargo clippy --workspace --all-targets --locked -- -D warnings
-pwsh -File scripts/validate.ps1          # the full local gate
-```
+## Features
 
-Application data lives in `%LOCALAPPDATA%\Ansa\alpha`. Nothing is written
-outside that directory, and removing the binary does not remove it, so
-favourites, snippets and quicklinks survive a reinstall.
+Replace six utilities with one shortcut. Applications, clipboard history, snippets, scripts, window layouts and an offline calculator share one search box, one Quick Bar (`Alt+1`–`Alt+5`) and one set of keybindings.
 
-On first launch the launcher opens its setup card: choose a shortcut, then
-finish or try opening an app. Run `Start Setup` again later to change it.
+<table>
+<tr>
+<td width="50%" valign="middle">
 
-### System requirements
+### Search that does not guess
 
-| | |
-|---|---|
-| OS | Windows 11 x64 (tested). Windows 10 is not tested. ARM64 runs the x64 build under emulation and is not tested. |
-| Graphics | A Direct3D-capable GPU and driver; glass needs Windows 11 transparency effects |
-| Disk | ~15 MB built |
-| Privileges | Standard user. Ansa never requires administrator rights. |
-| Network | Optional. Only link previews make a request, and only to the host of the link. |
+Ansa ranks applications, commands, snippets, scripts, clipboard entries and window layouts in one list. The ranker is deterministic and tiered — exact, prefix, token, then fuzzy — over a relevance corpus. Start Menu and packaged apps are discovered locally, broken shortcuts are reported instead of hidden, and favourites, running apps and learned suggestions are already on the home screen.
+
+[Keyboard reference →](#quick-start)
+
+</td>
+<td width="50%">
+<img src="assets/readme/home.png" alt="Ansa home screen with favourites, suggestions and the preview for a selected application" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Clipboard history, sealed at rest
+
+Text, images, files and links are searchable in one place, with type filters, pause and private mode. Captured items are sealed with Windows DPAPI before they touch disk. A copied link is previewed with one bounded request to that link's host — the only outbound request the launcher makes.
+
+[Privacy and security →](#privacy-and-security)
+
+</td>
+<td width="50%">
+<img src="assets/readme/clipboard.png" alt="Ansa clipboard history showing an image, a link, text and files, with a preview pane" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Snippets that do the typing
+
+Save the text you retype under a keyword like `greet`, find it by keyword and press `Enter` to insert it into the app you came from. Placeholders for `{date}`, `{time}`, `{datetime}`, `{clipboard}` and `{uuid}` are filled in at expansion time, and a malformed token fails cleanly instead of pasting something unexpected.
+
+</td>
+<td width="50%">
+<img src="assets/readme/snippets.png" alt="Ansa snippets surface with a greeting snippet selected and its expanded preview" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Scripts, with arguments and live output
+
+Register a program, its arguments and a working directory as a searchable command with a keyword. Ansa shows the exact command before it runs, streams stdout and stderr line by line into the launcher, and cancels the whole process tree when you stop a run. Scripts are trusted local code that runs with your privileges — not sandboxed.
+
+[Security policy →](SECURITY.md)
+
+</td>
+<td width="50%">
+<img src="assets/readme/scripts.png" alt="Ansa scripts surface showing a deploy-preview command, its arguments and output panel" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Window layouts without the mouse
+
+Snap, move, resize, focus or close the window you are looking at from the keyboard. Halves, thirds and size-and-position actions share the same search box as everything else, so arranging your screen is a few keystrokes away.
+
+</td>
+<td width="50%">
+<img src="assets/readme/windows.png" alt="Ansa window layouts with Left Half selected and a layout preview" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### A calculator that stays offline
+
+Type `=12*(3+4)`, `=240*15%`, `=10 km to mi` or `=2^10`. Ansa parses expressions and units itself, returns typed errors, and never evaluates through a shell. A search for `7-Zip` stays a search; `Enter` copies a result.
+
+[Quick start →](#quick-start)
+
+</td>
+<td width="50%">
+<img src="assets/readme/calculator.png" alt="Ansa calculator showing 10 km converted to miles" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Make it yours
+
+Switch between light and dark, solid and glass, compact and expanded. Record a new global shortcut, enable a single tap of the Windows key, run Ansa as a normal desktop window, or choose which Quick Bar scopes appear. Settings shows the version you are actually running.
+
+</td>
+<td width="50%">
+<img src="assets/readme/settings.png" alt="Ansa settings showing the General page with window size, global shortcut and window options" width="100%" />
+</td>
+</tr>
+</table>
+
+Also in the box: emoji search over a licensed Unicode 16.0 dataset, an isolated `--demo` profile that resets on every launch, and a compact mode for smaller screens.
 
 ## Quick start
 
-```
-Ctrl+Space      show or hide the launcher
-Win (tap)       show or hide the launcher, when enabled in Settings
-type            search apps, commands, snippets, scripts, clipboard, windows
-Enter           run the selected result
-Ctrl+K          open the action panel (favourite, alias, hotkey, reorder)
-Ctrl+Shift+T    light / dark theme
-Ctrl+Shift+G    glass backdrop on / off
-Ctrl+Shift+H    toggle the home list
-Escape          close the current layer, then the launcher
-Ctrl+Q          quit
-```
+| Shortcut | Action |
+|---|---|
+| `Ctrl+Space` | Show or hide the launcher |
+| `Win` (tap) | Show or hide the launcher, when enabled in Settings |
+| type | Search apps, commands, snippets, scripts, clipboard history and windows |
+| `Enter` | Run the selected result |
+| `Alt+1` … `Alt+5` | Clipboard, Calculator, Snippets, Scripts, Windows |
+| `Ctrl+K` | Action panel: favourite, alias, hotkey, reorder |
+| `Ctrl+,` | Open Settings |
+| `Ctrl+Shift+T` | Light / dark theme |
+| `Ctrl+Shift+G` | Glass backdrop on / off |
+| `Ctrl+Shift+H` | Toggle the home list |
+| `Escape` | Close the current layer, then the launcher |
+| `Ctrl+Q` | Quit |
 
-Type `=2+2` for the calculator, `clipboard`, `snippets`, `scripts` or `windows`
-to enter those surfaces, and `About Ansa` or `Settings` for the panels.
+Type `=2+2` for the calculator, or `clipboard`, `snippets`, `scripts` or `windows` to enter those surfaces. Type `About Ansa` or `Settings` for those panels. With a result selected, `Ctrl+K` opens the action panel; arrows or `Ctrl+N` / `Ctrl+P` move, `Tab` reaches footer controls, and `Escape` leaves one layer at a time.
 
 ## Privacy and security
 
-- **No account, no telemetry, no analytics, no crash reporting.** Query text is
-  not logged and never leaves the machine.
-- **One outbound path:** link preview fetches the URL of a copied or selected
-  link ÔÇö public HTTP(S) hosts only, bounded timeouts and sizes, private and
-  loopback hosts refused on the first request and every redirect.
-- **Secrets have one store:** DPAPI on Windows, Keychain on macOS, Secret
-  Service on Linux, with XChaCha20-Poly1305. No plaintext fallback. It is
-  user-bound, not passphrase-bound ÔÇö see [PRIVACY.md](PRIVACY.md).
-- **No shell construction from metadata.** Applications are launched by passing
-  one validated path to the shell; quicklinks never invoke a shell.
-- Vulnerabilities: [SECURITY.md](SECURITY.md) ÔÇö report privately through GitHub
-  Security Advisories, not in a public issue.
+- **No account, no telemetry, no analytics, no crash reporting.** Query text is not logged and never leaves the machine. There is no cloud sync, remote configuration or background update check.
+- **One outbound path: link previews.** When a copied or selected item is a public HTTP(S) link, Ansa fetches that URL once for its title, description and artwork. Private and loopback hosts are refused on the first request and on every redirect; timeouts and response sizes are bounded; the preview cache does not survive a restart.
+- **Secrets have one store.** Clipboard items and vault payloads are sealed by the operating system: DPAPI on Windows, Keychain on macOS, and Secret Service on Linux. Keychain, Secret Service, passphrase and memory-only vault modes use XChaCha20-Poly1305. There is no plaintext fallback. Sealing is user-bound, not passphrase-bound: it protects against other user accounts, a stolen disk image or a file copy, not against malware already running as you.
+- **Metadata never becomes a shell command.** Applications launch from one validated path; quicklinks never invoke a shell; the calculator has no shell evaluation; scripts execute a program and argument vector directly.
+- **Scripts are trusted local code.** They run with your privileges and are not sandboxed. Snippets are stored as plain text in the local database, so do not put secrets in them.
+
+Read [PRIVACY.md](PRIVACY.md) for what is stored where and what leaves the device, and [SECURITY.md](SECURITY.md) for the threat model and private disclosure. Report vulnerabilities through [GitHub Security Advisories](https://github.com/abhiroopc84/ansa/security/advisories/new), never in a public issue.
+
+## FAQ
+
+<details>
+<summary><strong>FAQ</strong></summary>
+<br />
+
+<details>
+<summary>Is Ansa available on macOS or Linux?</summary>
+<br />
+
+Not as a supported build. Windows 11 x64 is the only tested platform today. macOS and Linux adapters exist in the tree and are exercised in hosted CI, but native acceptance, packaging and one distribution format per platform are still on the [roadmap](ROADMAP.md). The hero art points at where the project is going; today only Windows is supported.
+
+</details>
+
+<details>
+<summary>Does Ansa need an account, a subscription, or an internet connection?</summary>
+<br />
+
+No. Ansa has no account, sign-in, paid tier, analytics, telemetry or crash reporting. It is free and open source under Apache-2.0, maintained by volunteers with no company behind it. Everything except optional link previews works offline.
+
+</details>
+
+<details>
+<summary>What happens to my clipboard history and secrets?</summary>
+<br />
+
+Clipboard history only records while Ansa is running, can be paused, and has a private mode. Captured items are sealed with the operating system's user-bound protection before they are written to disk. Any process running as you can ask the OS to unseal them, and credential filtering is heuristic — do not treat the clipboard as a vault for secrets. Deleting `%LOCALAPPDATA%\Ansa\alpha` removes the history permanently. [PRIVACY.md](PRIVACY.md) has the exact details.
+
+</details>
+
+<details>
+<summary>Does Ansa have extensions, AI, or MCP support?</summary>
+<br />
+
+Not yet. There is no extension runtime and no AI feature today. [ROADMAP.md](ROADMAP.md) lists extension or command plugins only alongside a sandbox model that survives review, and says the MCP/agent views are scaffolds with no execution path. Raycast extension compatibility is explicitly not planned.
+
+</details>
+
+<details>
+<summary>Are there builds I can download? Does Ansa update itself?</summary>
+<br />
+
+Not yet. Ansa has no published builds while it is in development, so there is nothing to download and no auto-update. Build from source to run it. Code signing and a signed, opt-in update manifest are on the roadmap.
+
+</details>
+
+<details>
+<summary>How do I try Ansa without touching my apps or data?</summary>
+<br />
+
+Launch the desktop binary with `--demo`. Demo mode opens an isolated profile under `<data dir>/demo`, resets it on every launch, and seeds deterministic placeholder apps, clipboard items, snippets, scripts and windows. Actions are simulated and the real profile is never read or written.
+
+</details>
+
+<details>
+<summary>What is missing right now?</summary>
+<br />
+
+Real gaps: there is no file search yet, packaged (MSIX) app switching is still open, quicklink authoring in the desktop is incomplete, and screen-reader support and physical IME behaviour are unverified. Two consecutive weeks of daily-use dogfooding, clean-machine install/upgrade evidence, code signing and auto-update are also not done. [ROADMAP.md](ROADMAP.md) lists what blocks the first stable release and what "done" means for each item.
+
+</details>
+
+</details>
 
 ## Status
 
-Ansa is a real launcher with real gaps. What is verified in this tree, on
-Windows, with Rust 1.100.1:
+Ansa is under active development and has no published builds yet. It is a real launcher with real gaps. CI runs formatting, Clippy, workspace tests and doctests, dependency-inventory and version checks, and native smoke checks on Windows, macOS and Linux. The repository's ranking path over a 10,000-command corpus measures p95 ≤ 2.6 ms (query/ranking cost, not end-to-end input latency).
 
-- `cargo test --workspace --locked` ÔÇö 976 passed, 0 failed, 9 ignored across 40 binaries
-- `cargo clippy --workspace --all-targets -- -D warnings` ÔÇö clean
-- native startup smoke and a 102-stage synthetic interaction journey ÔÇö pass
-- ranking path: 10k-command corpus, p95 Ôëê 2.6 ms (query/ranking cost, not
-  end-to-end input latency)
+What is **not** verified, and is therefore not claimed: screen-reader support, physical IME behaviour, two consecutive weeks of daily use, clean-machine install and upgrade, macOS/Linux native acceptance, and performance parity with other launchers. [ROADMAP.md](ROADMAP.md) is ordered by what blocks a stable release and has no invented dates.
 
-What is **not** verified, and is therefore not claimed: screen-reader support,
-physical IME behaviour, two consecutive weeks of daily use, macOS/Linux native
-acceptance, in-place upgrade on a clean machine, and any performance parity with
-other launchers.
+## Build and run
 
-## Roadmap
+There are no published builds yet; Ansa runs from source.
 
-The next gate is a two-week dogfood with a clean-machine install, accessibility
-evidence and persisted ranking. [ROADMAP.md](ROADMAP.md) is ordered by what
-blocks a stable release, and it has no invented dates.
+**Prerequisites:** Windows 11 x64, Rust 1.100.1 (pinned by `rust-toolchain.toml`), the Visual Studio C++ Build Tools with the Windows SDK (linker and `rc.exe`), and Python 3.11+ for the repository tooling. The icons and fonts the binary embeds are already in `assets/` and `crates/ui-gpui/assets/`.
+
+```powershell
+rustup toolchain install 1.100.1 --component rustfmt clippy
+cargo run --locked -p ansa-desktop            # the launcher
+cargo run --locked -p ansa-desktop -- --demo  # isolated demo profile
+cargo test --workspace --locked               # workspace tests
+cargo clippy --workspace --all-targets --locked -- -D warnings
+pwsh -File scripts/validate.ps1               # the full local gate
+```
+
+| | |
+|---|---|
+| OS | Windows 11 x64 (tested). Windows 10 and ARM64 emulation are not tested. |
+| Graphics | A Direct3D-capable GPU and driver; glass needs Windows 11 transparency effects. |
+| Disk | About 15 MB built. |
+| Privileges | Standard user. Ansa never requires administrator rights. |
+| Network | Optional. Only link previews make a request, and only to the host of the link. |
+| Data | `%LOCALAPPDATA%\Ansa\alpha`. Override it with `ANSA_DATA_DIR`. |
+
+On first launch the launcher opens its setup card: choose a shortcut, then finish or try opening an app. Run `Start Setup` again later to change it.
+
+**Try the demo profile.** After building, run `target\debug\ansa-desktop.exe --demo`. It opens an isolated profile seeded with placeholder apps, clipboard items, snippets, scripts and windows, resets on every launch, and never reads or writes your real profile. The screenshots above were captured from that profile.
+
+Runtime data stays in `%LOCALAPPDATA%\Ansa\alpha`. Removing the binary does not remove it, so favourites, snippets and quicklinks persist between runs. Build, CI and toolchain notes live in [`docs/build/`](docs/build/README.md).
 
 ## Contributing
 
-Bug reports and tests are the most valuable contributions right now. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md)
-and [SUPPORT.md](SUPPORT.md). Good first issues are labelled `good first issue`
-and are scoped to one crate.
+Bug reports and tests are the most valuable contributions right now. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and [SUPPORT.md](SUPPORT.md). Good first issues are labelled `good first issue` and scoped to one crate.
 
-CI runs formatting, clippy, the workspace tests and doctests, the dependency
-inventory, the reference ledger and the native platform acceptance gate on
-Windows, macOS and Linux.
+For anything larger than a bug fix, open an issue first and describe the behaviour you want. New crates, new dependencies, new persistence formats, and anything touching `crates/vault`, `crates/clipboard` or the update path change the trust boundary and need agreement before code. The project treats a false claim as a bug: update the docs your change makes stale, and never claim a check you did not run.
 
-## Layout
+## Community
 
-`apps/desktop` ┬À `apps/cli` ┬À `crates/{domain,search,core,registry,coordinator,storage,quicklinks,emoji,onboarding,alpha,platform-api,platform-windows,ui-components,ui-gpui,clipboard,snippets,scripts,vault,tools}`
+- **[Star this repo](https://github.com/abhiroopc84/ansa)**: follow along as Ansa develops
+- **[GitHub Issues](https://github.com/abhiroopc84/ansa/issues)**: report bugs, request features, ask support questions
+- **[Security Advisories](https://github.com/abhiroopc84/ansa/security/advisories/new)**: report vulnerabilities privately — never in a public issue
+- **[Roadmap](ROADMAP.md)** and **[Changelog](CHANGELOG.md)**: see where things are going and what changed
+- **[Support](SUPPORT.md)**: what to include in a report and what never to paste
+
+There is no chat community yet. GitHub Issues is the support channel.
 
 ## License
 
-Apache-2.0 ÔÇö see [LICENSE](LICENSE). The bundled fonts, icons and emoji dataset
-carry their own licenses, recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md);
-upstream GPUI example attribution is in `crates/ui-components/THIRD_PARTY.md`. No
-Raycast, Spotlight or Alfred code or assets are included.
+Ansa is released under the [Apache License 2.0](LICENSE). Bundled fonts, icons and the emoji dataset carry their own licenses, recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); upstream GPUI example attribution is in [`crates/ui-components/THIRD_PARTY.md`](crates/ui-components/THIRD_PARTY.md). No Raycast, Spotlight or Alfred code or assets are included.
+
+<div align="center">
+  <sub>Built in the open. Your shortcut to everything.</sub>
+</div>
