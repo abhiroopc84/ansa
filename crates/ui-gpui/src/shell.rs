@@ -434,12 +434,16 @@ impl Launcher {
         }
         #[cfg(target_os = "linux")]
         {
-            // On Wayland, tell GPUI the surface has a transparent shadow
-            // gutter around the rounded panel so the compositor blur region is
-            // clipped to the panel itself.
-            window.set_client_inset(px(crate::visual::SHADOW_INSET));
-            window.set_client_corner_radii(gpui::Corners::all(px(crate::visual::CORNER_RADIUS)));
-            let appearance = InitialAppearance::for_linux(self.glass, linux_wayland());
+            let wayland = linux_wayland();
+            if wayland {
+                // On Wayland, tell GPUI the surface has a transparent shadow
+                // gutter around the rounded panel so the compositor blur region
+                // is clipped to the panel itself.
+                window.set_client_inset(px(crate::visual::SHADOW_INSET));
+                window
+                    .set_client_corner_radii(gpui::Corners::all(px(crate::visual::CORNER_RADIUS)));
+            }
+            let appearance = InitialAppearance::for_linux(self.glass, wayland);
             window.set_background_appearance(appearance.background);
             self.glass = appearance.background == WindowBackgroundAppearance::Blurred;
             self.appearance_notice = appearance.unavailable.map(str::to_owned);
@@ -1726,7 +1730,14 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(gpui::WindowDecorations::Client),
-                kind: WindowKind::PopUp,
+                // GPUI maps WindowKind::PopUp to an override-redirect X11
+                // notification window, which the window manager never manages
+                // or focuses. Only Windows uses a popup for the launcher.
+                kind: if cfg!(windows) {
+                    WindowKind::PopUp
+                } else {
+                    WindowKind::Normal
+                },
                 is_resizable: false,
                 is_minimizable: cfg!(target_os = "linux"),
                 // Windows composites the acrylic in the companion backdrop
