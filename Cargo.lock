@@ -324,7 +324,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
- "windows 0.61.3",
+ "windows 0.62.2",
  "x11rb",
  "x11rb-protocol",
 ]
@@ -404,7 +404,7 @@ name = "ansa-platform-windows"
 version = "0.1.0"
 dependencies = [
  "ansa-clipboard",
- "windows 0.61.3",
+ "windows 0.62.2",
  "windows-numerics 0.2.0",
 ]
 
@@ -432,7 +432,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "windows 0.61.3",
+ "windows 0.62.2",
 ]
 
 [[package]]
