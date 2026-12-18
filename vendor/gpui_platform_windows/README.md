@@ -17,6 +17,7 @@ Upstream crate: `gpui_platform_windows` 0.3.0 from Zed Industries
   a GDI window region.
 - `Transparent` and `Opaque` clear both the DWM backdrop and the legacy accent,
   so switching away from glass never leaves a stale blur behind.
-- Pop-up windows are created as `WS_POPUP` so their native rectangle matches
-  the frameless launcher panel exactly.
+- Pop-up windows are created as `WS_POPUP` so their native rectangle has no
+  non-client frame; the launcher keeps its own transparent shadow gutter around
+  the rounded panel.
 - Windows 10 and older Windows 11 builds keep upstream's legacy accent path.
