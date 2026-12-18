@@ -999,19 +999,15 @@ impl Launcher {
             } else {
                 div()
             };
-            let body = div()
+            div()
                 .relative()
                 .flex_1()
                 .min_h_0()
                 .w_full()
                 .flex()
                 .flex_col()
-                .child(windows_surface);
-            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-            let body = body.when_some(self.local.window_menu.as_ref(), |el, menu| {
-                el.child(crate::window_surface::panel(self, menu, palette, cx))
-            });
-            body.into_any_element()
+                .child(windows_surface)
+                .into_any_element()
         } else if is_calculator {
             self.calculator_surface(
                 palette,
@@ -1096,16 +1092,23 @@ impl Launcher {
                     .text_color(tokens.danger),
             );
         }
-        surface = surface.child(
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(body),
-        );
+        let body = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(body);
+        // Root-level window commands such as "Window Management Settings"
+        // execute without entering the windows feature mode, yet still open
+        // the shared window-action popover. Anchor it to the expanded body
+        // regardless of which surface owns the body.
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        let body = body.when_some(self.local.window_menu.as_ref(), |el, menu| {
+            el.child(crate::window_surface::panel(self, menu, palette, cx))
+        });
+        surface = surface.child(body);
         if let Some(notice) = self.local.collection_notice.as_ref() {
             surface = surface.child(
                 div()
