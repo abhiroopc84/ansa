@@ -128,6 +128,14 @@ impl Launcher {
             cx.notify();
             return;
         }
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "DBG execute_primary query={:?} selected={:?}",
+            self.engine.query(),
+            self.engine
+                .selected()
+                .map(|c| (c.id.as_str(), c.title.as_str()))
+        );
         let Some(command) = self.engine.selected().cloned() else {
             return;
         };

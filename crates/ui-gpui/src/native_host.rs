@@ -257,6 +257,13 @@ pub(crate) fn reanchor_x11(this: &mut Launcher, window: &Window) {
         return;
     };
     let scale = f64::from(window.scale_factor());
+    #[cfg(target_os = "linux")]
+    eprintln!(
+        "DBG reanchor visible={} height={} x11={:?}",
+        this.visible,
+        this.launcher_height(),
+        this.native_host.x11_state()
+    );
     if let Err(error) = this.native_host.lifecycle.position_x11_launcher(
         crate::shell::LAUNCHER_APP_ID,
         work,
@@ -364,6 +371,13 @@ pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>, bindi
                 })
                 .await;
             let request = handle.update(cx, |this, window, cx| {
+                #[cfg(target_os = "linux")]
+                eprintln!(
+                    "DBG summon update visible={} x11={:?} query={:?}",
+                    this.visible,
+                    this.native_host.x11_state(),
+                    this.engine.query()
+                );
                 if captured_at.elapsed() > Duration::from_secs(6)
                     || !this
                         .native_host
@@ -401,7 +415,13 @@ pub(crate) fn install_summon(cx: &mut App, handle: WindowHandle<Launcher>, bindi
                 }
                 #[cfg(target_os = "macos")]
                 this.remember_macos_placement_target(cx);
-                request_focus(this, window, cx)
+                let result = request_focus(this, window, cx);
+                #[cfg(target_os = "linux")]
+                eprintln!(
+                    "DBG request_focus result={result:?} visible={}",
+                    this.visible
+                );
+                result
             });
             match request {
                 Ok(Some(request)) => observe_focus(handle, request, cx).await,

@@ -400,6 +400,11 @@ impl Launcher {
                     f64::from(crate::visual::with_gutter(height)) * scale,
                     f64::from(crate::visual::with_gutter(crate::home::EXPANDED_HEIGHT)) * scale,
                 );
+                #[cfg(target_os = "linux")]
+                eprintln!(
+                    "DBG resize x11 was_active={was_active} ok={}",
+                    result.is_ok()
+                );
                 match result {
                     Ok(()) => {
                         if was_active {
