@@ -95,6 +95,8 @@ impl Launcher {
     }
 
     pub(crate) fn open_settings_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        eprintln!("DBG open_settings_screen");
         if self.is_composing(cx) || self.form_open() || self.setup.is_some() {
             return;
         }
@@ -247,6 +249,8 @@ impl Launcher {
     }
 
     pub(crate) fn on_settings_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        eprintln!("DBG on_settings_closed");
         self.settings_window = None;
         self.settings_window_open = false;
         if self.appearance_dirty {

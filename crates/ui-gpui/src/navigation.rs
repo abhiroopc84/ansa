@@ -523,6 +523,17 @@ impl Launcher {
     /// Handles Escape with the same precedence as the action panel: close the
     /// menu, then setup, then details, and finally dismiss the launcher.
     pub(crate) fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "DBG escape query={:?} panel={} form={} mode={} detail={} window_menu={} clipboard_menu={}",
+            self.engine.query(),
+            self.panel.is_some(),
+            self.form_open(),
+            self.local.mode.is_some(),
+            self.detail.is_some(),
+            self.local.window_menu.is_some(),
+            self.local.clipboard_menu.is_some(),
+        );
         if self.is_composing(cx) {
             return;
         }

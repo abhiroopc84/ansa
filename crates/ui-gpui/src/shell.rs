@@ -542,6 +542,8 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        eprintln!("DBG dismiss_x11 restore={restore}");
         if self.dismissal_blocked(cx) {
             return Err("Finish the current input or dialog first".into());
         }
