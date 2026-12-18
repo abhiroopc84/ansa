@@ -1524,6 +1524,22 @@ fn log_windows_glass_diagnostics(window: &Window) {
     );
 }
 
+fn open_setup_if_needed(
+    this: &mut Launcher,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+    requested: bool,
+) {
+    let Some(driver) = this.driver.as_ref() else {
+        return;
+    };
+    let status = driver.onboarding().status();
+    let first_run = status == ansa_onboarding::OnboardingStatus::NotStarted;
+    if !status.is_completed() && (requested || first_run) {
+        this.open_setup(window, cx);
+    }
+}
+
 /// Run the launcher with the platform application built by this crate.
 pub fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -1945,19 +1961,16 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             // The launcher owns history; Unix transports read and decode on
             // a worker. Fixture and smoke runs never observe the real clipboard.
             if !fixture_run {
-                let poll_handle = handle;
-                let poll_launcher = launcher.clone();
+                let poll_launcher = launcher.downgrade();
                 cx.spawn(async move |cx| {
                     loop {
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(700))
                             .await;
-                        if poll_handle
-                            .update(cx, |_, _window, cx| {
-                                poll_launcher.update(cx, |this, cx| {
-                                    this.ensure_local_services();
-                                    this.poll_clipboard(cx);
-                                });
+                        if poll_launcher
+                            .update(cx, |this, cx| {
+                                this.ensure_local_services();
+                                this.poll_clipboard(cx);
                             })
                             .is_err()
                         {
@@ -1977,22 +1990,18 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                 // Start or Explorer still lands on first-run setup.
                 let requested = std::env::args().any(|arg| arg == "--setup");
                 if !fixture_run {
+                    #[cfg(target_os = "windows")]
                     let _ = handle.update(cx, |_, window, cx| {
                         launcher.update(cx, |this, cx| {
-                            let Some(driver) = this.driver.as_ref() else {
-                                return;
-                            };
-                            let status = driver.onboarding().status();
-                            let first_run = status == ansa_onboarding::OnboardingStatus::NotStarted;
-                            if !status.is_completed() && (requested || first_run) {
-                                this.open_setup(window, cx);
-                            }
+                            open_setup_if_needed(this, window, cx, requested);
                         });
                     });
+                    #[cfg(not(target_os = "windows"))]
+                    let _ = handle.update(cx, |this, window, cx| {
+                        open_setup_if_needed(this, window, cx, requested);
+                    });
                 }
-                let _ = handle.update(cx, |_, _, cx| {
-                    launcher.update(cx, |this, cx| this.refresh_catalog(cx))
-                });
+                launcher.update(cx, |this, cx| this.refresh_catalog(cx));
             }
         }
         #[cfg(target_os = "macos")]

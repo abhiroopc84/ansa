@@ -190,11 +190,18 @@ impl Launcher {
                         if let Some(launcher) = weak_closed.upgrade() {
                             let main = launcher.read(cx).main_window;
                             if let Some(main) = main {
+                                #[cfg(target_os = "windows")]
                                 let _ = main.update(cx, |_, window, cx| {
                                     let _ = weak_closed.update(cx, |this, cx| {
                                         this.on_settings_closed(window, cx);
                                     });
                                 });
+                                #[cfg(not(target_os = "windows"))]
+                                if let Some(main) = main.downcast::<Launcher>() {
+                                    let _ = main.update(cx, |this, window, cx| {
+                                        this.on_settings_closed(window, cx);
+                                    });
+                                }
                             } else {
                                 let _ = weak_closed.update(cx, |this, cx| {
                                     this.settings_window = None;
