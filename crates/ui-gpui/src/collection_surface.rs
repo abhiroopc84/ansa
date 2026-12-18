@@ -298,6 +298,7 @@ pub(crate) fn actions(
     gpui::deferred(
         div()
             .id("collection-action-popover")
+            .key_context("Launcher")
             .absolute()
             .right(px(16.))
             .bottom(px(8.))

@@ -997,6 +997,7 @@ pub(crate) fn panel(
     gpui::deferred(
         div()
             .id("window-action-popover")
+            .key_context("Launcher")
             .absolute()
             .right(px(16.))
             .bottom(px(8.))

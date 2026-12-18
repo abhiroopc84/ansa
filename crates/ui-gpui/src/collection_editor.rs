@@ -443,6 +443,7 @@ fn picker(
     gpui::deferred(
         div()
             .id("placeholder-picker")
+            .key_context("Launcher")
             .track_focus(&launcher.actions_focus)
             .absolute()
             .left(px(200.))

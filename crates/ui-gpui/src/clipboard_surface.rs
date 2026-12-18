@@ -737,6 +737,7 @@ fn action_menu(launcher: &Launcher, palette: Palette, cx: &mut Context<Launcher>
     let selected = launcher.local.clipboard_menu.unwrap_or(0);
     div()
         .id("clipboard-actions")
+        .key_context("Launcher")
         .absolute()
         .bottom(px(8.))
         .right(px(16.))
