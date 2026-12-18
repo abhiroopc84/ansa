@@ -27,7 +27,7 @@
 //! only wake the UI (for example by sending on an `async_channel`); it must not
 //! block.
 
-use crate::shortcut::{ShortcutChord, ShortcutError};
+use crate::shortcut::{ModifierSide, ShortcutChord, ShortcutError};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt;
@@ -128,7 +128,12 @@ extern "system" {
 struct HookContext {
     chord: ShortcutChord,
     modifiers: u32,
+    left: u32,
+    right: u32,
     pressed: bool,
+    /// The OS posted a generic `WM_HOTKEY` for a trigger the side-aware hook
+    /// rejected; the message loop must not invoke the callback for it.
+    ignored_trigger: bool,
     callback: Rc<Box<dyn Fn() + Send>>,
 }
 
@@ -136,13 +141,32 @@ thread_local! {
     static HOOK_CONTEXT: RefCell<Option<HookContext>> = const { RefCell::new(None) };
 }
 
-fn modifier_bit(vk: u32) -> u32 {
+/// Resolves a modifier key event to its aggregate bit and physical side.
+/// Generic virtual-key events (for example from injected input) fall back to
+/// the scan code and extended flag to distinguish left from right.
+fn modifier_event(vk: u32, scan_code: u32, flags: u32) -> Option<(u32, bool)> {
+    let extended = flags & 0x01 != 0;
     match vk {
-        VK_SHIFT | VK_LSHIFT | VK_RSHIFT => MOD_SHIFT,
-        VK_CONTROL | VK_LCONTROL | VK_RCONTROL => MOD_CONTROL,
-        VK_MENU | VK_LMENU | VK_RMENU => MOD_ALT,
-        VK_LWIN | VK_RWIN => MOD_WIN,
-        _ => 0,
+        VK_SHIFT => Some((MOD_SHIFT, scan_code != 0x36)),
+        VK_LSHIFT => Some((MOD_SHIFT, true)),
+        VK_RSHIFT => Some((MOD_SHIFT, false)),
+        VK_CONTROL => Some((MOD_CONTROL, !extended)),
+        VK_LCONTROL => Some((MOD_CONTROL, true)),
+        VK_RCONTROL => Some((MOD_CONTROL, false)),
+        VK_MENU => Some((MOD_ALT, !extended)),
+        VK_LMENU => Some((MOD_ALT, true)),
+        VK_RMENU => Some((MOD_ALT, false)),
+        VK_LWIN => Some((MOD_WIN, true)),
+        VK_RWIN => Some((MOD_WIN, false)),
+        _ => None,
+    }
+}
+
+fn side_matches(side: Option<ModifierSide>, bit: u32, left: u32, right: u32) -> bool {
+    match side {
+        None | Some(ModifierSide::Any) => true,
+        Some(ModifierSide::Left) => left & bit != 0,
+        Some(ModifierSide::Right) => right & bit != 0,
     }
 }
 
@@ -169,13 +193,19 @@ unsafe extern "system" fn hotkey_keyboard_proc(code: i32, wparam: usize, lparam:
         let Some(context) = slot.as_mut() else {
             return false;
         };
-        let bit = modifier_bit(key);
-        if bit != 0 {
+        if let Some((bit, is_left)) = modifier_event(key, info.scan_code, info.flags) {
             if down {
-                context.modifiers |= bit;
+                if is_left {
+                    context.left |= bit;
+                } else {
+                    context.right |= bit;
+                }
+            } else if is_left {
+                context.left &= !bit;
             } else {
-                context.modifiers &= !bit;
+                context.right &= !bit;
             }
+            context.modifiers = context.left | context.right;
             return false;
         }
         if key != context.chord.win32_virtual_key() {
@@ -183,13 +213,40 @@ unsafe extern "system" fn hotkey_keyboard_proc(code: i32, wparam: usize, lparam:
         }
         let required =
             context.chord.win32_modifiers() & (MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN);
+        let sides_match = side_matches(
+            context.chord.ctrl_side(),
+            MOD_CONTROL,
+            context.left,
+            context.right,
+        ) && side_matches(
+            context.chord.alt_side(),
+            MOD_ALT,
+            context.left,
+            context.right,
+        ) && side_matches(
+            context.chord.shift_side(),
+            MOD_SHIFT,
+            context.left,
+            context.right,
+        ) && side_matches(
+            context.chord.win_side(),
+            MOD_WIN,
+            context.left,
+            context.right,
+        );
         if down {
-            if context.modifiers == required {
+            if context.modifiers == required && sides_match {
                 let first = !context.pressed;
                 context.pressed = true;
+                context.ignored_trigger = false;
                 invoke = first;
                 true
             } else {
+                // Side-specific (or otherwise unmatched) trigger: let the
+                // key through and suppress the generic WM_HOTKEY fallback.
+                if context.chord.has_side_restriction() {
+                    context.ignored_trigger = true;
+                }
                 false
             }
         } else if context.pressed {
@@ -677,7 +734,10 @@ fn worker_main(
         *cell.borrow_mut() = Some(HookContext {
             chord,
             modifiers: 0,
+            left: 0,
+            right: 0,
             pressed: false,
+            ignored_trigger: false,
             callback: Rc::clone(&callback),
         });
     });
@@ -726,10 +786,19 @@ fn worker_main(
         }
 
         if message.message == WM_HOTKEY {
-            // A panicking callback must not kill the hotkey worker. The panic
-            // was already reported by the default panic hook.
-            let function: &dyn Fn() = &**callback;
-            let _ = catch_unwind(AssertUnwindSafe(function));
+            let ignored = HOOK_CONTEXT.with(|cell| {
+                let Ok(mut slot) = cell.try_borrow_mut() else {
+                    return false;
+                };
+                slot.as_mut()
+                    .is_some_and(|context| std::mem::take(&mut context.ignored_trigger))
+            });
+            if !ignored {
+                // A panicking callback must not kill the hotkey worker. The panic
+                // was already reported by the default panic hook.
+                let function: &dyn Fn() = &**callback;
+                let _ = catch_unwind(AssertUnwindSafe(function));
+            }
         }
     }
 

@@ -281,7 +281,18 @@ fn validate_hotkey(value: &str) -> Result<(), StorageError> {
 }
 
 fn normalize_modifier(value: &str) -> Option<&'static str> {
-    match value.to_ascii_lowercase().as_str() {
+    let compact: String = value
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '_' && *ch != '-')
+        .flat_map(char::to_lowercase)
+        .collect();
+    let name = compact
+        .strip_prefix("left")
+        .or_else(|| compact.strip_prefix("right"))
+        .or_else(|| compact.strip_prefix('l'))
+        .or_else(|| compact.strip_prefix('r'))
+        .unwrap_or(compact.as_str());
+    match name {
         "ctrl" | "control" => Some("ctrl"),
         "shift" => Some("shift"),
         "alt" | "option" => Some("alt"),

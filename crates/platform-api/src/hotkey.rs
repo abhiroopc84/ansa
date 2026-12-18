@@ -41,16 +41,51 @@ enum Key {
 }
 
 /// Validated stored/registration chord. Text is portable; labels are native.
+///
+/// `left`/`right` restrict a modifier family to one physical side; a family
+/// present in `modifiers` but in neither mask accepts either side (the native
+/// "both" / "any" state).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HotkeyBinding {
     modifiers: u8,
+    left: u8,
+    right: u8,
     key: Key,
+}
+
+fn parse_modifier(part: &str) -> Option<(u8, u8)> {
+    let compact: String = part
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '_' && *ch != '-')
+        .flat_map(char::to_lowercase)
+        .collect();
+    let (side, name) = if let Some(rest) = compact.strip_prefix("left") {
+        (1, rest)
+    } else if let Some(rest) = compact.strip_prefix("right") {
+        (2, rest)
+    } else if let Some(rest) = compact.strip_prefix('l') {
+        (1, rest)
+    } else if let Some(rest) = compact.strip_prefix('r') {
+        (2, rest)
+    } else {
+        (0, compact.as_str())
+    };
+    let family = match name {
+        "ctrl" | "control" => CTRL,
+        "alt" | "option" => ALT,
+        "shift" => SHIFT,
+        "super" | "meta" | "cmd" | "command" | "win" | "windows" => SUPER,
+        _ => return None,
+    };
+    Some((side, family))
 }
 
 impl HotkeyBinding {
     /// The established launcher default; may conflict with OS or IME bindings.
     pub const DEFAULT: Self = Self {
         modifiers: CTRL,
+        left: 0,
+        right: 0,
         key: Key::Space,
     };
 
@@ -95,43 +130,60 @@ impl HotkeyBinding {
             },
         };
         let mut modifiers = 0;
+        let mut left = 0;
+        let mut right = 0;
         for part in parts {
-            let modifier = match part.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" => CTRL,
-                "alt" | "option" => ALT,
-                "shift" => SHIFT,
-                "super" | "meta" | "cmd" | "command" | "win" | "windows" => SUPER,
-                _ => return Err(invalid()),
-            };
+            let (side, modifier) = parse_modifier(part).ok_or_else(invalid)?;
             if modifiers & modifier != 0 {
                 return Err(invalid());
             }
             modifiers |= modifier;
+            match side {
+                1 => left |= modifier,
+                2 => right |= modifier,
+                _ => {}
+            }
         }
         if modifiers == 0 {
             return Err(invalid());
         }
-        Ok(Self { modifiers, key })
+        Ok(Self {
+            modifiers,
+            left,
+            right,
+            key,
+        })
+    }
+
+    fn same_native_aggregate(self, other: Self) -> bool {
+        self.modifiers == other.modifiers && self.key == other.key
     }
 
     /// Canonical storage spelling, independent of display backend.
     pub fn canonical(self) -> String {
-        self.format(["Ctrl", "Alt", "Shift", "Super"], false)
+        self.format(["Ctrl", "Alt", "Shift", "Super"], false, true)
     }
 
     /// Native names without changing the persisted spelling.
     pub fn display(self, backend: HostBackend) -> String {
         match backend {
-            HostBackend::MacOs => self.format(["Control", "Option", "Shift", "Command"], true),
-            HostBackend::Windows => self.format(["Ctrl", "Alt", "Shift", "Win"], false),
+            HostBackend::MacOs => {
+                self.format(["Control", "Option", "Shift", "Command"], true, false)
+            }
+            HostBackend::Windows => self.format(["Ctrl", "Alt", "Shift", "Win"], false, false),
             _ => self.canonical(),
         }
     }
 
-    fn format(self, modifiers: [&str; 4], macos: bool) -> String {
+    fn format(self, labels: [&str; 4], macos: bool, compact_sides: bool) -> String {
         let mut name = String::new();
-        for (mask, label) in [CTRL, ALT, SHIFT, SUPER].into_iter().zip(modifiers) {
+        for (mask, label) in [CTRL, ALT, SHIFT, SUPER].into_iter().zip(labels) {
             if self.modifiers & mask != 0 {
+                if self.left & mask != 0 {
+                    name.push_str(if compact_sides { "L" } else { "L " });
+                } else if self.right & mask != 0 {
+                    name.push_str(if compact_sides { "R" } else { "R " });
+                }
                 name.push_str(label);
                 name.push('+');
             }
@@ -502,7 +554,9 @@ impl HotkeyRegistration {
     /// the active registration. Used by the shortcut recorder to validate a
     /// draft before committing it.
     pub fn probe_binding(&self, binding: HotkeyBinding) -> Result<(), HotkeyError> {
-        if self.status() == HotkeyStatus::Registered && self.binding() == binding {
+        if self.status() == HotkeyStatus::Registered
+            && (self.binding() == binding || self.binding().same_native_aggregate(binding))
+        {
             return Ok(());
         }
         let delivery = Delivery::new(self.lifecycle.callback.clone())?;
@@ -527,6 +581,24 @@ impl HotkeyRegistration {
             }
         }
         let backend = self.backend;
+        let same_native = self.lifecycle.active.is_some()
+            && self.binding() != binding
+            && self.binding().same_native_aggregate(binding);
+        if same_native {
+            // The OS reservation is keyed by the aggregate chord, so switching
+            // only the physical side must release our own reservation first.
+            // Restore the previous binding if the replacement or its save fails.
+            self.suspend();
+            let result = self.lifecycle.replace(
+                binding,
+                |binding, delivery| native_register(backend, binding, delivery),
+                |binding| save(binding).map_err(HotkeyError::Persistence),
+            );
+            if result.is_err() {
+                let _ = self.resume();
+            }
+            return result;
+        }
         self.lifecycle.replace(
             binding,
             |binding, delivery| native_register(backend, binding, delivery),
@@ -684,6 +756,7 @@ mod tests {
         for invalid in [
             "Space",
             "Ctrl+Ctrl+Space",
+            "Ctrl+LCtrl+Space",
             "Ctrl+F25",
             "Ctrl+",
             "Ctrl+X\n",
@@ -694,6 +767,21 @@ mod tests {
                 Err(HotkeyError::InvalidBinding(_))
             ));
         }
+
+        let sided = HotkeyBinding::parse("left control+left option+right shift+lwin+k").unwrap();
+        assert_eq!(sided.canonical(), "LCtrl+LAlt+RShift+LSuper+K");
+        assert_eq!(
+            sided.display(HostBackend::Windows),
+            "L Ctrl+L Alt+R Shift+L Win+K"
+        );
+        assert_eq!(
+            sided.display(HostBackend::MacOs),
+            "L Control+L Option+R Shift+L Command+K"
+        );
+        assert_eq!(
+            HotkeyBinding::parse("RCtrl+Space").unwrap().canonical(),
+            "RCtrl+Space"
+        );
     }
 
     #[test]

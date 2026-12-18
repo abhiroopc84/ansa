@@ -228,17 +228,53 @@ impl ShortcutKey {
     }
 }
 
+/// Which physical side of a modifier family a chord accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ModifierSide {
+    /// Either side (also shown as the unbranded modifier keycap).
+    Any,
+    Left,
+    Right,
+}
+
 /// A validated global shortcut: one or more modifiers plus one key.
 ///
 /// The value cannot be constructed in an invalid state: [`Self::new`] and
 /// [`Self::parse`] reject modifier-only chords and bare keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShortcutChord {
-    ctrl: bool,
-    alt: bool,
-    shift: bool,
-    win: bool,
+    ctrl: Option<ModifierSide>,
+    alt: Option<ModifierSide>,
+    shift: Option<ModifierSide>,
+    win: Option<ModifierSide>,
     key: ShortcutKey,
+}
+
+fn parse_modifier(part: &str) -> Option<(ModifierSide, u8)> {
+    let compact: String = part
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '_' && *ch != '-')
+        .flat_map(char::to_lowercase)
+        .collect();
+    let (side, name) = if let Some(rest) = compact.strip_prefix("left") {
+        (ModifierSide::Left, rest)
+    } else if let Some(rest) = compact.strip_prefix("right") {
+        (ModifierSide::Right, rest)
+    } else if let Some(rest) = compact.strip_prefix('l') {
+        (ModifierSide::Left, rest)
+    } else if let Some(rest) = compact.strip_prefix('r') {
+        (ModifierSide::Right, rest)
+    } else {
+        (ModifierSide::Any, compact.as_str())
+    };
+    let family = match name {
+        "ctrl" | "control" => 1,
+        "alt" | "option" => 2,
+        "shift" => 4,
+        "super" | "meta" | "cmd" | "command" | "win" | "windows" => 8,
+        _ => return None,
+    };
+    Some((side, family))
 }
 
 impl ShortcutChord {
@@ -250,7 +286,18 @@ impl ShortcutChord {
         win: bool,
         key: ShortcutKey,
     ) -> Result<Self, ShortcutError> {
-        if !(ctrl || alt || shift || win) {
+        let side = |present: bool| present.then_some(ModifierSide::Any);
+        Self::with_sides(side(ctrl), side(alt), side(shift), side(win), key)
+    }
+
+    fn with_sides(
+        ctrl: Option<ModifierSide>,
+        alt: Option<ModifierSide>,
+        shift: Option<ModifierSide>,
+        win: Option<ModifierSide>,
+        key: ShortcutKey,
+    ) -> Result<Self, ShortcutError> {
+        if ctrl.is_none() && alt.is_none() && shift.is_none() && win.is_none() {
             return Err(ShortcutError::new(
                 "a global shortcut needs at least one modifier",
             ));
@@ -267,10 +314,10 @@ impl ShortcutChord {
     /// Returns the default summon shortcut, `Ctrl+Space`.
     pub fn default_summon() -> Self {
         Self {
-            ctrl: true,
-            alt: false,
-            shift: false,
-            win: false,
+            ctrl: Some(ModifierSide::Any),
+            alt: None,
+            shift: None,
+            win: None,
             key: ShortcutKey::Space,
         }
     }
@@ -306,27 +353,25 @@ impl ShortcutChord {
         let key = ShortcutKey::parse(key_text)
             .ok_or_else(|| ShortcutError::new("the shortcut key is not recognised"))?;
 
-        let mut ctrl = false;
-        let mut alt = false;
-        let mut shift = false;
-        let mut win = false;
+        let mut ctrl: Option<ModifierSide> = None;
+        let mut alt: Option<ModifierSide> = None;
+        let mut shift: Option<ModifierSide> = None;
+        let mut win: Option<ModifierSide> = None;
         let mut seen = 0_u8;
         for modifier in modifier_texts {
-            let slot = match modifier.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" => &mut ctrl,
-                "alt" | "option" => &mut alt,
-                "shift" => &mut shift,
-                "super" | "meta" | "cmd" | "command" | "win" | "windows" => &mut win,
-                _ => {
-                    return Err(ShortcutError::new(
-                        "every component before the key must be a modifier",
-                    ))
-                }
+            let (side, family) = parse_modifier(modifier).ok_or_else(|| {
+                ShortcutError::new("every component before the key must be a modifier")
+            })?;
+            let slot = match family {
+                1 => &mut ctrl,
+                2 => &mut alt,
+                4 => &mut shift,
+                _ => &mut win,
             };
-            if *slot {
+            if slot.is_some() {
                 return Err(ShortcutError::new("a shortcut must not repeat a modifier"));
             }
-            *slot = true;
+            *slot = Some(side);
             seen += 1;
         }
         if seen == 0 {
@@ -335,27 +380,55 @@ impl ShortcutChord {
             ));
         }
 
-        Self::new(ctrl, alt, shift, win, key)
+        Self::with_sides(ctrl, alt, shift, win, key)
     }
 
     /// Whether Control is part of the chord.
     pub fn ctrl(&self) -> bool {
-        self.ctrl
+        self.ctrl.is_some()
     }
 
     /// Whether Alt is part of the chord.
     pub fn alt(&self) -> bool {
-        self.alt
+        self.alt.is_some()
     }
 
     /// Whether Shift is part of the chord.
     pub fn shift(&self) -> bool {
-        self.shift
+        self.shift.is_some()
     }
 
     /// Whether the Windows/Super key is part of the chord.
     pub fn win(&self) -> bool {
+        self.win.is_some()
+    }
+
+    /// Physical-side restriction for Control, when present.
+    pub(crate) fn ctrl_side(&self) -> Option<ModifierSide> {
+        self.ctrl
+    }
+
+    /// Physical-side restriction for Alt, when present.
+    pub(crate) fn alt_side(&self) -> Option<ModifierSide> {
+        self.alt
+    }
+
+    /// Physical-side restriction for Shift, when present.
+    pub(crate) fn shift_side(&self) -> Option<ModifierSide> {
+        self.shift
+    }
+
+    /// Physical-side restriction for Windows/Super, when present.
+    pub(crate) fn win_side(&self) -> Option<ModifierSide> {
         self.win
+    }
+
+    /// True when at least one modifier requires a specific physical side.
+    pub(crate) fn has_side_restriction(&self) -> bool {
+        [self.ctrl, self.alt, self.shift, self.win]
+            .into_iter()
+            .flatten()
+            .any(|side| matches!(side, ModifierSide::Left | ModifierSide::Right))
     }
 
     /// Returns the non-modifier key.
@@ -366,16 +439,16 @@ impl ShortcutChord {
     /// Returns the canonical modifiers in `RegisterHotKey` form.
     pub fn win32_modifiers(&self) -> u32 {
         let mut modifiers = MOD_NOREPEAT;
-        if self.alt {
+        if self.alt.is_some() {
             modifiers |= MOD_ALT;
         }
-        if self.ctrl {
+        if self.ctrl.is_some() {
             modifiers |= MOD_CONTROL;
         }
-        if self.shift {
+        if self.shift.is_some() {
             modifiers |= MOD_SHIFT;
         }
-        if self.win {
+        if self.win.is_some() {
             modifiers |= MOD_WIN;
         }
         modifiers
@@ -388,19 +461,23 @@ impl ShortcutChord {
 
     /// Returns the canonical, deterministic display form.
     pub fn canonical(&self) -> String {
+        fn token(
+            side: Option<ModifierSide>,
+            generic: &str,
+            left: &str,
+            right: &str,
+        ) -> Option<String> {
+            match side? {
+                ModifierSide::Any => Some(generic.to_owned()),
+                ModifierSide::Left => Some(left.to_owned()),
+                ModifierSide::Right => Some(right.to_owned()),
+            }
+        }
         let mut parts = Vec::with_capacity(5);
-        if self.ctrl {
-            parts.push("Ctrl".to_owned());
-        }
-        if self.alt {
-            parts.push("Alt".to_owned());
-        }
-        if self.shift {
-            parts.push("Shift".to_owned());
-        }
-        if self.win {
-            parts.push("Super".to_owned());
-        }
+        parts.extend(token(self.ctrl, "Ctrl", "LCtrl", "RCtrl"));
+        parts.extend(token(self.alt, "Alt", "LAlt", "RAlt"));
+        parts.extend(token(self.shift, "Shift", "LShift", "RShift"));
+        parts.extend(token(self.win, "Super", "LSuper", "RSuper"));
         parts.push(self.key.canonical_name());
         parts.join("+")
     }
@@ -408,16 +485,16 @@ impl ShortcutChord {
     /// Returns the canonical form split into modifier labels.
     pub fn modifier_labels(&self) -> Vec<&'static str> {
         let mut labels = Vec::with_capacity(4);
-        if self.ctrl {
+        if self.ctrl.is_some() {
             labels.push("Ctrl");
         }
-        if self.alt {
+        if self.alt.is_some() {
             labels.push("Alt");
         }
-        if self.shift {
+        if self.shift.is_some() {
             labels.push("Shift");
         }
-        if self.win {
+        if self.win.is_some() {
             labels.push("Super");
         }
         labels
@@ -425,7 +502,7 @@ impl ShortcutChord {
 
     /// Reports whether the chord uses the Windows/Super modifier.
     pub fn uses_win_key(&self) -> bool {
-        self.win
+        self.win.is_some()
     }
 }
 
@@ -593,6 +670,8 @@ mod tests {
             ("Ctrl+PageDown", "Ctrl+PageDown"),
             ("shift+meta+z", "Shift+Super+Z"),
             ("windows+option+esc", "Alt+Super+Escape"),
+            ("LCtrl+Space", "LCtrl+Space"),
+            ("right control+left alt+K", "RCtrl+LAlt+K"),
         ];
 
         for (input, canonical) in cases {
@@ -613,6 +692,7 @@ mod tests {
             "Ctrl+Shift",
             "Ctrl+Ctrl+K",
             "Ctrl+Control+K",
+            "LCtrl+Ctrl+K",
             "Hyper+K",
             "Ctrl+K+J",
             "Ctrl+NotAKey",
@@ -637,6 +717,11 @@ mod tests {
         assert_eq!(chord.win32_virtual_key(), VK_SPACE);
         assert!(!chord.uses_win_key());
         assert_eq!(chord.modifier_labels(), vec!["Ctrl"]);
+
+        let right = ShortcutChord::parse("RCtrl+Space").unwrap();
+        assert_eq!(right.win32_modifiers() & 0x000F, 0x0002);
+        assert!(right.has_side_restriction());
+        assert!(!chord.has_side_restriction());
     }
 
     #[test]

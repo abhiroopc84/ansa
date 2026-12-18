@@ -51,27 +51,18 @@ impl Launcher {
         true
     }
 
-    /// Checks whether a candidate can be registered without replacing the
+    /// Checks whether a binding can be registered without replacing the
     /// current global shortcut.
-    pub(crate) fn validate_shortcut(
-        &self,
-        candidate: &ansa_onboarding::Shortcut,
-    ) -> Result<HotkeyBinding, String> {
-        let binding = HotkeyBinding::parse(&candidate.display()).map_err(|e| e.to_string())?;
+    pub(crate) fn validate_hotkey(&self, binding: HotkeyBinding) -> Result<(), String> {
         let registration = self
             .registration()
             .ok_or_else(|| "Global shortcuts are unavailable.".to_owned())?;
         registration
             .probe_binding(binding)
-            .map_err(|error| error.to_string())?;
-        Ok(binding)
+            .map_err(|error| error.to_string())
     }
 
-    pub(crate) fn apply_shortcut(
-        &mut self,
-        candidate: ansa_onboarding::Shortcut,
-    ) -> Result<(), String> {
-        let binding = HotkeyBinding::parse(&candidate.display()).map_err(|e| e.to_string())?;
+    pub(crate) fn apply_hotkey(&mut self, binding: HotkeyBinding) -> Result<(), String> {
         if self.hotkey_registered() && self.registration().is_some_and(|r| r.binding() == binding) {
             return Ok(());
         }
@@ -110,5 +101,13 @@ impl Launcher {
             settings.hotkey = binding.canonical();
         }
         Ok(())
+    }
+
+    pub(crate) fn apply_shortcut(
+        &mut self,
+        candidate: ansa_onboarding::Shortcut,
+    ) -> Result<(), String> {
+        let binding = HotkeyBinding::parse(&candidate.display()).map_err(|e| e.to_string())?;
+        self.apply_hotkey(binding)
     }
 }

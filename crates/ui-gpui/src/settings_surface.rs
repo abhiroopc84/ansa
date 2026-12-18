@@ -308,25 +308,21 @@ impl SettingsWindow {
             .unwrap_or_else(|_| text.to_owned())
     }
 
-    /// Validates a candidate produced by the recorder and updates the draft
-    /// keycaps immediately. Nothing is registered or persisted until Enter.
-    fn preview_hotkey_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
-        let candidate = match ansa_onboarding::Shortcut::parse(text) {
-            Ok(candidate) => candidate,
-            Err(error) => {
-                self.hotkey_draft = Some(Self::native_hotkey_label(text));
-                self.hotkey_valid = false;
-                self.hotkey_message = Some(error.to_string());
-                cx.notify();
-                return false;
-            }
-        };
+    /// Validates a binding produced by the recorder or keycap editor and
+    /// updates the draft keycaps immediately. Nothing is registered or
+    /// persisted until Enter.
+    fn preview_hotkey_binding(
+        &mut self,
+        binding: ansa_platform_api::hotkey::HotkeyBinding,
+        raw: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let result = self
             .launcher
             .upgrade()
-            .map(|entity| entity.update(cx, |launcher, _| launcher.validate_shortcut(&candidate)));
+            .map(|entity| entity.update(cx, |launcher, _| launcher.validate_hotkey(binding)));
         match result {
-            Some(Ok(binding)) => {
+            Some(Ok(())) => {
                 self.hotkey_draft = Some(
                     binding.display(ansa_platform_api::host_lifecycle::HostBackend::current()),
                 );
@@ -336,7 +332,7 @@ impl SettingsWindow {
                 true
             }
             Some(Err(error)) => {
-                self.hotkey_draft = Some(Self::native_hotkey_label(text));
+                self.hotkey_draft = Some(Self::native_hotkey_label(raw));
                 self.hotkey_valid = false;
                 self.hotkey_message = Some(format!("Cannot use this shortcut: {error}"));
                 cx.notify();
@@ -349,6 +345,20 @@ impl SettingsWindow {
                 false
             }
         }
+    }
+
+    fn preview_hotkey_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let binding = match ansa_platform_api::hotkey::HotkeyBinding::parse(text) {
+            Ok(binding) => binding,
+            Err(error) => {
+                self.hotkey_draft = Some(Self::native_hotkey_label(text));
+                self.hotkey_valid = false;
+                self.hotkey_message = Some(error.to_string());
+                cx.notify();
+                return false;
+            }
+        };
+        self.preview_hotkey_binding(binding, text, cx)
     }
 
     /// Commits the validated draft when Enter is pressed. Returns true to keep
@@ -366,8 +376,8 @@ impl SettingsWindow {
             self.close_hotkey_editor(cx);
             return false;
         }
-        let candidate = match ansa_onboarding::Shortcut::parse(&draft) {
-            Ok(candidate) => candidate,
+        let binding = match ansa_platform_api::hotkey::HotkeyBinding::parse(&draft) {
+            Ok(binding) => binding,
             Err(error) => {
                 self.hotkey_valid = false;
                 self.hotkey_message = Some(error.to_string());
@@ -377,7 +387,7 @@ impl SettingsWindow {
         };
         let result = self.launcher.upgrade().map(|entity| {
             entity.update(cx, |launcher, cx| {
-                let result = launcher.apply_shortcut(candidate);
+                let result = launcher.apply_hotkey(binding);
                 cx.notify();
                 result
             })
@@ -405,11 +415,11 @@ impl SettingsWindow {
 
     fn reset_hotkey(&mut self, cx: &mut Context<Self>) {
         self.focus = 1;
-        let default = ansa_onboarding::Shortcut::documented_default();
-        let display = default.display();
+        let default = ansa_platform_api::hotkey::HotkeyBinding::DEFAULT;
+        let display = default.display(ansa_platform_api::host_lifecycle::HostBackend::current());
         let result = self.launcher.upgrade().map(|entity| {
             entity.update(cx, |launcher, cx| {
-                let result = launcher.apply_shortcut(default);
+                let result = launcher.apply_hotkey(default);
                 cx.notify();
                 result
             })
@@ -684,7 +694,7 @@ impl SettingsWindow {
                     .justify_center()
                     .cursor_pointer()
                     .child(visual::icon(Icon::Info, 13., tokens.faint)),
-                "Hold one or more modifiers and press a key to record a shortcut. Click a modifier keycap to toggle it. Enter saves · Esc cancels.",
+                "Hold one or more modifiers, then press a key to record.\nClick a modifier keycap to cycle Left, Right, or Any side.\nEnter saves · Esc cancels.",
             );
             div()
                 .flex()
@@ -700,7 +710,7 @@ impl SettingsWindow {
         div()
             .id("settings-hotkey-editor")
             .absolute()
-            .top(px(64.))
+            .top(px(40.))
             .right(px(28.))
             .w(px(330.))
             .rounded(px(16.))
@@ -718,13 +728,13 @@ impl SettingsWindow {
             .occlude()
             .child(
                 div()
-                    .h(px(132.))
+                    .h(px(94.))
                     .w_full()
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(14.))
+                    .gap(px(8.))
                     .when(self.hotkey_recording, |el| {
                         el.bg(tokens.accent.opacity(0.08))
                     })
@@ -733,7 +743,7 @@ impl SettingsWindow {
             )
             .child(
                 div()
-                    .h(px(40.))
+                    .h(px(36.))
                     .w_full()
                     .flex()
                     .items_center()
@@ -1506,42 +1516,97 @@ fn with_shortcut_tooltip(
     let label = label.into();
     <Stateful<Div> as gpui::InteractiveElement>::interactivity(&mut element).tooltip(
         move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+            let lines = label.clone();
+            gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .max_w(px(420.))
+                    .text_size(px(12.))
+                    .line_height(px(17.))
+                    .children(lines.split('\n').map(|line| div().child(line.to_owned())))
+            })
+            .build(window, cx)
         },
     );
     element
 }
 
-fn normalized_modifier(label: &str) -> Option<&'static str> {
-    match label.to_ascii_lowercase().as_str() {
-        "ctrl" | "control" => Some("Ctrl"),
-        "alt" | "opt" | "option" => Some("Alt"),
-        "shift" => Some("Shift"),
-        "win" | "super" | "meta" | "cmd" | "command" => Some("Super"),
-        _ => None,
-    }
+fn modifier_parts(label: &str) -> Option<(&'static str, u8)> {
+    let compact: String = label
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '_' && *ch != '-')
+        .flat_map(char::to_lowercase)
+        .collect();
+    let (side, name) = if let Some(rest) = compact.strip_prefix("left") {
+        (1, rest)
+    } else if let Some(rest) = compact.strip_prefix("right") {
+        (2, rest)
+    } else if let Some(rest) = compact.strip_prefix('l') {
+        (1, rest)
+    } else if let Some(rest) = compact.strip_prefix('r') {
+        (2, rest)
+    } else {
+        (0, compact.as_str())
+    };
+    let family = match name {
+        "ctrl" | "control" => "Ctrl",
+        "alt" | "opt" | "option" => "Alt",
+        "shift" => "Shift",
+        "win" | "windows" | "super" | "meta" | "cmd" | "command" => "Super",
+        _ => return None,
+    };
+    Some((family, side))
 }
 
+fn normalized_modifier(label: &str) -> Option<&'static str> {
+    modifier_parts(label).map(|(family, _)| family)
+}
+
+fn modifier_token(family: &str, side: u8) -> Option<&'static str> {
+    Some(match (family, side) {
+        ("Ctrl", 1) => "LCtrl",
+        ("Ctrl", 2) => "RCtrl",
+        ("Ctrl", _) => "Ctrl",
+        ("Alt", 1) => "LAlt",
+        ("Alt", 2) => "RAlt",
+        ("Alt", _) => "Alt",
+        ("Shift", 1) => "LShift",
+        ("Shift", 2) => "RShift",
+        ("Shift", _) => "Shift",
+        ("Super", 1) => "LSuper",
+        ("Super", 2) => "RSuper",
+        ("Super", _) => "Super",
+        _ => return None,
+    })
+}
+
+/// Clicking a modifier keycap cycles its physical side: any -> left -> right
+/// -> any. The rest of the chord is left untouched.
 fn toggle_hotkey_modifier(current: &str, clicked: &str) -> Option<String> {
     let clicked = normalized_modifier(clicked)?;
-    let mut parts: Vec<&str> = current.split('+').collect();
+    let mut parts: Vec<&str> = current.split('+').map(str::trim).collect();
     let key = parts.pop()?;
-    let mut modifiers: Vec<&'static str> = parts
-        .iter()
-        .filter_map(|part| normalized_modifier(part))
-        .collect();
-    if let Some(index) = modifiers.iter().position(|label| *label == clicked) {
-        if modifiers.len() <= 1 {
-            return None;
+    let mut changed = false;
+    for part in parts.iter_mut() {
+        let Some((family, side)) = modifier_parts(part) else {
+            continue;
+        };
+        if family == clicked {
+            let next = match side {
+                0 => 1,
+                1 => 2,
+                _ => 0,
+            };
+            *part = modifier_token(family, next)?;
+            changed = true;
         }
-        modifiers.remove(index);
-    } else {
-        modifiers.push(clicked);
     }
-    let order = ["Ctrl", "Alt", "Shift", "Super"];
-    modifiers.sort_by_key(|label| order.iter().position(|item| item == label).unwrap_or(4));
-    modifiers.dedup();
-    let canonical = format!("{}+{}", modifiers.join("+"), key);
+    if !changed {
+        return None;
+    }
+    let canonical = format!("{}+{}", parts.join("+"), key);
     let binding = ansa_platform_api::hotkey::HotkeyBinding::parse(&canonical).ok()?;
     Some(binding.display(ansa_platform_api::host_lifecycle::HostBackend::current()))
 }
@@ -1632,8 +1697,6 @@ fn setting_row(
         .px(px(8.))
         .py(px(12.))
         .rounded(px(12.))
-        .border_b_1()
-        .border_color(tokens.line)
         .child(
             div()
                 .flex_1()
@@ -1811,20 +1874,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modifier_keycaps_toggle_without_dropping_the_only_modifier() {
+    fn modifier_keycaps_cycle_any_left_right_and_back() {
         assert_eq!(
-            toggle_hotkey_modifier("Ctrl+Space", "Alt").as_deref(),
-            Some("Ctrl+Alt+Space")
+            toggle_hotkey_modifier("Ctrl+Space", "Ctrl").as_deref(),
+            Some("L Ctrl+Space")
         );
         assert_eq!(
-            toggle_hotkey_modifier("Ctrl+Alt+Space", "Ctrl").as_deref(),
-            Some("Alt+Space")
+            toggle_hotkey_modifier("L Ctrl+Space", "L Ctrl").as_deref(),
+            Some("R Ctrl+Space")
         );
-        assert_eq!(toggle_hotkey_modifier("Ctrl+Space", "Ctrl"), None);
+        assert_eq!(
+            toggle_hotkey_modifier("R Ctrl+Space", "R Ctrl").as_deref(),
+            Some("Ctrl+Space")
+        );
+        assert_eq!(
+            toggle_hotkey_modifier("Ctrl+Alt+K", "Alt").as_deref(),
+            Some("Ctrl+L Alt+K")
+        );
         assert_eq!(toggle_hotkey_modifier("Ctrl+Space", "Space"), None);
-        assert_eq!(
-            toggle_hotkey_modifier("Alt+K", "Control").as_deref(),
-            Some("Ctrl+Alt+K")
-        );
+        assert_eq!(toggle_hotkey_modifier("Alt+K", "Control"), None);
+    }
+
+    #[test]
+    fn side_specific_bindings_share_the_native_aggregate_but_keep_their_side() {
+        let generic = ansa_platform_api::hotkey::HotkeyBinding::parse("Ctrl+Space").unwrap();
+        let left = ansa_platform_api::hotkey::HotkeyBinding::parse("LCtrl+Space").unwrap();
+        let right = ansa_platform_api::hotkey::HotkeyBinding::parse("R Ctrl+Space").unwrap();
+        assert_eq!(left.canonical(), "LCtrl+Space");
+        assert_eq!(right.canonical(), "RCtrl+Space");
+        assert_ne!(generic, left);
+        assert_ne!(left, right);
     }
 }
