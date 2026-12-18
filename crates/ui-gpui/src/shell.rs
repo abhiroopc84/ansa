@@ -546,11 +546,19 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "DBG3 dismiss_x11 restore={restore} block={} state={:?}",
+            self.dismissal_blocked(cx),
+            self.native_host.x11_state()
+        );
         if self.dismissal_blocked(cx) {
             return Err("Finish the current input or dialog first".into());
         }
         let (mut visible, active) = self.native_host.x11_state()?;
         if visible {
+            #[cfg(target_os = "linux")]
+            eprintln!("DBG3 minimize active={active}");
             window.minimize_window();
             // GPUI sends ICCCM WM_CHANGE_STATE; Openbox and other WMs
             // acknowledge it by unmapping the managed client.
@@ -564,6 +572,8 @@ impl Launcher {
                     break;
                 }
                 if std::time::Instant::now() >= deadline {
+                    #[cfg(target_os = "linux")]
+                    eprintln!("DBG3 minimize timed out visible={visible}");
                     return Err("the window manager did not minimize ANSA".into());
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));

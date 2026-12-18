@@ -523,6 +523,22 @@ impl Launcher {
     /// Handles Escape with the same precedence as the action panel: close the
     /// menu, then setup, then details, and finally dismiss the launcher.
     pub(crate) fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "DBG3 escape q={:?} menu={} mode={} panel={} detail={} setup={} strip={} title={} input_focus={} coll_focus={} action_focus={} block={}",
+            self.engine.query(),
+            self.local.window_menu.is_some(),
+            self.local.mode.is_some(),
+            self.panel.is_some(),
+            self.detail.is_some(),
+            self.setup.is_some(),
+            self.home.strip_focus.is_some(),
+            self.window_settings_title_typing,
+            self.input.focus_handle(cx).is_focused(window),
+            self.collection_input.focus_handle(cx).is_focused(window),
+            self.action_input.focus_handle(cx).is_focused(window),
+            self.dismissal_blocked(cx),
+        );
         if self.is_composing(cx) {
             return;
         }
@@ -561,6 +577,12 @@ impl Launcher {
             }
             self.focus_feature_search(window, cx);
             window.activate_window();
+            #[cfg(target_os = "linux")]
+            eprintln!(
+                "DBG3 closed overlay q={:?} input_focus={}",
+                self.engine.query(),
+                self.input.focus_handle(cx).is_focused(window)
+            );
         } else if self.local.mode.is_some() {
             self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);
@@ -573,6 +595,8 @@ impl Launcher {
             self.input.update(cx, |input, cx| input.clear(window, cx));
             compat::focus(window, &self.input.focus_handle(cx), cx);
         } else {
+            #[cfg(target_os = "linux")]
+            eprintln!("DBG3 dismissing");
             self.dismiss(true, window, cx);
         }
         cx.notify();
