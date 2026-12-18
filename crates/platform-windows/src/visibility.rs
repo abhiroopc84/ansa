@@ -70,10 +70,10 @@ const GA_ROOT: u32 = 2;
 const CWP_SKIPINVISIBLE: u32 = 0x0001;
 const CWP_SKIPDISABLED: u32 = 0x0002;
 const CWP_SKIPTRANSPARENT: u32 = 0x0004;
-/// Transparent gutter around the launcher panel reserved for the GPUI-rendered
-/// shadow. It is not part of the panel: the panel keeps its own dimensions and
-/// 24 px radius, while the outer HWND grows symmetrically to show the shadow.
-pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
+/// Extra transparent gutter around the launcher panel. On Windows the native
+/// window bounds match the visible rounded panel exactly so OS window-capture
+/// tools (for example Snipping Tool) do not include an invisible margin.
+pub const LAUNCHER_SHADOW_INSET: f32 = 0.;
 /// Logical launcher panel corner radius shared with the GPUI panel and the
 /// Windows Composition backdrop.
 pub(crate) const LAUNCHER_CORNER_RADIUS: f32 = 24.;

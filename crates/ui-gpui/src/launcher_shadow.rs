@@ -52,7 +52,13 @@ pub(crate) fn panel_width(window: &Window) -> Pixels {
 }
 
 /// Places `panel` inside a transparent gutter and casts its GPUI shadow.
+///
+/// Windows uses a zero gutter so the native window bounds equal the visible
+/// rounded panel; other platforms keep the shadow gutter.
 pub(crate) fn with_launcher_shadow(panel: Div) -> Div {
+    if SHADOW_INSET <= 0. {
+        return div().size_full().relative().child(panel);
+    }
     div()
         .size_full()
         .relative()
@@ -259,10 +265,12 @@ mod tests {
         // GPUI's shadow shader bounds the shadow three blur radii beyond the
         // offset shape, so the gutter must cover that full painted extent.
         let extent = SHADOW_BLUR_RADIUS * 3. + SHADOW_OFFSET_Y;
-        assert!(
-            extent <= SHADOW_INSET,
-            "shadow tail {extent} would be clipped by the {SHADOW_INSET} px gutter"
-        );
+        if SHADOW_INSET > 0. {
+            assert!(
+                extent <= SHADOW_INSET,
+                "shadow tail {extent} would be clipped by the {SHADOW_INSET} px gutter"
+            );
+        }
     }
 
     #[test]
