@@ -97,9 +97,11 @@ surface and manual override:
 | `Expanded` | full | field, home or results, footer |
 
 Native resize is a platform call, not a CSS trick. Glass uses GPUI's
-`WindowBackgroundAppearance::Blurred` across Windows, macOS and Wayland (with a
-transparent, clipped window region on Windows and an opaque fallback when
-unavailable); the window is the rounded panel itself.
+`WindowBackgroundAppearance::Blurred` across Windows, macOS and Wayland. On
+Windows 11 the vendored `gpui_platform_windows` patch maps that request to DWM's
+Desktop Acrylic backdrop; the rounded window region clips it to the panel
+silhouette (matched to DWM's 8 logical-pixel corner rounding), with an opaque
+fallback when effects are unavailable. The window is the rounded panel itself.
 
 ## Trust boundaries
 

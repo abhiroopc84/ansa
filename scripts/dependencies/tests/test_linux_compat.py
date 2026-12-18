@@ -141,12 +141,22 @@ class LinuxCompatibilityLockTests(unittest.TestCase):
             "gpui_http_client depends on zed-async-tar again; " + REMEDIATION,
         )
 
-    def test_no_patch_or_vendoring_override_masks_the_pin(self) -> None:
+    def test_only_documented_windows_platform_patch_is_allowed(self) -> None:
         manifest = CARGO_TOML.read_text(encoding="utf-8")
-        self.assertNotIn(
-            "[patch",
-            manifest,
-            "a [patch] section would bypass the reviewed crates.io resolution",
+        parsed = tomllib.loads(manifest)
+        patches = parsed.get("patch", {})
+        self.assertIsInstance(patches, dict)
+        self.assertEqual(
+            set(patches),
+            {"crates-io"},
+            "a [patch] source other than crates-io bypasses the reviewed resolution",
+        )
+        crates_io = patches.get("crates-io", {})
+        self.assertEqual(
+            crates_io,
+            {"gpui_platform_windows": {"path": "vendor/gpui_platform_windows"}},
+            "the only allowed [patch.crates-io] entry is the reviewed "
+            "gpui_platform_windows Windows 11 backdrop patch",
         )
         self.assertNotIn(
             "paths =",

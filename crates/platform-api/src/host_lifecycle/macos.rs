@@ -50,6 +50,15 @@ pub(super) fn set_visible(handle: WindowHandle<'_>, visible: bool) -> Result<(),
     })?
 }
 
+pub(super) fn set_native_shadow(
+    handle: WindowHandle<'_>,
+    enabled: bool,
+) -> Result<(), &'static str> {
+    with_window(handle, |_, window| {
+        window.setHasShadow(enabled);
+    })
+}
+
 pub(super) fn is_focused(handle: WindowHandle<'_>) -> Result<bool, &'static str> {
     with_window(handle, |mtm, window| {
         window.isVisible()

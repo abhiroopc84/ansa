@@ -16,12 +16,11 @@ use std::{cell::Cell, ffi::c_void};
 use windows::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
-        DWMWCP_DONOTROUND,
+        DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     },
     Graphics::Gdi::{
-        CreateRoundRectRgn, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn,
-        MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     },
     UI::{
         HiDpi::{GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI},
@@ -48,9 +47,36 @@ struct Margins {
 }
 
 const LAUNCHER_SUBCLASS: usize = 0x414e5341;
-/// No extra transparent gutter: the window is the rounded launcher panel so
-/// GPUI's blurred window backdrop covers exactly the panel silhouette.
-pub const LAUNCHER_SHADOW_INSET: f32 = 0.;
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
+const WM_MOUSEACTIVATE: u32 = 0x0021;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_LBUTTONDBLCLK: u32 = 0x0203;
+const WM_RBUTTONDOWN: u32 = 0x0204;
+const WM_RBUTTONUP: u32 = 0x0205;
+const WM_RBUTTONDBLCLK: u32 = 0x0206;
+const WM_MBUTTONDOWN: u32 = 0x0207;
+const WM_MBUTTONUP: u32 = 0x0208;
+const WM_MBUTTONDBLCLK: u32 = 0x0209;
+const WM_MOUSEWHEEL: u32 = 0x020a;
+const WM_XBUTTONDOWN: u32 = 0x020b;
+const WM_XBUTTONUP: u32 = 0x020c;
+const WM_XBUTTONDBLCLK: u32 = 0x020d;
+const WM_MOUSEHWHEEL: u32 = 0x020e;
+const MA_NOACTIVATE: isize = 3;
+const GA_ROOT: u32 = 2;
+const CWP_SKIPINVISIBLE: u32 = 0x0001;
+const CWP_SKIPDISABLED: u32 = 0x0002;
+const CWP_SKIPTRANSPARENT: u32 = 0x0004;
+/// Transparent gutter around the launcher panel reserved for the GPUI-rendered
+/// shadow. It is not part of the panel: the panel keeps its own dimensions and
+/// 16 px radius, while the outer HWND grows symmetrically to show the shadow.
+pub const LAUNCHER_SHADOW_INSET: f32 = 20.;
+/// Logical launcher panel corner radius shared with the GPUI panel and the
+/// Windows Composition backdrop.
+pub(crate) const LAUNCHER_CORNER_RADIUS: f32 = 16.;
 
 thread_local! {
     // SetWindowPos can synchronously deliver WM_DPICHANGED. During a summon,
@@ -82,6 +108,32 @@ unsafe extern "system" fn launcher_frame_proc(
     id: usize,
     _reference: usize,
 ) -> isize {
+    if message == WM_MOUSEACTIVATE && pointer_outside_panel(hwnd) {
+        // Clicking the shadow gutter must reach the window beneath instead
+        // of focusing the launcher.
+        return MA_NOACTIVATE;
+    }
+    if matches!(
+        message,
+        WM_MOUSEMOVE
+            | WM_LBUTTONDOWN
+            | WM_LBUTTONUP
+            | WM_LBUTTONDBLCLK
+            | WM_RBUTTONDOWN
+            | WM_RBUTTONUP
+            | WM_RBUTTONDBLCLK
+            | WM_MBUTTONDOWN
+            | WM_MBUTTONUP
+            | WM_MBUTTONDBLCLK
+            | WM_MOUSEWHEEL
+            | WM_XBUTTONDOWN
+            | WM_XBUTTONUP
+            | WM_XBUTTONDBLCLK
+            | WM_MOUSEHWHEEL
+    ) && forward_gutter_mouse_message(hwnd, message, wparam, lparam)
+    {
+        return 0;
+    }
     // Old GPUI reserves resize insets even for a non-resizable popup. Accept
     // the entire proposed client rectangle, without modifying cached upstream.
     if message == 0x0083 {
@@ -97,8 +149,20 @@ unsafe extern "system" fn launcher_frame_proc(
             };
         }
     }
+    if message == 0x0084 {
+        // WM_NCHITTEST: keep the shadow gutter inside the window's client hit
+        // path so the subclass can forward mouse messages to the window
+        // beneath. Windows only forwards HTTRANSPARENT within one thread, so
+        // returning HTTRANSPARENT here would not reach another application.
+        let x = (lparam & 0xffff) as i16 as i32;
+        let y = ((lparam >> 16) & 0xffff) as i16 as i32;
+        if panel_contains_screen_point(hwnd, x, y) == Some(false) {
+            return 1; // HTCLIENT; forwarded by forward_gutter_mouse_message
+        }
+    }
     if message == 0x0082 {
         // WM_NCDESTROY
+        crate::glass_backdrop::destroy(hwnd as isize);
         // SAFETY: remove this exact subclass from its owning window/thread.
         if unsafe { RemoveWindowSubclass(hwnd, launcher_frame_proc, id) } == 0 {
             eprintln!("Cannot remove launcher frame subclass during window destruction");
@@ -132,6 +196,16 @@ extern "system" {
         flags: u32,
     ) -> i32;
     fn PostMessageW(hwnd: *mut c_void, message: u32, wparam: usize, lparam: isize) -> i32;
+    fn IsIconic(hwnd: *mut c_void) -> i32;
+    fn ScreenToClient(hwnd: *mut c_void, point: *mut POINT) -> i32;
+    fn ClientToScreen(hwnd: *mut c_void, point: *mut POINT) -> i32;
+    fn ChildWindowFromPointEx(hwnd: *mut c_void, point: POINT, flags: u32) -> *mut c_void;
+    fn GetAncestor(hwnd: *mut c_void, flags: u32) -> *mut c_void;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentProcessId() -> u32;
 }
 
 #[cfg(test)]
@@ -234,6 +308,7 @@ pub fn place_launcher(
     if positioned == 0 {
         return Err("Could not position the launcher on the current monitor".into());
     }
+    crate::glass_backdrop::sync(hwnd);
     Ok(())
 }
 
@@ -281,6 +356,7 @@ pub fn resize_launcher_height(hwnd: isize, logical_height: f32) -> Result<(), St
             return Err("Could not notify the launcher of its new size".into());
         }
     }
+    crate::glass_backdrop::sync(hwnd);
     Ok(())
 }
 
@@ -288,8 +364,234 @@ fn logical_to_native(length: f32, dpi: u32) -> i32 {
     (length * dpi as f32 / 96.).round() as i32
 }
 
+pub(crate) fn launcher_shadow_inset_native(dpi: u32) -> i32 {
+    logical_to_native(LAUNCHER_SHADOW_INSET, dpi).max(0)
+}
+
+pub(crate) fn launcher_corner_radius_native(dpi: u32) -> f32 {
+    LAUNCHER_CORNER_RADIUS * dpi as f32 / 96.
+}
+
 fn launcher_frame_extent(panel_extent: f32, dpi: u32) -> i32 {
     logical_to_native(panel_extent, dpi) + 2 * logical_to_native(LAUNCHER_SHADOW_INSET, dpi)
+}
+
+fn panel_contains_screen_point(hwnd: *mut c_void, x: i32, y: i32) -> Option<bool> {
+    let mut rect = Rect::default();
+    // SAFETY: caller operates on the live launcher HWND; screen coords are
+    // supplied by WM_NCHITTEST or GetCursorPos.
+    let dpi = if unsafe { GetWindowRect(hwnd, &mut rect) } != 0 {
+        let dpi = unsafe { GetDpiForWindow(HWND(hwnd)) };
+        if dpi == 0 {
+            96
+        } else {
+            dpi
+        }
+    } else {
+        return None;
+    };
+    let inset = launcher_shadow_inset_native(dpi);
+    let panel_left = rect.left + inset;
+    let panel_top = rect.top + inset;
+    let panel_width = (rect.right - rect.left - 2 * inset).max(1);
+    let panel_height = (rect.bottom - rect.top - 2 * inset).max(1);
+    let local_x = (x - panel_left) as f32 + 0.5;
+    let local_y = (y - panel_top) as f32 + 0.5;
+    let radius = launcher_corner_radius_native(dpi);
+    Some(inside_rounded_rect(
+        local_x,
+        local_y,
+        panel_width as f32,
+        panel_height as f32,
+        radius,
+    ))
+}
+
+fn pointer_outside_panel(hwnd: *mut c_void) -> bool {
+    let mut point = POINT::default();
+    // SAFETY: querying the cursor position is valid on the UI thread.
+    if unsafe { GetCursorPos(&mut point) }.is_err() {
+        return false;
+    }
+    panel_contains_screen_point(hwnd, point.x, point.y) == Some(false)
+}
+
+fn point_from_lparam(lparam: isize) -> POINT {
+    POINT {
+        x: (lparam & 0xffff) as i16 as i32,
+        y: ((lparam >> 16) & 0xffff) as i16 as i32,
+    }
+}
+
+fn pack_point(point: POINT) -> isize {
+    (((point.y as u16 as usize) << 16) | (point.x as u16 as usize)) as isize
+}
+
+struct UnderlyingSearch {
+    screen: POINT,
+    process_id: u32,
+    found: *mut c_void,
+}
+
+unsafe extern "system" fn find_underlying_window(
+    hwnd: HWND,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::core::BOOL {
+    let raw_hwnd = hwnd.0;
+    // SAFETY: lparam points at the live search state on this stack frame.
+    let search = unsafe { &mut *(lparam.0 as *mut UnderlyingSearch) };
+    // SAFETY: all queries operate on candidate top-level windows from
+    // EnumWindows; the getters tolerate any HWND.
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(raw_hwnd, &mut pid);
+        if pid == search.process_id || IsWindowVisible(raw_hwnd) == 0 || IsIconic(raw_hwnd) != 0 {
+            return windows::core::BOOL(1);
+        }
+        let exstyle = GetWindowLongW(raw_hwnd, GWL_EXSTYLE) as u32;
+        if exstyle & WS_EX_TRANSPARENT != 0 {
+            return windows::core::BOOL(1);
+        }
+        let mut rect = Rect::default();
+        if GetWindowRect(raw_hwnd, &mut rect) == 0 {
+            return windows::core::BOOL(1);
+        }
+        if search.screen.x < rect.left
+            || search.screen.x >= rect.right
+            || search.screen.y < rect.top
+            || search.screen.y >= rect.bottom
+        {
+            return windows::core::BOOL(1);
+        }
+        search.found = raw_hwnd;
+    }
+    windows::core::BOOL(0)
+}
+
+/// Finds the deepest window of another process under a screen point.
+fn underlying_window_at(screen: POINT) -> Option<(*mut c_void, *mut c_void)> {
+    let mut search = UnderlyingSearch {
+        screen,
+        // SAFETY: pure kernel32 query.
+        process_id: unsafe { GetCurrentProcessId() },
+        found: std::ptr::null_mut(),
+    };
+    // SAFETY: EnumWindows only calls the callback synchronously with our
+    // state pointer.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(find_underlying_window),
+            windows::Win32::Foundation::LPARAM(&mut search as *mut _ as isize),
+        );
+    }
+    if search.found.is_null() {
+        return None;
+    }
+    let root = search.found;
+    let mut target = root;
+    for _ in 0..8 {
+        let mut client = screen;
+        // SAFETY: valid live HWND chosen above.
+        if unsafe { ScreenToClient(target, &mut client) } == 0 {
+            break;
+        }
+        // SAFETY: valid live HWND and client coordinates.
+        let child = unsafe {
+            ChildWindowFromPointEx(
+                target,
+                client,
+                CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT,
+            )
+        };
+        if child.is_null() || child == target {
+            break;
+        }
+        target = child;
+    }
+    Some((root, target))
+}
+
+fn forward_gutter_mouse_message(
+    hwnd: *mut c_void,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+) -> bool {
+    let is_wheel = matches!(message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL);
+    let screen = if is_wheel {
+        point_from_lparam(lparam)
+    } else {
+        let mut point = point_from_lparam(lparam);
+        // SAFETY: hwnd is the live launcher and point holds client coords.
+        if unsafe { ClientToScreen(hwnd, &mut point) } == 0 {
+            return false;
+        }
+        point
+    };
+    if panel_contains_screen_point(hwnd, screen.x, screen.y) != Some(false) {
+        return false;
+    }
+    let Some((root, target)) = underlying_window_at(screen) else {
+        // Swallow gutter input when nothing else owns the point; never let it
+        // fall through to the panel or dismiss it as a panel interaction.
+        return true;
+    };
+    let is_button_down = matches!(
+        message,
+        WM_LBUTTONDOWN
+            | WM_RBUTTONDOWN
+            | WM_MBUTTONDOWN
+            | WM_XBUTTONDOWN
+            | WM_LBUTTONDBLCLK
+            | WM_RBUTTONDBLCLK
+            | WM_MBUTTONDBLCLK
+            | WM_XBUTTONDBLCLK
+    );
+    if is_button_down {
+        // SAFETY: activating the real target is the same effect a direct click
+        // has; the launcher deactivates and dismisses through its normal path.
+        unsafe {
+            let _ = SetForegroundWindow(GetAncestor(root, GA_ROOT));
+        }
+    }
+    let forwarded_lparam = if is_wheel {
+        lparam
+    } else {
+        let mut client = screen;
+        // SAFETY: valid target HWND and screen point.
+        if unsafe { ScreenToClient(target, &mut client) } == 0 {
+            return true;
+        }
+        pack_point(client)
+    };
+    // SAFETY: queue the message to the live target window; return value is a
+    // delivery acknowledgement, not a safety precondition.
+    unsafe {
+        let _ = PostMessageW(target, message, wparam, forwarded_lparam);
+    }
+    true
+}
+
+fn inside_rounded_rect(x: f32, y: f32, width: f32, height: f32, radius: f32) -> bool {
+    if x < 0. || y < 0. || x >= width || y >= height {
+        return false;
+    }
+    let radius = radius.min(width / 2.).min(height / 2.).max(0.);
+    let corner_x = if x < radius {
+        radius - x
+    } else if x > width - radius {
+        x - (width - radius)
+    } else {
+        0.
+    };
+    let corner_y = if y < radius {
+        radius - y
+    } else if y > height - radius {
+        y - (height - radius)
+    } else {
+        0.
+    };
+    corner_x * corner_x + corner_y * corner_y <= radius * radius
 }
 
 /// Whether the Windows compositor can supply GPUI's blurred window backdrop.
@@ -304,52 +606,6 @@ pub fn glass_support() -> Option<&'static str> {
     }
 }
 
-/// Clip the launcher window region to its rounded panel while glass is active,
-/// or restore the rectangular region for solid mode.
-///
-/// The window is already sized to the panel (there is no shadow gutter), so
-/// this keeps hit testing inside the rounded silhouette while GPUI's blurred
-/// window backdrop covers the whole panel. Dimensions are in physical pixels.
-pub fn set_glass_region(
-    hwnd: isize,
-    width: i32,
-    height: i32,
-    radius: i32,
-    inset: i32,
-    enabled: bool,
-) -> Result<(), String> {
-    let window = owned_window(hwnd)?;
-    if !enabled {
-        // SAFETY: owned live HWND on its UI thread; a null region restores the
-        // full window rectangle.
-        if unsafe { SetWindowRgn(HWND(window as _), None, true) } == 0 {
-            return Err("Windows could not restore the launcher window region".into());
-        }
-        return Ok(());
-    }
-    let inset = inset.max(0);
-    let right = (width - inset).max(inset + 1);
-    let bottom = (height - inset).max(inset + 1);
-    let diameter = (radius.max(0) * 2).max(1);
-    // SAFETY: pure GDI region creation with bounded coordinates.
-    let region = unsafe { CreateRoundRectRgn(inset, inset, right, bottom, diameter, diameter) };
-    if region.is_invalid() {
-        return Err("Windows could not create the launcher glass region".into());
-    }
-    // SAFETY: owned live HWND; on success Windows owns the region.
-    let applied = unsafe { SetWindowRgn(HWND(window as _), Some(region), true) };
-    if applied == 0 {
-        // SAFETY: SetWindowRgn failed, so ownership of the region stayed here.
-        unsafe {
-            let _ = windows::Win32::Graphics::Gdi::DeleteObject(
-                windows::Win32::Graphics::Gdi::HGDIOBJ(region.0),
-            );
-        }
-        return Err("Windows could not clip the launcher glass region".into());
-    }
-    Ok(())
-}
-
 /// Remove native chrome from a live window owned by the calling UI thread.
 /// Windows supplies a default caption when a framework creates a zero-style
 /// popup. Set WS_POPUP explicitly and refresh the non-client frame in place.
@@ -361,6 +617,7 @@ pub fn make_launcher_frameless(hwnd: isize) -> Result<(), String> {
         if SetWindowSubclass(window, launcher_frame_proc, LAUNCHER_SUBCLASS, 0) == 0 {
             return Err("Windows could not install the launcher's client-frame adapter".into());
         }
+
         let style = GetWindowLongW(window, -16) as u32;
         SetWindowLongW(window, -16, ((style & !CHROME) | 0x80000000) as i32);
         if GetWindowLongW(window, -16) as u32 & CHROME != 0 {
@@ -380,9 +637,20 @@ pub fn make_launcher_frameless(hwnd: isize) -> Result<(), String> {
                 bottom: 0,
             },
         );
-        // DWM's rounded frame casts a separate contour behind the panel.
-        // Leave the HWND unclipped and let the renderer antialias its corners.
-        // Older Windows versions don't support these attributes.
+        // The GPUI panel is the single authoritative 16 px silhouette. DWM's
+        // native rounded-corner clip has a different (smaller) fixed radius
+        // and casts a rectangular/system-rounded shadow into the transparent
+        // corner cutouts, which reads as a second outline outside the panel.
+        // Disable native rounding and non-client rendering so no competing
+        // native border or shadow can paint around the panel. Older Windows
+        // versions simply ignore these attributes.
+        let _ = DwmSetWindowAttribute(
+            HWND(window),
+            DWMWA_NCRENDERING_POLICY,
+            (&DWMNCRP_DISABLED as *const windows::Win32::Graphics::Dwm::DWMNCRENDERINGPOLICY)
+                .cast(),
+            std::mem::size_of::<i32>() as u32,
+        );
         let _ = DwmSetWindowAttribute(
             HWND(window),
             DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -396,6 +664,9 @@ pub fn make_launcher_frameless(hwnd: isize) -> Result<(), String> {
             (&DWMWA_COLOR_NONE as *const u32).cast(),
             std::mem::size_of::<u32>() as u32,
         );
+    }
+    if let Err(error) = crate::glass_backdrop::prepare(hwnd) {
+        eprintln!("Launcher glass backdrop unavailable: {error}");
     }
     Ok(())
 }
@@ -421,6 +692,21 @@ extern "system" {
 ///
 /// A stale or foreign HWND is rejected before any visibility change, as is a
 /// call from a thread other than the window owner.
+pub fn set_launcher_topmost(hwnd: isize, topmost: bool) -> Result<(), String> {
+    let window = owned_window(hwnd)?;
+    let insert_after = if topmost {
+        -1isize as *mut c_void
+    } else {
+        -2isize as *mut c_void
+    };
+    // NOMOVE | NOSIZE | NOACTIVATE. Changing z-order must never steal focus.
+    if unsafe { SetWindowPos(window, insert_after, 0, 0, 0, 0, 0x13) } == 0 {
+        return Err("Windows could not update the launcher z-order".into());
+    }
+    crate::glass_backdrop::sync(hwnd);
+    Ok(())
+}
+
 pub fn set_launcher_visible(hwnd: isize, visible: bool) -> Result<(), String> {
     if hwnd == 0 {
         return Err("cannot change launcher visibility: null window handle".to_owned());
@@ -458,6 +744,7 @@ pub fn set_launcher_visible(hwnd: isize, visible: bool) -> Result<(), String> {
                 "launcher window remained visible after ShowWindow(SW_HIDE) (previous state {previous})"
             ));
         }
+        crate::glass_backdrop::sync(hwnd);
         return Ok(());
     }
 
@@ -465,6 +752,7 @@ pub fn set_launcher_visible(hwnd: isize, visible: bool) -> Result<(), String> {
     unsafe {
         ShowWindow(window, SW_SHOW);
     }
+    crate::glass_backdrop::sync(hwnd);
     // SAFETY: same live handle; SetForegroundWindow is subject to Windows
     // foreground-lock policy and may be denied.
     let activation_requested = unsafe { SetForegroundWindow(window) } != 0;
@@ -543,7 +831,7 @@ mod tests {
     }
 
     #[test]
-    fn frameless_launcher_leaves_corners_to_the_renderer() {
+    fn frameless_launcher_disables_native_rounding_and_keeps_no_region() {
         use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
 
         let window = TestWindow::new();
@@ -574,6 +862,20 @@ mod tests {
             .is_ok()
             {
                 assert_eq!(preference, DWMWCP_DONOTROUND.0);
+            }
+            let mut non_client_rendering = 0i32;
+            if DwmGetWindowAttribute(
+                HWND(window.0),
+                DWMWA_NCRENDERING_POLICY,
+                (&mut non_client_rendering as *mut i32).cast(),
+                std::mem::size_of_val(&non_client_rendering) as u32,
+            )
+            .is_ok()
+            {
+                assert_eq!(
+                    non_client_rendering, DWMNCRP_DISABLED.0,
+                    "native DWM non-client shadow must be disabled"
+                );
             }
         }
     }

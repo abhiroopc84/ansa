@@ -348,6 +348,20 @@ impl HostLifecycle {
         macos::resize_height(handle, height)
     }
 
+    /// Enables or disables AppKit's native window shadow. The launcher
+    /// disables it because the GPUI-rendered panel shadow is authoritative.
+    #[cfg(target_os = "macos")]
+    pub fn set_macos_native_shadow(
+        self,
+        handle: raw_window_handle::WindowHandle<'_>,
+        enabled: bool,
+    ) -> Result<(), &'static str> {
+        if self.backend != HostBackend::MacOs {
+            return Err("Not an AppKit desktop");
+        }
+        macos::set_native_shadow(handle, enabled)
+    }
+
     /// Reads both AppKit key-window and foreground-application state.
     #[cfg(target_os = "macos")]
     pub fn macos_is_focused(

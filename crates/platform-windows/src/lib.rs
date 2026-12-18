@@ -108,9 +108,17 @@ pub use types::{
     AppEntry, CapabilityStatus, HostCapabilities, IconCacheEntry, LaunchOutcome, Platform,
 };
 #[cfg(windows)]
+mod glass_backdrop;
+#[cfg(windows)]
+pub use glass_backdrop::{
+    available as glass_backdrop_available, destroy as glass_backdrop_destroy,
+    prepare as glass_backdrop_prepare, set_enabled as set_glass_backdrop,
+    sync as sync_glass_backdrop,
+};
+#[cfg(windows)]
 pub use visibility::{
     glass_support, make_launcher_frameless, place_launcher, resize_launcher_height,
-    set_glass_region, set_launcher_visible, LAUNCHER_SHADOW_INSET,
+    set_launcher_topmost, set_launcher_visible, LAUNCHER_SHADOW_INSET,
 };
 #[cfg(windows)]
 pub use watch::{

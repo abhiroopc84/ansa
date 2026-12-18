@@ -59,6 +59,15 @@ under Apache-2.0 (<https://github.com/longbridge/gpui-kit>, <https://gpui-kit.co
 GPUI Kit's bundled icon set is Lucide (ISC). Full package license metadata is
 recorded in the generated inventory above.
 
+## Patched dependency
+
+`gpui_platform_windows` 0.3.0 (Zed Industries, Apache-2.0) is vendored in
+[`vendor/gpui_platform_windows`](vendor/gpui_platform_windows) with a documented
+Windows 11 backdrop patch so GPUI's `WindowBackgroundAppearance::Blurred` uses
+DWM's system acrylic material, which follows the launcher's rounded window
+region. See
+[`vendor/gpui_platform_windows/README.md`](vendor/gpui_platform_windows/README.md).
+
 ## Adapted code
 
 `crates/ui-components/src/text_input.rs` adapts the single-line editor from the
