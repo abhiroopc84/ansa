@@ -34,25 +34,46 @@
 //! * Only text rows can be inserted through `PasteTarget`. The desktop host
 //!   uses the native replay adapter for copying images and file lists.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use ansa_vault::Vault;
 
-use crate::content::ClipboardContent;
+use crate::classify::{ClassificationSummary, ClipboardFilter, classify_content};
+use crate::content::{ClipboardContent, wipe_string};
 use crate::error::ClipboardError;
+use crate::files::{PathStyle, format_paths_for_text_paste};
 use crate::filter::ClipboardSnapshot;
 use crate::insertion::{InsertionConfig, InsertionOutcome, InsertionPolicy, PasteTarget};
-use crate::model::{CapturePolicy, ClipboardItem};
+use crate::model::{
+    ABSOLUTE_MAX_ITEMS, CapturePolicy, ClipboardItem, ItemSummary, MAX_EDIT_TEXT_CHARS,
+};
+use crate::ocr::{OcrError, OcrJob, OcrOutput, OcrStatus};
+use crate::sequential::SequentialPaste;
 use crate::store::{CaptureReport, ClipboardStore, SealBackend, StoreState};
 
 /// Maximum number of results one search returns.
 pub const MAX_SEARCH_RESULTS: usize = 200;
 
 /// Maximum number of metadata rows one search inspects, newest first.
-pub const MAX_SEARCH_INSPECTED: usize = 512;
+pub const MAX_SEARCH_INSPECTED: usize = 1000;
 
-/// Maximum number of sealed payloads one search decrypts.
-pub const MAX_SEARCH_DECRYPTED: usize = 256;
+/// Maximum number of sealed payloads one search decrypts per call. Cached
+/// indexed entries do not consume this budget.
+pub const MAX_SEARCH_DECRYPTED: usize = 1000;
+
+/// Maximum decrypted searchable text cached per entry (includes OCR text).
+pub const SEARCH_INDEX_CHARS: usize = 4096;
+
+/// Maximum number of decrypted entries kept in the bounded in-memory index.
+pub const MAX_INDEX_CACHE_ENTRIES: usize = ABSOLUTE_MAX_ITEMS;
+
+/// Maximum total characters held in the decrypted search index.
+pub const MAX_INDEX_CACHE_CHARS: usize = 8 * 1024 * 1024;
+
+/// Minimum query length before searching the full in-memory index. Shorter
+/// queries remain bounded to the recent [`MAX_SEARCH_INSPECTED`] entries.
+pub const MIN_INDEX_QUERY_CHARS: usize = 3;
 
 /// Maximum Unicode scalar values inspected from a search query.
 pub const MAX_SEARCH_QUERY_CHARS: usize = 128;
@@ -73,8 +94,8 @@ struct SearchBudget {
 impl Default for SearchBudget {
     fn default() -> Self {
         Self {
-            inspected: MAX_SEARCH_INSPECTED,
-            decrypted: MAX_SEARCH_DECRYPTED,
+            inspected: ABSOLUTE_MAX_ITEMS,
+            decrypted: ABSOLUTE_MAX_ITEMS,
         }
     }
 }
@@ -106,10 +127,19 @@ impl std::fmt::Debug for ClipboardMatch {
     }
 }
 
+struct IndexedEntry {
+    preview: String,
+    normalized: String,
+    summary: ClassificationSummary,
+}
+
 /// A sealed, searchable clipboard history plus its session controls.
 pub struct ClipboardService {
     store: ClipboardStore,
     last_sequence: Option<u64>,
+    sequential: SequentialPaste,
+    index_cache: HashMap<u64, IndexedEntry>,
+    index_chars: usize,
 }
 
 impl std::fmt::Debug for ClipboardService {
@@ -118,6 +148,9 @@ impl std::fmt::Debug for ClipboardService {
             .debug_struct("ClipboardService")
             .field("store", &self.store)
             .field("last_sequence", &self.last_sequence)
+            .field("sequential_active", &self.sequential.is_active())
+            .field("cached_entries", &self.index_cache.len())
+            .field("cached_chars", &self.index_chars)
             .finish_non_exhaustive()
     }
 }
@@ -136,6 +169,9 @@ impl ClipboardService {
         Ok(Self {
             store: ClipboardStore::open(root, policy, vault)?,
             last_sequence: None,
+            sequential: SequentialPaste::new(),
+            index_cache: HashMap::new(),
+            index_chars: 0,
         })
     }
 
@@ -153,6 +189,9 @@ impl ClipboardService {
         Ok(Self {
             store: ClipboardStore::open_with_backend(root, policy, backend)?,
             last_sequence: None,
+            sequential: SequentialPaste::new(),
+            index_cache: HashMap::new(),
+            index_chars: 0,
         })
     }
 
@@ -165,6 +204,10 @@ impl ClipboardService {
         let report = self.store.capture_current(now)?;
         if let CaptureReport::Stored(record) = &report {
             self.last_sequence = Some(record.item.sequence);
+            self.sequential.reset();
+            for id in &record.evicted {
+                self.invalidate_index(*id);
+            }
         }
         Ok(report)
     }
@@ -189,6 +232,10 @@ impl ClipboardService {
         match &report {
             CaptureReport::Stored(record) => {
                 self.last_sequence = Some(record.item.sequence);
+                self.sequential.reset();
+                for id in &record.evicted {
+                    self.invalidate_index(*id);
+                }
             }
             CaptureReport::Duplicate => {
                 if sequence != 0 {
@@ -252,55 +299,92 @@ impl ClipboardService {
         query: &str,
         limit: usize,
     ) -> Result<Vec<ClipboardMatch>, ClipboardError> {
-        self.search_with_budget(query, limit, SearchBudget::default())
+        self.search_filtered(query, ClipboardFilter::All, limit)
     }
 
+    /// Search with one of the seven content filters applied consistently.
+    pub fn search_filtered(
+        &mut self,
+        query: &str,
+        filter: ClipboardFilter,
+        limit: usize,
+    ) -> Result<Vec<ClipboardMatch>, ClipboardError> {
+        self.search_with_budget_and_filter(query, filter, limit, SearchBudget::default())
+    }
+
+    #[cfg(test)]
     fn search_with_budget(
         &mut self,
         query: &str,
         limit: usize,
         budget: SearchBudget,
     ) -> Result<Vec<ClipboardMatch>, ClipboardError> {
+        self.search_with_budget_and_filter(query, ClipboardFilter::All, limit, budget)
+    }
+
+    fn search_with_budget_and_filter(
+        &mut self,
+        query: &str,
+        filter: ClipboardFilter,
+        limit: usize,
+        budget: SearchBudget,
+    ) -> Result<Vec<ClipboardMatch>, ClipboardError> {
         let state = self.store.state();
         if state.locked || state.private_mode {
+            self.clear_index_cache();
             return Ok(Vec::new());
         }
         let limit = limit.min(MAX_SEARCH_RESULTS);
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let inspected = budget.inspected.min(MAX_SEARCH_INSPECTED);
-        let decrypt_budget = budget.decrypted.min(MAX_SEARCH_DECRYPTED);
         let bounded_query: String = query.chars().take(MAX_SEARCH_QUERY_CHARS).collect();
+        let full_index = bounded_query.chars().count() >= MIN_INDEX_QUERY_CHARS;
+        let (inspected_limit, decrypt_limit) = if full_index {
+            (ABSOLUTE_MAX_ITEMS, ABSOLUTE_MAX_ITEMS)
+        } else {
+            (MAX_SEARCH_INSPECTED, MAX_SEARCH_DECRYPTED)
+        };
+        let inspected = budget.inspected.min(inspected_limit);
+        let decrypt_budget = budget.decrypted.min(decrypt_limit);
         let query = normalize(&bounded_query);
         let query_tokens = tokens(&query);
 
-        // Collect metadata first so the immutable items borrow ends before each
-        // decrypt call needs the store mutably.
         let items: Vec<_> = self.store.items().iter().take(inspected).cloned().collect();
         let mut decrypted = 0usize;
         let mut matches = Vec::new();
-        for (index, item) in items.into_iter().enumerate() {
-            let preview = if let crate::ItemSummary::Image { width, height } = item.summary {
-                format!("Image ({width}×{height})")
+        for item in items {
+            let summary = if let Some(summary) = item.classification {
+                summary
+            } else if let ItemSummary::Image { .. } = item.summary {
+                ClassificationSummary::default()
             } else {
-                if decrypted >= decrypt_budget {
+                self.indexed_entry(&item, &mut decrypted, decrypt_budget)?
+                    .map(|entry| entry.summary)
+                    .unwrap_or_default()
+            };
+            if !filter_matches(filter, item.format, summary) {
+                continue;
+            }
+            let (preview, normalized) = if let ItemSummary::Image { width, height } = item.summary {
+                let preview = format!("Image ({width}×{height})");
+                let normalized = if item.ocr_status == crate::ocr::OcrStatus::Ready {
+                    self.indexed_entry(&item, &mut decrypted, decrypt_budget)?
+                        .map_or(String::new(), |entry| entry.normalized)
+                } else {
+                    String::new()
+                };
+                (preview, normalized)
+            } else {
+                let Some(entry) = self.indexed_entry(&item, &mut decrypted, decrypt_budget)? else {
                     continue;
-                }
-                match self.store.decrypt_item(item.id) {
-                    Ok(payload) => {
-                        decrypted += 1;
-                        payload.content.preview(SEARCH_PREVIEW_CHARS)
-                    }
-                    Err(ClipboardError::Locked) => return Ok(Vec::new()),
-                    // One bad payload must not make the rest of the history unsearchable.
-                    Err(_) => continue,
-                }
+                };
+                (entry.preview, entry.normalized)
             };
             let score = if query.is_empty() {
-                MAX_SEARCH_INSPECTED.saturating_sub(index) as u32
+                1
             } else {
-                score_match(&query, &query_tokens, &preview, &item)
+                score_match(&query, &query_tokens, &normalized, &item)
             };
             if score > 0 {
                 matches.push(ClipboardMatch {
@@ -309,19 +393,106 @@ impl ClipboardService {
                     score,
                 });
                 if query.is_empty() && matches.len() >= limit {
-                    // Recency order is already final for an empty query.
                     break;
                 }
             }
         }
-        matches.sort_by(|left, right| {
-            right
-                .score
-                .cmp(&left.score)
-                .then_with(|| right.item.recency().cmp(&left.item.recency()))
+        matches.sort_by(|left, right| match (left.item.pinned, right.item.pinned) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            (true, true) => left
+                .item
+                .pin_order
+                .unwrap_or(u64::MAX)
+                .cmp(&right.item.pin_order.unwrap_or(u64::MAX))
+                .then_with(|| right.item.recency().cmp(&left.item.recency())),
+            (false, false) => {
+                if query.is_empty() {
+                    right.item.recency().cmp(&left.item.recency())
+                } else {
+                    right
+                        .score
+                        .cmp(&left.score)
+                        .then_with(|| right.item.recency().cmp(&left.item.recency()))
+                }
+            }
         });
         matches.truncate(limit);
         Ok(matches)
+    }
+
+    fn indexed_entry(
+        &mut self,
+        item: &ClipboardItem,
+        decrypted: &mut usize,
+        budget: usize,
+    ) -> Result<Option<IndexedEntry>, ClipboardError> {
+        if let Some(entry) = self.index_cache.get(&item.id) {
+            return Ok(Some(IndexedEntry {
+                preview: entry.preview.clone(),
+                normalized: entry.normalized.clone(),
+                summary: entry.summary,
+            }));
+        }
+        if *decrypted >= budget {
+            return Ok(None);
+        }
+        match self.store.decrypt_item_with_ocr(item.id) {
+            Ok((payload, ocr)) => {
+                *decrypted += 1;
+                let summary = item
+                    .classification
+                    .unwrap_or_else(|| classify_content(&payload.content).summary());
+                let preview = payload.content.preview(SEARCH_PREVIEW_CHARS);
+                let mut search_text = payload.content.preview(SEARCH_INDEX_CHARS);
+                if let Some(ocr) = &ocr {
+                    search_text.push('\n');
+                    search_text.extend(ocr.chars().take(SEARCH_INDEX_CHARS));
+                }
+                let normalized = normalize(&search_text);
+                let entry_chars = preview.chars().count() + normalized.chars().count();
+                if self.index_cache.len() >= MAX_INDEX_CACHE_ENTRIES {
+                    self.clear_index_cache();
+                }
+                if self.index_chars.saturating_add(entry_chars) <= MAX_INDEX_CACHE_CHARS {
+                    let entry = IndexedEntry {
+                        preview: preview.clone(),
+                        normalized: normalized.clone(),
+                        summary,
+                    };
+                    self.index_cache.insert(item.id, entry);
+                    self.index_chars = self.index_chars.saturating_add(entry_chars);
+                }
+                Ok(Some(IndexedEntry {
+                    preview,
+                    normalized,
+                    summary,
+                }))
+            }
+            Err(ClipboardError::Locked) => {
+                self.clear_index_cache();
+                Ok(None)
+            }
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn invalidate_index(&mut self, id: u64) {
+        if let Some(mut entry) = self.index_cache.remove(&id) {
+            self.index_chars = self
+                .index_chars
+                .saturating_sub(entry.preview.chars().count() + entry.normalized.chars().count());
+            wipe_string(&mut entry.preview);
+            wipe_string(&mut entry.normalized);
+        }
+    }
+
+    fn clear_index_cache(&mut self) {
+        self.index_chars = 0;
+        for (_, mut entry) in self.index_cache.drain() {
+            wipe_string(&mut entry.preview);
+            wipe_string(&mut entry.normalized);
+        }
     }
 
     /// Copy an item and, when policy and evidence allow, paste it into the
@@ -345,12 +516,172 @@ impl ClipboardService {
         config: InsertionConfig,
     ) -> Result<InsertionOutcome, ClipboardError> {
         let decrypted = self.store.decrypt_item(id)?;
-        let ClipboardContent::Text(text) = &decrypted.content else {
-            return Err(ClipboardError::InvalidArgument {
-                reason: "only text clipboard items can be pasted; file-list insertion is not implemented",
-            });
+        let text = match &decrypted.content {
+            ClipboardContent::Text(text) => text.clone(),
+            ClipboardContent::FileList(paths) => {
+                format_paths_for_text_paste(paths, PathStyle::native())
+            }
+            ClipboardContent::Image { .. } => {
+                return Err(ClipboardError::InvalidArgument {
+                    reason: "image content requires a terminal path or native image insertion adapter",
+                });
+            }
         };
-        Ok(target.paste_text(text, policy, config))
+        Ok(target.paste_text(&text, policy, config))
+    }
+
+    /// Edit a text entry in place while preserving its identity. The caller
+    /// must write the returned text to the native clipboard and mark it with
+    /// [`Self::expect_replayed_text`] so the write is not captured again.
+    pub fn edit_text(
+        &mut self,
+        id: u64,
+        text: &str,
+        now: u64,
+    ) -> Result<ClipboardItem, ClipboardError> {
+        if text.chars().count() > MAX_EDIT_TEXT_CHARS {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "edited text exceeds the 32,000-character limit",
+            });
+        }
+        let updated = self.store.edit_text(id, text, now)?;
+        self.invalidate_index(id);
+        Ok(updated)
+    }
+
+    /// Mark a shell-owned text write as a replay so polling suppresses the
+    /// duplicate capture (used by edit and plain-text paste).
+    pub fn expect_replayed_text(&mut self, text: &str) {
+        self.store.expect_replayed_text(text);
+    }
+
+    /// Pin or unpin with an explicit timestamp.
+    pub fn pin_at(&mut self, id: u64, pinned: bool, now: u64) -> Result<bool, ClipboardError> {
+        self.store.set_pinned_at(id, pinned, now)
+    }
+
+    /// Reorder a pinned entry.
+    pub fn reorder_pinned(&mut self, id: u64, target_index: usize) -> Result<bool, ClipboardError> {
+        self.store.reorder_pinned(id, target_index)
+    }
+
+    /// Sequential paste: return the next item id in newest-to-oldest order.
+    pub fn sequential_next(&mut self, now: u64) -> Option<u64> {
+        self.sequential.advance(self.store.items(), now)
+    }
+
+    /// Explicitly reset the sequential paste cursor.
+    pub fn reset_sequential(&mut self) {
+        self.sequential.reset();
+    }
+
+    /// Whether a sequential paste sequence is active.
+    #[must_use]
+    pub fn sequential_active(&self) -> bool {
+        self.sequential.is_active()
+    }
+
+    /// Prepare a background OCR job for one item, if possible.
+    pub fn prepare_ocr_job(&mut self, id: u64) -> Result<Option<OcrJob>, ClipboardError> {
+        let state = self.store.state();
+        if state.locked || state.private_mode {
+            return Ok(None);
+        }
+        let Some((token, input)) = self.store.prepare_ocr_input(id)? else {
+            return Ok(None);
+        };
+        let job =
+            OcrJob::new(id, token, input).map_err(|error| ClipboardError::InvalidArgument {
+                reason: match error {
+                    OcrError::TooLarge { .. } => "OCR file exceeds the 32 MB limit",
+                    _ => "OCR input is not readable",
+                },
+            })?;
+        Ok(Some(job))
+    }
+
+    /// Store a completed OCR result (or failure) encrypted with the original
+    /// payload. Stale tokens and changed/deleted items are ignored safely.
+    pub fn complete_ocr(
+        &mut self,
+        id: u64,
+        token: u64,
+        result: Result<OcrOutput, OcrError>,
+        now: u64,
+    ) -> Result<Option<ClipboardItem>, ClipboardError> {
+        let state = self.store.state();
+        if state.locked || state.private_mode {
+            return Ok(None);
+        }
+        let mut text = match result {
+            Ok(mut output) => {
+                let text = if output.text.trim().is_empty() {
+                    None
+                } else {
+                    Some(output.text.clone())
+                };
+                output.wipe();
+                text
+            }
+            Err(_) => None,
+        };
+        let result = self.store.apply_ocr_text(id, token, text.as_deref(), now);
+        if let Some(scoped) = text.as_mut() {
+            wipe_string(scoped);
+        }
+        match result {
+            Ok(item) => {
+                self.invalidate_index(id);
+                Ok(Some(item))
+            }
+            Err(ClipboardError::ItemNotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Replace capture policy and apply retention/quotas to existing entries.
+    pub fn update_policy(
+        &mut self,
+        policy: CapturePolicy,
+        now: u64,
+    ) -> Result<Vec<u64>, ClipboardError> {
+        let evicted = self.store.update_policy_at(policy, now)?;
+        for id in &evicted {
+            self.invalidate_index(*id);
+        }
+        Ok(evicted)
+    }
+
+    /// Mark an item's OCR work as failed/skipped without changing content.
+    pub fn mark_ocr_failed(&mut self, id: u64) -> Result<bool, ClipboardError> {
+        self.store.mark_ocr_failed(id)
+    }
+
+    /// Decrypt OCR-derived searchable text for one item.
+    pub fn ocr_text(&mut self, id: u64) -> Result<Option<String>, ClipboardError> {
+        self.store.ocr_text(id)
+    }
+
+    /// Mark an item's OCR work as failed because the local engine is
+    /// unavailable (the original content is untouched).
+    pub fn fail_ocr(
+        &mut self,
+        id: u64,
+        token: u64,
+        now: u64,
+    ) -> Result<Option<ClipboardItem>, ClipboardError> {
+        self.complete_ocr(id, token, Err(OcrError::Cancelled), now)
+    }
+
+    /// IDs currently eligible for pending OCR processing.
+    #[must_use]
+    pub fn pending_ocr_ids(&self) -> Vec<u64> {
+        self.store
+            .items()
+            .iter()
+            .filter(|item| item.ocr_status == OcrStatus::Pending)
+            .map(|item| item.id)
+            .collect()
     }
 
     /// Pin or unpin an item. Returns `false` when the id is unknown.
@@ -362,8 +693,11 @@ impl ClipboardService {
     pub fn delete(&mut self, id: u64) -> Result<bool, ClipboardError> {
         let sequence = self.store.item(id).map(|item| item.sequence);
         let deleted = self.store.delete_item(id)?;
-        if deleted && sequence.is_some() && sequence == self.last_sequence {
-            self.last_sequence = None;
+        if deleted {
+            self.invalidate_index(id);
+            if sequence.is_some() && sequence == self.last_sequence {
+                self.last_sequence = None;
+            }
         }
         Ok(deleted)
     }
@@ -372,6 +706,17 @@ impl ClipboardService {
     pub fn clear(&mut self) -> Result<usize, ClipboardError> {
         let removed = self.store.clear_all()?;
         self.last_sequence = None;
+        self.sequential.reset();
+        self.clear_index_cache();
+        Ok(removed)
+    }
+
+    /// Clear History: remove unpinned items only, preserving pinned entries and
+    /// their explicit ordering.
+    pub fn clear_history(&mut self) -> Result<usize, ClipboardError> {
+        let removed = self.store.clear_unpinned()?;
+        self.sequential.reset();
+        self.clear_index_cache();
         Ok(removed)
     }
 
@@ -390,11 +735,17 @@ impl ClipboardService {
     /// Enable or disable private mode. Stored items are untouched; search is
     /// gated while the flag is on.
     pub fn set_private_mode(&mut self, enabled: bool) {
+        if enabled {
+            self.clear_index_cache();
+            self.sequential.reset();
+        }
         self.store.set_private_mode(enabled);
     }
 
     /// Lock capture, decryption and search, and wipe the preview cache.
     pub fn lock(&mut self) {
+        self.clear_index_cache();
+        self.sequential.reset();
         self.store.lock();
     }
 
@@ -403,8 +754,23 @@ impl ClipboardService {
     /// Paused and private-mode flags are preserved. A native vault may prompt;
     /// call only in response to an explicit unlock action.
     pub fn unlock(&mut self) -> Result<(), ClipboardError> {
+        self.clear_index_cache();
         self.store.unlock()
     }
+}
+
+impl Drop for ClipboardService {
+    fn drop(&mut self) {
+        self.clear_index_cache();
+    }
+}
+
+fn filter_matches(
+    filter: ClipboardFilter,
+    format: crate::ClipboardFormat,
+    summary: ClassificationSummary,
+) -> bool {
+    filter.matches(format, summary)
 }
 
 /// Characters that separate words for local matching.
@@ -439,7 +805,6 @@ fn tokens(normalized: &str) -> Vec<String> {
 
 /// Deterministic relevance score for one decrypted row.
 fn score_match(query: &str, query_tokens: &[String], preview: &str, item: &ClipboardItem) -> u32 {
-    let preview = normalize(preview);
     let source = item
         .source
         .as_ref()
@@ -476,7 +841,7 @@ fn score_match(query: &str, query_tokens: &[String], preview: &str, item: &Clipb
             return 500;
         }
     }
-    if is_subsequence(query, &preview) {
+    if is_subsequence(query, preview) {
         return 400;
     }
     if is_subsequence(query, &source) {
@@ -919,27 +1284,42 @@ mod tests {
     }
 
     #[test]
-    fn file_list_rows_are_not_reformatted_into_text_insertion() {
+    fn file_list_rows_paste_native_paths_as_text() {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut service = service(dir.path());
         let report = service
             .capture_snapshot(
-                ClipboardSnapshot::file_list(1, vec!["C:\\Users\\person\\notes.txt".to_owned()]),
+                ClipboardSnapshot::file_list(
+                    1,
+                    vec![
+                        "C:\\Users\\person\\my notes.txt".to_owned(),
+                        "C:\\Users\\person\\two.txt".to_owned(),
+                    ],
+                ),
                 1,
             )
             .expect("capture");
         let CaptureReport::Stored(record) = report else {
             panic!("expected stored");
         };
-        let error = service
+        let mut paste = RecordingPaste::default();
+        let outcome = service
             .copy_or_insert(
                 record.item.id,
-                &mut RecordingPaste::default(),
+                &mut paste,
                 InsertionPolicy::CopyOnly,
                 InsertionConfig::default(),
             )
-            .expect_err("file lists are not pasted as text");
-        assert!(matches!(error, ClipboardError::InvalidArgument { .. }));
+            .expect("file lists paste as paths");
+        assert_eq!(outcome, InsertionOutcome::Copied { sequence: 1 });
+        let expected = crate::files::format_paths_for_text_paste(
+            &[
+                "C:\\Users\\person\\my notes.txt".to_owned(),
+                "C:\\Users\\person\\two.txt".to_owned(),
+            ],
+            crate::files::PathStyle::native(),
+        );
+        assert_eq!(paste.text.as_deref(), Some(expected.as_str()));
     }
 
     #[test]

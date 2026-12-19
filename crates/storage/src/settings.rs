@@ -1,9 +1,26 @@
 //! Revisioned, validated settings.
 
+use ansa_domain::{ClipboardActivationAction, RetentionPreset};
 use serde::{Deserialize, Serialize};
 
 use crate::error::StorageError;
 use crate::{LauncherHistory, LauncherPreferences};
+
+/// Maximum excluded applications stored.
+pub const MAX_EXCLUDED_APPLICATIONS: usize = 64;
+/// Maximum characters in an application identifier or display name.
+pub const MAX_APPLICATION_CHARS: usize = 128;
+
+/// A user-excluded application: stable process/bundle identifier plus a
+/// human-readable display name for settings UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExcludedApplication {
+    /// Stable application/process identifier used for capture filtering.
+    pub id: String,
+    /// Human-readable display name.
+    pub name: String,
+}
 
 /// Appearance preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,11 +64,25 @@ pub enum SettingKey {
     ClipboardPrivate,
     LauncherPreferences,
     LauncherHistory,
+    /// Master switch for clipboard history capture.
+    ClipboardEnabled,
+    /// Global shortcut to open clipboard history.
+    ClipboardHistoryShortcut,
+    /// Shortcut to activate sequential clipboard paste.
+    ClipboardSequentialShortcut,
+    /// Default activation action for a clipboard entry.
+    ClipboardDefaultAction,
+    /// Calendar-aware clipboard retention preset.
+    ClipboardRetention,
+    /// Applications excluded from clipboard capture.
+    ClipboardExcludedApps,
+    /// Whether local OCR is enabled for captured images/PDFs.
+    ClipboardOcrEnabled,
 }
 
 impl SettingKey {
     /// Every supported key, useful for diagnostics and tests.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 16] = [
         Self::Hotkey,
         Self::AliasPrefix,
         Self::Theme,
@@ -61,6 +92,13 @@ impl SettingKey {
         Self::ClipboardPrivate,
         Self::LauncherPreferences,
         Self::LauncherHistory,
+        Self::ClipboardEnabled,
+        Self::ClipboardHistoryShortcut,
+        Self::ClipboardSequentialShortcut,
+        Self::ClipboardDefaultAction,
+        Self::ClipboardRetention,
+        Self::ClipboardExcludedApps,
+        Self::ClipboardOcrEnabled,
     ];
 
     /// Stable database key.
@@ -76,6 +114,13 @@ impl SettingKey {
             Self::ClipboardPrivate => "clipboard_private",
             Self::LauncherPreferences => "launcher_preferences",
             Self::LauncherHistory => "launcher_history",
+            Self::ClipboardEnabled => "clipboard_enabled",
+            Self::ClipboardHistoryShortcut => "clipboard_history_shortcut",
+            Self::ClipboardSequentialShortcut => "clipboard_sequential_shortcut",
+            Self::ClipboardDefaultAction => "clipboard_default_action",
+            Self::ClipboardRetention => "clipboard_retention",
+            Self::ClipboardExcludedApps => "clipboard_excluded_apps",
+            Self::ClipboardOcrEnabled => "clipboard_ocr_enabled",
         }
     }
 
@@ -97,7 +142,19 @@ impl SettingKey {
             Self::Theme => SettingValue::Theme(Theme::System),
             Self::LaunchMode => SettingValue::LaunchMode(LaunchMode::Toggle),
             Self::MaximumResults => SettingValue::MaximumResults(50),
-            Self::ClipboardPaused | Self::ClipboardPrivate => SettingValue::Bool(false),
+            Self::ClipboardPaused | Self::ClipboardPrivate | Self::ClipboardOcrEnabled => {
+                SettingValue::Bool(false)
+            }
+            Self::ClipboardEnabled => SettingValue::Bool(true),
+            Self::ClipboardHistoryShortcut => SettingValue::Hotkey("Ctrl+Shift+V".to_owned()),
+            Self::ClipboardSequentialShortcut => {
+                SettingValue::Hotkey("Ctrl+Shift+Alt+V".to_owned())
+            }
+            Self::ClipboardDefaultAction => {
+                SettingValue::ClipboardActivation(ClipboardActivationAction::Paste)
+            }
+            Self::ClipboardRetention => SettingValue::ClipboardRetention(RetentionPreset::OneWeek),
+            Self::ClipboardExcludedApps => SettingValue::ClipboardExcludedApps(Vec::new()),
             Self::LauncherPreferences => {
                 SettingValue::LauncherPreferences(LauncherPreferences::default())
             }
@@ -108,13 +165,27 @@ impl SettingKey {
     /// Validate that `value` belongs to this key and satisfies its grammar.
     pub fn validate_value(self, value: &SettingValue) -> Result<(), StorageError> {
         match (self, value) {
-            (Self::Hotkey, SettingValue::Hotkey(text)) => validate_hotkey(text),
+            (
+                Self::Hotkey | Self::ClipboardHistoryShortcut | Self::ClipboardSequentialShortcut,
+                SettingValue::Hotkey(text),
+            ) => validate_hotkey(text),
             (Self::AliasPrefix, SettingValue::AliasPrefix(text)) => validate_alias(text),
             (Self::Theme, SettingValue::Theme(_)) => Ok(()),
             (Self::LaunchMode, SettingValue::LaunchMode(_)) => Ok(()),
-            (Self::ClipboardPaused | Self::ClipboardPrivate, SettingValue::Bool(_)) => Ok(()),
+            (
+                Self::ClipboardPaused
+                | Self::ClipboardPrivate
+                | Self::ClipboardEnabled
+                | Self::ClipboardOcrEnabled,
+                SettingValue::Bool(_),
+            ) => Ok(()),
             (Self::LauncherPreferences, SettingValue::LauncherPreferences(_))
             | (Self::LauncherHistory, SettingValue::LauncherHistory(_)) => Ok(()),
+            (Self::ClipboardDefaultAction, SettingValue::ClipboardActivation(_)) => Ok(()),
+            (Self::ClipboardRetention, SettingValue::ClipboardRetention(_)) => Ok(()),
+            (Self::ClipboardExcludedApps, SettingValue::ClipboardExcludedApps(apps)) => {
+                validate_excluded_apps(apps)
+            }
             (Self::MaximumResults, SettingValue::MaximumResults(limit)) => {
                 if (1..=500).contains(limit) {
                     Ok(())
@@ -151,6 +222,12 @@ pub enum SettingValue {
     Bool(bool),
     LauncherPreferences(LauncherPreferences),
     LauncherHistory(LauncherHistory),
+    /// Default clipboard activation action.
+    ClipboardActivation(ClipboardActivationAction),
+    /// Clipboard retention preset.
+    ClipboardRetention(RetentionPreset),
+    /// Excluded clipboard applications.
+    ClipboardExcludedApps(Vec<ExcludedApplication>),
 }
 
 /// Result of reading a setting.
@@ -183,6 +260,55 @@ pub(crate) fn decode_value(key: SettingKey, json: &str) -> Result<SettingValue, 
     key.validate_value(&value)
         .map_err(|_| StorageError::InvalidStoredValue { key: key.as_str() })?;
     Ok(value)
+}
+
+fn validate_excluded_apps(apps: &[ExcludedApplication]) -> Result<(), StorageError> {
+    if apps.len() > MAX_EXCLUDED_APPLICATIONS {
+        return Err(StorageError::InvalidSetting {
+            key: SettingKey::ClipboardExcludedApps.as_str(),
+            reason: format!(
+                "at most {MAX_EXCLUDED_APPLICATIONS} excluded applications are supported"
+            ),
+        });
+    }
+    let mut seen = Vec::with_capacity(apps.len());
+    for app in apps {
+        let id = app.id.trim();
+        let name = app.name.trim();
+        if id.is_empty() || name.is_empty() {
+            return Err(StorageError::InvalidSetting {
+                key: SettingKey::ClipboardExcludedApps.as_str(),
+                reason: "application identifier and name must not be empty".to_owned(),
+            });
+        }
+        if id.chars().count() > MAX_APPLICATION_CHARS
+            || name.chars().count() > MAX_APPLICATION_CHARS
+        {
+            return Err(StorageError::InvalidSetting {
+                key: SettingKey::ClipboardExcludedApps.as_str(),
+                reason: format!(
+                    "application entries must be at most {MAX_APPLICATION_CHARS} characters"
+                ),
+            });
+        }
+        if id.chars().any(char::is_control) || name.chars().any(char::is_control) {
+            return Err(StorageError::InvalidSetting {
+                key: SettingKey::ClipboardExcludedApps.as_str(),
+                reason: "application entries must not contain control characters".to_owned(),
+            });
+        }
+        if seen
+            .iter()
+            .any(|existing: &String| existing.eq_ignore_ascii_case(id))
+        {
+            return Err(StorageError::InvalidSetting {
+                key: SettingKey::ClipboardExcludedApps.as_str(),
+                reason: "duplicate excluded application identifier".to_owned(),
+            });
+        }
+        seen.push(id.to_owned());
+    }
+    Ok(())
 }
 
 fn validate_alias(value: &str) -> Result<(), StorageError> {

@@ -11,7 +11,9 @@ name = "ansa_clipboard"
 path = "src/lib.rs"
 
 [dependencies]
+ansa-domain = { path = "../domain", version = "0.1.0" }
 ansa-vault = { path = "../vault", version = "0.1.0" }
+flate2 = "1.1"
 image = { version = "0.25.10", default-features = false, features = ["png", "bmp"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

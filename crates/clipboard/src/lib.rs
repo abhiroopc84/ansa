@@ -20,10 +20,12 @@
 //!   presenting undecryptable items.
 //! * [`service::ClipboardService`] is the application-facing facade: it owns a
 //!   store, polls captures, serves bounded deterministic search and routes
-//!   copy/insertion through the shared [`PasteTarget`] transaction. Search
-//!   inspects at most [`service::MAX_SEARCH_INSPECTED`] rows, decrypts at most
-//!   [`service::MAX_SEARCH_DECRYPTED`] payloads and returns no matches while
-//!   locked or in private mode. It never runs on a render path.
+//!   copy/insertion through the shared [`PasteTarget`] transaction. Short
+//!   queries inspect at most [`service::MAX_SEARCH_INSPECTED`] rows; queries of
+//!   [`service::MIN_INDEX_QUERY_CHARS`] or more search the bounded decrypted
+//!   in-memory index (up to [`service::MAX_INDEX_CACHE_ENTRIES`] entries / 8M
+//!   characters, decrypting each entry at most once). It returns no matches
+//!   while locked or in private mode and never runs on a render path.
 //! * [`insertion::execute_insertion`] copies first and attempts an automatic
 //!   paste only when explicitly enabled, the target still matches and the
 //!   clipboard is still ours. Missing destination evidence is reported as
@@ -79,8 +81,10 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(missing_debug_implementations)]
 
+mod classify;
 mod content;
 mod error;
+mod files;
 mod filter;
 mod insertion;
 #[cfg(target_os = "linux")]
@@ -90,12 +94,25 @@ mod lock;
 mod macos;
 mod model;
 mod native;
+mod ocr;
+mod sequential;
 mod service;
 mod store;
+mod terminal;
 mod windows;
 
+pub use classify::{
+    ClassificationSummary, ClipboardFilter, ContentClassification, EmailMatch, LinkMatch,
+    RgbaColor, classify_content, classify_text, extract_emails, extract_links, parse_color,
+    valid_email,
+};
 pub use content::{ClipboardContent, ImageEncoding};
 pub use error::ClipboardError;
+pub use files::{
+    FileAvailability, MAX_CLIPBOARD_FILES, PathStyle, check_file_limit, file_format,
+    format_paths_for_text_paste, inspect_files, is_pdf_path, missing_files_message,
+    paths_for_text_paste, pdf_paths,
+};
 pub use filter::{
     CaptureGate, CaptureRejection, ClipboardSnapshot, ExclusionMarkers, FilterOutcome,
     SnapshotContent, evaluate, is_sensitive_text,
@@ -109,21 +126,34 @@ pub use model::{
     ABSOLUTE_MAX_BYTES, ABSOLUTE_MAX_ITEM_BYTES, ABSOLUTE_MAX_ITEMS, CapturePolicy,
     ClipboardFormat, ClipboardHistory, ClipboardItem, DEFAULT_MAX_AGE_SECS, DEFAULT_MAX_BYTES,
     DEFAULT_MAX_ITEM_BYTES, DEFAULT_MAX_ITEMS, HistoryError, InsertedItems, ItemDraft, ItemSummary,
-    MAX_POLICY_ENTRIES, MAX_POLICY_ENTRY_CHARS, MAX_SOURCE_APP_CHARS, SourceApp, SourceConfidence,
+    MAX_EDIT_TEXT_CHARS, MAX_POLICY_ENTRIES, MAX_POLICY_ENTRY_CHARS, MAX_SOURCE_APP_CHARS,
+    SourceApp, SourceConfidence,
 };
 pub use native::{
     CaptureCapabilities, CaptureSupport, ClipboardTransport, clipboard_capture_capabilities,
     read_clipboard_snapshot,
 };
+pub use ocr::{
+    LocalOcrBackend, MAX_OCR_BYTES, MAX_OCR_PAGES, OcrAvailability, OcrBackend, OcrError, OcrInput,
+    OcrJob, OcrOutput, OcrQueue, OcrStatus, PdfExtraction, extract_pdf_text, local_ocr_available,
+    ocr_availability, process_ocr_job,
+};
+pub use sequential::{MAX_SEQUENCE_ITEMS, SEQUENTIAL_TIMEOUT_SECS, SequentialPaste, history_order};
 pub use service::{
-    ClipboardMatch, ClipboardService, MAX_SEARCH_DECRYPTED, MAX_SEARCH_INSPECTED,
-    MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_RESULTS, SEARCH_PREVIEW_CHARS, SERVICE_PREVIEW_CHARS,
+    ClipboardMatch, ClipboardService, MAX_INDEX_CACHE_CHARS, MAX_INDEX_CACHE_ENTRIES,
+    MAX_SEARCH_DECRYPTED, MAX_SEARCH_INSPECTED, MAX_SEARCH_QUERY_CHARS, MAX_SEARCH_RESULTS,
+    MIN_INDEX_QUERY_CHARS, SEARCH_INDEX_CHARS, SEARCH_PREVIEW_CHARS, SERVICE_PREVIEW_CHARS,
 };
 #[doc(hidden)]
 pub use store::MemorySealBackend;
 pub use store::{
     CaptureRecord, CaptureReport, ClipboardStore, DecryptedItem, NativeCaptureRequest, SealBackend,
     StoreState, VaultBackend,
+};
+pub use terminal::{
+    KNOWN_TERMINALS, TERMINAL_IMAGE_MAX_AGE_SECS, TerminalImageFile, cleanup_clipboard_temp_files,
+    cleanup_stale_terminal_images, is_terminal_application, is_terminal_destination,
+    prepare_terminal_image,
 };
 #[cfg(windows)]
 pub use windows::{

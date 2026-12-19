@@ -3,6 +3,9 @@
 //! This crate owns stable identities and the command/capability vocabulary.
 //! It deliberately performs no platform discovery, storage, or rendering.
 
+pub mod clipboard;
+pub use clipboard::{ClipboardActivationAction, RetentionPreset};
+
 use std::fmt;
 use std::str::FromStr;
 

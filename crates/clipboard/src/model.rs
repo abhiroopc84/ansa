@@ -15,8 +15,13 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use ansa_domain::RetentionPreset;
+
+use crate::classify::ClassificationSummary;
+use crate::ocr::OcrStatus;
+
 /// Hard ceiling on stored metadata entries, regardless of policy.
-pub const ABSOLUTE_MAX_ITEMS: usize = 4096;
+pub const ABSOLUTE_MAX_ITEMS: usize = 16_384;
 
 /// Hard ceiling on the configured history byte quota (1 GiB is deliberately
 /// not allowed; history is a convenience cache, not an archive).
@@ -46,6 +51,9 @@ pub const MAX_POLICY_ENTRIES: usize = 64;
 pub const MAX_POLICY_ENTRY_CHARS: usize = 128;
 /// Maximum length of a sanitized source application name.
 pub const MAX_SOURCE_APP_CHARS: usize = 64;
+
+/// Maximum characters accepted when editing a clipboard text entry.
+pub const MAX_EDIT_TEXT_CHARS: usize = 32_000;
 
 const MIN_MAX_AGE_SECS: u64 = 1;
 const MAX_MAX_AGE_SECS: u64 = 365 * 24 * 60 * 60;
@@ -311,6 +319,19 @@ pub struct ClipboardItem {
     pub confidence: SourceConfidence,
     /// Whether the user pinned this item against automatic eviction.
     pub pinned: bool,
+    /// Explicit pin ordering; pinned rows sort ascending by this value,
+    /// independent of capture recency. Missing in older metadata.
+    #[serde(default)]
+    pub pin_order: Option<u64>,
+    /// Last edit time in seconds, when the text was edited in ANSA.
+    #[serde(default)]
+    pub modified_at: Option<u64>,
+    /// Persisted content classification flags (non-sensitive).
+    #[serde(default)]
+    pub classification: Option<ClassificationSummary>,
+    /// OCR processing state; never contains extracted text.
+    #[serde(default)]
+    pub ocr_status: OcrStatus,
     /// Non-sensitive shape summary.
     pub summary: ItemSummary,
 }
@@ -388,6 +409,11 @@ pub struct CapturePolicy {
     /// Capture content that sets `CanUploadToCloudClipboard = 0`. Defaults to
     /// `false`, so a cloud-upload opt-out is also a local-history opt-out.
     pub capture_cloud_excluded: bool,
+    /// Whether eligible image/PDF captures should schedule local OCR.
+    pub ocr_enabled: bool,
+    /// Calendar-aware retention preset. When set it takes precedence over
+    /// `max_age_secs`; `Forever` disables age expiry.
+    pub retention: Option<RetentionPreset>,
 }
 
 impl Default for CapturePolicy {
@@ -402,6 +428,8 @@ impl Default for CapturePolicy {
             excluded_formats: Vec::new(),
             sensitive_markers: Vec::new(),
             capture_cloud_excluded: false,
+            ocr_enabled: false,
+            retention: None,
         }
     }
 }
@@ -573,6 +601,46 @@ impl ClipboardHistory {
                 item.first_copied_at = Some(item.captured_at);
                 item.last_copied_at = Some(item.captured_at);
             }
+            if !item.pinned {
+                item.pin_order = None;
+            }
+        }
+        // Older pinned rows had no explicit order. Assign deterministic orders
+        // in their existing (newest-first) stored order.
+        let mut next_pin_order = items
+            .iter()
+            .filter_map(|item| item.pin_order)
+            .max()
+            .unwrap_or(0);
+        for item in &mut items {
+            if item.pinned && item.pin_order.is_none() {
+                next_pin_order = next_pin_order.saturating_add(1);
+                item.pin_order = Some(next_pin_order);
+            }
+        }
+        // Duplicate explicit orders are made deterministic while preserving
+        // each item's relative stored order.
+        let mut seen_orders = Vec::new();
+        let mut pinned_indices: Vec<usize> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.pinned)
+            .map(|(index, _)| index)
+            .collect();
+        pinned_indices.sort_by_key(|index| {
+            (
+                items[*index].pin_order,
+                std::cmp::Reverse(items[*index].recency()),
+            )
+        });
+        for index in pinned_indices {
+            let mut order = items[index].pin_order.unwrap_or(0);
+            while seen_orders.contains(&order) {
+                next_pin_order = next_pin_order.saturating_add(1);
+                order = next_pin_order;
+            }
+            items[index].pin_order = Some(order);
+            seen_orders.push(order);
         }
         sort_items(&mut items);
         Ok(Self {
@@ -708,11 +776,12 @@ impl ClipboardHistory {
         let mut evicted = Vec::new();
 
         // Age expiry first, then quota. Both are oldest-first.
-        if self.policy.max_age_secs != 0 {
+        {
             let mut index = 0;
             while index < items.len() {
-                let age = now.saturating_sub(items[index].captured_at);
-                if !items[index].pinned && age > self.policy.max_age_secs {
+                if !items[index].pinned
+                    && Self::is_age_expired(&self.policy, items[index].captured_at, now)
+                {
                     let item = items.remove(index);
                     total_bytes = total_bytes.saturating_sub(item.bytes);
                     evicted.push(item);
@@ -736,6 +805,10 @@ impl ClipboardHistory {
             source: draft.source,
             confidence: draft.confidence,
             pinned: false,
+            pin_order: None,
+            modified_at: None,
+            classification: Some(draft.classification),
+            ocr_status: draft.ocr_status,
             summary: draft.summary,
         };
         if !item.is_consistent() {
@@ -834,12 +907,138 @@ impl ClipboardHistory {
         Ok(item.clone())
     }
 
+    /// Apply an edited text body while preserving the entry identity.
+    pub(crate) fn update_edited_text(
+        &mut self,
+        id: u64,
+        text: &str,
+        now: u64,
+    ) -> Result<ClipboardItem, HistoryError> {
+        let characters = text.chars().count();
+        let bytes = text.len();
+        if characters == 0 || characters > MAX_EDIT_TEXT_CHARS {
+            return Err(HistoryError::InvalidItem(
+                "edited text must be between 1 and 32,000 characters",
+            ));
+        }
+        if bytes == 0 || bytes > self.policy.item_byte_limit(ClipboardFormat::Text) {
+            return Err(HistoryError::InvalidItem(
+                "edited text exceeds the per-item byte limit",
+            ));
+        }
+        let index = self
+            .items
+            .iter()
+            .position(|item| item.id == id)
+            .ok_or(HistoryError::InvalidItem("item no longer exists"))?;
+        if self.items[index].format != ClipboardFormat::Text {
+            return Err(HistoryError::InvalidItem("only text entries can be edited"));
+        }
+        let old_bytes = self.items[index].bytes;
+        let new_total = self
+            .total_bytes
+            .saturating_sub(old_bytes)
+            .checked_add(bytes)
+            .ok_or(HistoryError::InvalidItem("item byte total overflowed"))?;
+        let item = &mut self.items[index];
+        item.bytes = bytes;
+        item.summary = ItemSummary::Text { characters };
+        item.modified_at = Some(now);
+        item.classification = None;
+        self.total_bytes = new_total;
+        Ok(item.clone())
+    }
+
+    /// Update OCR state metadata and return the item clone.
+    pub(crate) fn set_ocr_status(&mut self, id: u64, status: OcrStatus) -> Option<ClipboardItem> {
+        let item = self.items.iter_mut().find(|item| item.id == id)?;
+        item.ocr_status = status;
+        Some(item.clone())
+    }
+
     /// Pin or unpin an item. Returns `false` when the id is unknown.
     pub fn set_pinned(&mut self, id: u64, pinned: bool) -> bool {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
+        let now = self
+            .items
+            .iter()
+            .map(|item| item.captured_at)
+            .max()
+            .unwrap_or(0);
+        self.set_pinned_at(id, pinned, now)
+    }
+
+    /// Pin or unpin an item with an explicit timestamp for unpin recency.
+    ///
+    /// Pinning assigns the next explicit pin order. Unpinning removes the pin
+    /// order and returns the entry to the unpinned list as the newest entry.
+    pub fn set_pinned_at(&mut self, id: u64, pinned: bool, now: u64) -> bool {
+        let Some(index) = self.items.iter().position(|item| item.id == id) else {
             return false;
         };
-        item.pinned = pinned;
+        if pinned {
+            if self.items[index].pinned {
+                return true;
+            }
+            let next_order = self
+                .items
+                .iter()
+                .filter_map(|item| item.pin_order)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1);
+            let item = &mut self.items[index];
+            item.pinned = true;
+            item.pin_order = Some(next_order);
+        } else {
+            if !self.items[index].pinned {
+                return true;
+            }
+            let next_id = self.next_id;
+            let bump = next_id < u64::MAX;
+            if bump {
+                self.next_id += 1;
+            }
+            let newest_time = self
+                .items
+                .iter()
+                .map(|item| item.captured_at)
+                .max()
+                .unwrap_or(now)
+                .max(now);
+            let item = &mut self.items[index];
+            item.pinned = false;
+            item.pin_order = None;
+            item.captured_at = newest_time;
+            item.copy_order = if bump {
+                next_id
+            } else {
+                item.copy_order.max(next_id.saturating_sub(1))
+            };
+        }
+        sort_items(&mut self.items);
+        true
+    }
+
+    /// Reorder a pinned item to `target_index` among pinned items.
+    pub fn reorder_pinned(&mut self, id: u64, target_index: usize) -> bool {
+        let mut pinned: Vec<u64> = self
+            .items
+            .iter()
+            .filter(|item| item.pinned)
+            .map(|item| item.id)
+            .collect();
+        let Some(position) = pinned.iter().position(|candidate| *candidate == id) else {
+            return false;
+        };
+        pinned.remove(position);
+        let target = target_index.min(pinned.len());
+        pinned.insert(target, id);
+        for (index, pin_id) in pinned.into_iter().enumerate() {
+            if let Some(item) = self.items.iter_mut().find(|item| item.id == pin_id) {
+                item.pin_order = Some(index as u64 + 1);
+            }
+        }
+        sort_items(&mut self.items);
         true
     }
 
@@ -873,16 +1072,24 @@ impl ClipboardHistory {
         removed
     }
 
+    fn is_age_expired(policy: &CapturePolicy, captured_at: u64, now: u64) -> bool {
+        if let Some(preset) = policy.retention {
+            return preset.is_expired(captured_at, now);
+        }
+        if policy.max_age_secs == 0 {
+            return false;
+        }
+        now.saturating_sub(captured_at) > policy.max_age_secs
+    }
+
     /// Prune age-expired unpinned items and return them oldest-first.
     pub fn prune_expired(&mut self, now: u64) -> Vec<ClipboardItem> {
-        if self.policy.max_age_secs == 0 {
-            return Vec::new();
-        }
         let mut removed = Vec::new();
         let mut index = 0;
         while index < self.items.len() {
-            let age = now.saturating_sub(self.items[index].captured_at);
-            if !self.items[index].pinned && age > self.policy.max_age_secs {
+            if !self.items[index].pinned
+                && Self::is_age_expired(&self.policy, self.items[index].captured_at, now)
+            {
                 let item = self.items.remove(index);
                 self.total_bytes = self.total_bytes.saturating_sub(item.bytes);
                 removed.push(item);
@@ -918,7 +1125,16 @@ impl ClipboardHistory {
 }
 
 fn sort_items(items: &mut [ClipboardItem]) {
-    items.sort_by_key(|item| std::cmp::Reverse(item.recency()));
+    items.sort_by(|left, right| match (left.pinned, right.pinned) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (true, true) => left
+            .pin_order
+            .unwrap_or(u64::MAX)
+            .cmp(&right.pin_order.unwrap_or(u64::MAX))
+            .then_with(|| right.recency().cmp(&left.recency())),
+        (false, false) => right.recency().cmp(&left.recency()),
+    });
 }
 
 fn oldest_unpinned_index(items: &[ClipboardItem]) -> Option<usize> {
@@ -945,6 +1161,10 @@ pub struct ItemDraft {
     pub source: Option<SourceApp>,
     /// Attribution confidence.
     pub confidence: SourceConfidence,
+    /// Content classification flags.
+    pub classification: ClassificationSummary,
+    /// Initial OCR processing state.
+    pub ocr_status: OcrStatus,
     /// Non-sensitive summary.
     pub summary: ItemSummary,
 }
@@ -1001,6 +1221,8 @@ mod tests {
             sequence: id,
             source: None,
             confidence: SourceConfidence::Unknown,
+            classification: ClassificationSummary::default(),
+            ocr_status: OcrStatus::NotApplicable,
             summary: ItemSummary::Text {
                 characters: bytes / 2,
             },
@@ -1221,6 +1443,10 @@ mod tests {
             source: None,
             confidence: SourceConfidence::Unknown,
             pinned: false,
+            pin_order: None,
+            modified_at: None,
+            classification: None,
+            ocr_status: OcrStatus::NotApplicable,
             summary: ItemSummary::Text { characters: 5 },
         };
         assert!(
@@ -1252,5 +1478,77 @@ mod tests {
         assert!(SourceApp::new("a window title").is_none());
         assert!(SourceApp::new("").is_none());
         assert!(SourceApp::new(&"a".repeat(65)).is_none());
+    }
+
+    #[test]
+    fn legacy_pinned_metadata_gets_explicit_order_and_new_fields_default() {
+        let old = serde_json::json!({
+            "id": 1,
+            "format": "text",
+            "bytes": 5,
+            "captured_at": 10,
+            "copy_count": 1,
+            "first_copied_at": 10,
+            "last_copied_at": 10,
+            "copy_order": 0,
+            "sequence": 1,
+            "source": null,
+            "confidence": "unknown",
+            "pinned": true,
+            "summary": { "text": { "characters": 5 } }
+        });
+        let mut second = old.clone();
+        second["id"] = serde_json::json!(2);
+        second["captured_at"] = serde_json::json!(20);
+        second["sequence"] = serde_json::json!(2);
+        second["pinned"] = serde_json::json!(false);
+        let mut first: ClipboardItem = serde_json::from_value(old).unwrap();
+        let second: ClipboardItem = serde_json::from_value(second).unwrap();
+        first.pin_order = None;
+        let history =
+            ClipboardHistory::from_stored(CapturePolicy::default(), 3, vec![first, second])
+                .unwrap();
+        let pinned = history.items().iter().find(|item| item.pinned).unwrap();
+        assert_eq!(pinned.pin_order, Some(1));
+        assert_eq!(pinned.ocr_status, OcrStatus::NotApplicable);
+        assert!(pinned.modified_at.is_none());
+        assert!(pinned.classification.is_none());
+        // Pinned row sorts above the newer unpinned row.
+        assert!(history.items()[0].pinned);
+    }
+
+    #[test]
+    fn pin_order_is_explicit_and_unpin_returns_newest() {
+        let mut history = ClipboardHistory::new(CapturePolicy::default());
+        for (id, at) in [(1, 10), (2, 20), (3, 30)] {
+            history
+                .insert(
+                    ItemDraft {
+                        format: ClipboardFormat::Text,
+                        bytes: 10,
+                        captured_at: at,
+                        sequence: id,
+                        source: None,
+                        confidence: SourceConfidence::Unknown,
+                        classification: ClassificationSummary::default(),
+                        ocr_status: OcrStatus::NotApplicable,
+                        summary: ItemSummary::Text { characters: 5 },
+                    },
+                    at,
+                )
+                .unwrap();
+        }
+        assert!(history.set_pinned_at(1, true, 40));
+        assert!(history.set_pinned_at(3, true, 41));
+        let ids: Vec<u64> = history.items().iter().map(|item| item.id).collect();
+        assert_eq!(ids, vec![1, 3, 2]);
+        assert!(history.reorder_pinned(3, 0));
+        let ids: Vec<u64> = history.items().iter().map(|item| item.id).collect();
+        assert_eq!(ids, vec![3, 1, 2]);
+        assert!(history.set_pinned_at(1, false, 50));
+        let ids: Vec<u64> = history.items().iter().map(|item| item.id).collect();
+        assert_eq!(ids, vec![3, 1, 2]);
+        assert_eq!(history.items()[1].captured_at, 50);
+        assert_eq!(history.items()[1].pin_order, None);
     }
 }

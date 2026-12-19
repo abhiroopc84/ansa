@@ -72,6 +72,7 @@ mod time;
 
 use std::path::{Path, PathBuf};
 
+pub use ansa_domain::{ClipboardActivationAction, RetentionPreset};
 pub use backup::{BackupSummary, RestoreSummary};
 pub use db::{CapacityLimit, PragmaReport};
 pub use error::StorageError;
@@ -79,7 +80,10 @@ pub use migrations::{Migration, MigrationFault, MigrationPlan};
 pub use records::UserRecord;
 pub use recovery::{RecoveryInfo, RecoveryKind};
 pub use secrets::SecretRef;
-pub use settings::{LaunchMode, SettingKey, SettingSnapshot, SettingValue, Theme};
+pub use settings::{
+    ExcludedApplication, LaunchMode, MAX_APPLICATION_CHARS, MAX_EXCLUDED_APPLICATIONS, SettingKey,
+    SettingSnapshot, SettingValue, Theme,
+};
 mod launcher;
 pub use launcher::{LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode};
 

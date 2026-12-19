@@ -615,6 +615,9 @@ fn setting_label(value: &SettingValue) -> String {
         SettingValue::Bool(value) => value.to_string(),
         SettingValue::LauncherPreferences(value) => format!("{value:?}"),
         SettingValue::LauncherHistory(_) => "Local launcher history".into(),
+        SettingValue::ClipboardActivation(action) => action.label().to_owned(),
+        SettingValue::ClipboardRetention(preset) => preset.label().to_owned(),
+        SettingValue::ClipboardExcludedApps(apps) => format!("{} excluded", apps.len()),
     }
 }
 

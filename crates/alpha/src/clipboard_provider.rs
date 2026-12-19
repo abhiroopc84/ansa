@@ -137,6 +137,10 @@ mod tests {
                 source: None,
                 confidence: SourceConfidence::Unknown,
                 pinned: false,
+                pin_order: None,
+                modified_at: None,
+                classification: None,
+                ocr_status: ansa_clipboard::OcrStatus::NotApplicable,
                 summary: ItemSummary::Text {
                     characters: preview.chars().count(),
                 },

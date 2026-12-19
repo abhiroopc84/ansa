@@ -194,6 +194,26 @@ impl ClipboardContent {
         }
     }
 
+    /// Encode the full stored image as PNG when it is not already PNG.
+    #[must_use]
+    pub fn to_png_bytes(&self) -> Option<Vec<u8>> {
+        let Self::Image {
+            bytes, encoding, ..
+        } = self
+        else {
+            return None;
+        };
+        if *encoding == ImageEncoding::Png {
+            return Some(bytes.clone());
+        }
+        let image = encoding.decode(bytes)?;
+        let mut png = Vec::new();
+        image
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .ok()?;
+        Some(png)
+    }
+
     /// Encode a display-only thumbnail. The stored bytes are left untouched.
     #[must_use]
     pub fn image_preview_png(&self) -> Option<(Vec<u8>, u32, u32)> {

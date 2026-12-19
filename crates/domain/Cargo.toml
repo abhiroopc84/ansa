@@ -9,3 +9,6 @@ description = "Renderer-independent domain types for the Ansa launcher"
 [lib]
 name = "ansa_domain"
 path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }

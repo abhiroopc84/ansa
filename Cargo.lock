@@ -310,8 +310,10 @@ dependencies = [
 name = "ansa-clipboard"
 version = "0.1.0"
 dependencies = [
+ "ansa-domain",
  "ansa-vault",
  "async-channel",
+ "flate2",
  "image",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -356,6 +358,9 @@ dependencies = [
 [[package]]
 name = "ansa-domain"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "ansa-emoji"
@@ -460,6 +465,7 @@ dependencies = [
 name = "ansa-storage"
 version = "0.1.0"
 dependencies = [
+ "ansa-domain",
  "rusqlite",
  "serde",
  "serde_json",

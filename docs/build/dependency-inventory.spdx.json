@@ -27260,12 +27260,22 @@
     {
       "spdxElementId": "SPDXRef-Package-ansa-clipboard-0.1.0-62bdb4df59",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-domain-0.1.0-ba91bfbffd"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-clipboard-0.1.0-62bdb4df59",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-vault-0.1.0-eb90cb3a05"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-clipboard-0.1.0-62bdb4df59",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-async-channel-2.5.0-c782431403"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-clipboard-0.1.0-62bdb4df59",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-flate2-1.1.11-25d2492028"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-clipboard-0.1.0-62bdb4df59",
@@ -27371,6 +27381,11 @@
       "spdxElementId": "SPDXRef-Package-ansa-desktop-0.1.0-2fc34eba3c",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-ui-gpui-0.1.0-36350ca26f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-domain-0.1.0-ba91bfbffd",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-emoji-0.1.0-0540d6acb4",
@@ -27596,6 +27611,11 @@
       "spdxElementId": "SPDXRef-Package-ansa-snippets-0.1.0-402e9ab79b",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-tempfile-3.27.0-fad2b121c1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-storage-0.1.0-e12f1c14fd",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-domain-0.1.0-ba91bfbffd"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-storage-0.1.0-e12f1c14fd",
@@ -41926,6 +41946,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-8f14407239f2f7ebc08f82199d7c363d7ec8d46b60d9ab7ba44903857c8f848e-0d1dafe94d1e61d301d94af1cd27d59ca6b17ec5f3da9e2913bb8f858ac73cc7",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 8f14407239f2f7ebc08f82199d7c363d7ec8d46b60d9ab7ba44903857c8f848e. SPDX content digest: 0d1dafe94d1e61d301d94af1cd27d59ca6b17ec5f3da9e2913bb8f858ac73cc7."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-cfcb8b20825de6428ecc7fe6472beefec447773145f0bc78729ec759a8f3aaaa-896a7765f493e5fd31f2ae4fa8071b2ce770806e0d6026bcc671d3a8e63fb99f",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): cfcb8b20825de6428ecc7fe6472beefec447773145f0bc78729ec759a8f3aaaa. SPDX content digest: 896a7765f493e5fd31f2ae4fa8071b2ce770806e0d6026bcc671d3a8e63fb99f."
 }

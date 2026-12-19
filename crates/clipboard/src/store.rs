@@ -79,29 +79,33 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ansa_vault::{Vault, VaultError};
 use serde::{Deserialize, Serialize};
 
+use crate::classify::classify_content;
 use crate::content::{ClipboardContent, wipe_bytes, wipe_string};
 use crate::error::ClipboardError;
+use crate::filter::is_sensitive_text;
 use crate::filter::{
     CaptureGate, CaptureRejection, ClipboardSnapshot, FilterOutcome, evaluate, gate_rejection,
 };
 use crate::lock::StoreLock;
 use crate::model::{
     ABSOLUTE_MAX_ITEMS, CapturePolicy, ClipboardHistory, ClipboardItem, HistoryError, ItemDraft,
-    ItemSummary, SourceApp, SourceConfidence,
+    ItemSummary, MAX_EDIT_TEXT_CHARS, SourceApp, SourceConfidence,
 };
+use crate::ocr::{MAX_OCR_BYTES, OcrInput, OcrStatus};
 
 const METADATA_FILE: &str = "history.json";
 const MANIFEST_FILE: &str = "manifest.json";
 const METADATA_VERSION: u32 = 1;
 const MANIFEST_VERSION: u32 = 1;
-const MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
-const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+const MAX_METADATA_BYTES: usize = 8 * 1024 * 1024;
+const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_MANIFEST_ALIASES: usize = ABSOLUTE_MAX_ITEMS + 512;
 const STORE_ID_CHARS: usize = 32;
 const TEMP_PREFIX: &str = ".tmp-history-";
 const ALIAS_PREFIX: &str = ansa_vault::CLIPBOARD_SECRET_PREFIX;
 const ENVELOPE_MAGIC: &[u8; 4] = b"ACB1";
 const ENVELOPE_VERSION: u8 = 1;
+const ENVELOPE_VERSION_OCR: u8 = 2;
 const FORMAT_TEXT: u8 = 1;
 const FORMAT_FILE_LIST: u8 = 2;
 const FORMAT_IMAGE: u8 = 3;
@@ -835,7 +839,13 @@ impl ClipboardStore {
             store.migrate_legacy()?;
         }
 
-        let evicted = store.history.set_policy(policy);
+        let evicted = {
+            let mut evicted = store.history.set_policy(policy);
+            if store.history.policy().retention.is_some() {
+                evicted.extend(store.history.prune_expired(unix_now_secs()));
+            }
+            evicted
+        };
         if !evicted.is_empty() {
             store.persist_history(&store.history)?;
             for item in &evicted {
@@ -1079,6 +1089,12 @@ impl ClipboardStore {
         let Some(content) = snapshot.content.into_content() else {
             return Ok(CaptureReport::Skipped(CaptureRejection::ImageUnsupported));
         };
+        let classification = classify_content(&content).summary();
+        let ocr_status = if self.history.policy().ocr_enabled && ocr_eligible(&content) {
+            OcrStatus::Pending
+        } else {
+            OcrStatus::NotApplicable
+        };
 
         let mut plaintext = encode_payload(&content);
         // `content` is dropped here and wipes its buffers.
@@ -1106,6 +1122,8 @@ impl ClipboardStore {
             sequence,
             source,
             confidence,
+            classification,
+            ocr_status,
             summary,
         };
         // Windows may publish the same physical image twice: once with the
@@ -1508,6 +1526,28 @@ impl ClipboardStore {
         Ok(DecryptedItem { item, content })
     }
 
+    /// Decrypt one item together with optional OCR search text.
+    pub fn decrypt_item_with_ocr(
+        &mut self,
+        id: u64,
+    ) -> Result<(DecryptedItem, Option<String>), ClipboardError> {
+        self.validate_unlocked()?;
+        let item = self
+            .history
+            .get(id)
+            .cloned()
+            .ok_or(ClipboardError::ItemNotFound)?;
+        let (content, ocr) =
+            match open_content_with_ocr(self.backend.as_ref(), &self.alias_for(id), item.format) {
+                Ok(value) => value,
+                Err(error) => {
+                    self.sync_lock();
+                    return Err(error);
+                }
+            };
+        Ok((DecryptedItem { item, content }, ocr))
+    }
+
     /// Prepare a job that opens and downsizes a selected image off the UI thread.
     /// Discard the result if the view or privacy state changes while it runs.
     pub fn image_preview_job(
@@ -1530,6 +1570,34 @@ impl ClipboardStore {
             open_content(backend.as_ref(), &alias, crate::ClipboardFormat::Image)
                 .ok()?
                 .image_preview_rgba()
+        })
+    }
+
+    /// Prepare a background job that saves an eligible image to a private
+    /// temporary PNG path for native drag-and-drop.
+    pub fn image_drag_job(
+        &mut self,
+        id: u64,
+    ) -> Result<impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static, ClipboardError> {
+        self.validate_unlocked()?;
+        if self.history.is_private_mode() {
+            return Err(ClipboardError::Locked);
+        }
+        let item = self.history.get(id).ok_or(ClipboardError::ItemNotFound)?;
+        if item.format != crate::ClipboardFormat::Image {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "expected an image item",
+            });
+        }
+        let backend = Arc::clone(&self.backend);
+        let alias = self.alias_for(id);
+        Ok(move || {
+            let content =
+                open_content(backend.as_ref(), &alias, crate::ClipboardFormat::Image).ok()?;
+            crate::terminal::prepare_terminal_image(&content)
+                .ok()
+                .flatten()
+                .map(|file| file.path)
         })
     }
 
@@ -1639,6 +1707,36 @@ impl ClipboardStore {
         Ok(evicted.into_iter().map(|item| item.id).collect())
     }
 
+    /// Replace the policy and apply retention against `now` to existing rows.
+    pub fn update_policy_at(
+        &mut self,
+        policy: CapturePolicy,
+        now: u64,
+    ) -> Result<Vec<u64>, ClipboardError> {
+        self.validate_unlocked()?;
+        let mut candidate = self.history.clone();
+        let mut evicted = candidate.set_policy(policy);
+        evicted.extend(candidate.prune_expired(now));
+        self.persist_history(&candidate)?;
+        self.history = candidate;
+        let mut manifest_changed = false;
+        for item in &evicted {
+            let alias = self.alias_for(item.id);
+            self.manifest.aliases.insert(alias.clone());
+            self.manifest.present = true;
+            manifest_changed = true;
+            if self.backend.delete(&alias).is_ok() {
+                self.manifest.aliases.remove(&alias);
+            }
+            let _ = self.backend.delete(&legacy_alias_for(item.id));
+            self.previews.remove(item.id);
+        }
+        if manifest_changed {
+            let _ = self.persist_manifest();
+        }
+        Ok(evicted.into_iter().map(|item| item.id).collect())
+    }
+
     /// Attribute the next ownerless image to `source` until `until`.
     ///
     /// Snipping Tool's capture overlay is foreground while the region is
@@ -1668,6 +1766,333 @@ impl ClipboardStore {
         self.persist_history(&candidate)?;
         self.history = candidate;
         Ok(true)
+    }
+
+    /// Pin or unpin with an explicit timestamp so unpinning places the entry
+    /// at the top of the unpinned list.
+    pub fn set_pinned_at(
+        &mut self,
+        id: u64,
+        pinned: bool,
+        now: u64,
+    ) -> Result<bool, ClipboardError> {
+        self.validate_unlocked()?;
+        let mut candidate = self.history.clone();
+        if !candidate.set_pinned_at(id, pinned, now) {
+            return Ok(false);
+        }
+        self.persist_history(&candidate)?;
+        self.history = candidate;
+        Ok(true)
+    }
+
+    /// Reorder a pinned entry among the pinned section.
+    pub fn reorder_pinned(&mut self, id: u64, target_index: usize) -> Result<bool, ClipboardError> {
+        self.validate_unlocked()?;
+        let mut candidate = self.history.clone();
+        if !candidate.reorder_pinned(id, target_index) {
+            return Ok(false);
+        }
+        self.persist_history(&candidate)?;
+        self.history = candidate;
+        Ok(true)
+    }
+
+    /// Remove every unpinned item and its sealed payload, preserving pinned
+    /// entries and their explicit order.
+    pub fn clear_unpinned(&mut self) -> Result<usize, ClipboardError> {
+        self.validate_unlocked()?;
+        let mut candidate = self.history.clone();
+        let removed = candidate.clear_unpinned();
+        if removed.is_empty() {
+            return Ok(0);
+        }
+        self.persist_history(&candidate)?;
+        self.history = candidate;
+        for item in &removed {
+            self.previews.remove(item.id);
+            let alias = self.alias_for(item.id);
+            self.manifest.aliases.insert(alias.clone());
+            self.manifest.present = true;
+            if self.backend.delete(&alias).is_ok() {
+                self.manifest.aliases.remove(&alias);
+            }
+            let _ = self.backend.delete(&legacy_alias_for(item.id));
+        }
+        let _ = self.persist_manifest();
+        Ok(removed.len())
+    }
+
+    /// Edit a text entry in place, preserving its identity and encrypted
+    /// storage. Returns the updated metadata.
+    pub fn edit_text(
+        &mut self,
+        id: u64,
+        text: &str,
+        now: u64,
+    ) -> Result<ClipboardItem, ClipboardError> {
+        self.validate_unlocked()?;
+        let characters = text.chars().count();
+        if characters == 0 || characters > MAX_EDIT_TEXT_CHARS {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "edited text must be between 1 and 32,000 characters",
+            });
+        }
+        let existing = self
+            .history
+            .get(id)
+            .cloned()
+            .ok_or(ClipboardError::ItemNotFound)?;
+        if existing.format != crate::ClipboardFormat::Text {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "only text clipboard entries can be edited",
+            });
+        }
+        if is_sensitive_text(text, self.history.policy()) {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "edited text was rejected by sensitive-content filtering",
+            });
+        }
+        let content = ClipboardContent::Text(text.to_owned());
+        if content.byte_len()
+            > self
+                .history
+                .policy()
+                .item_byte_limit(crate::ClipboardFormat::Text)
+        {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "edited text exceeds the per-item size limit",
+            });
+        }
+        let mut new_payload = encode_payload(&content);
+        drop(content);
+        if new_payload.len() > MAX_ENVELOPE_BYTES {
+            let bytes = new_payload.len();
+            wipe_bytes(&mut new_payload);
+            return Err(ClipboardError::EnvelopeTooLarge {
+                bytes,
+                limit: MAX_ENVELOPE_BYTES,
+            });
+        }
+        let alias = self.alias_for(id);
+        let mut old_payload = self.backend.open(&alias)?;
+        let mut candidate = self.history.clone();
+        let updated = match candidate.update_edited_text(id, text, now) {
+            Ok(updated) => updated,
+            Err(error) => {
+                wipe_bytes(&mut old_payload);
+                wipe_bytes(&mut new_payload);
+                return Err(error.into());
+            }
+        };
+        let sealed = self.backend.seal(&alias, &new_payload);
+        wipe_bytes(&mut new_payload);
+        if let Err(error) = sealed {
+            wipe_bytes(&mut old_payload);
+            return Err(error);
+        }
+        if let Err(error) = self.persist_history(&candidate) {
+            // Best-effort rollback of the sealed payload to the old envelope.
+            let _ = self.backend.seal(&alias, &old_payload);
+            wipe_bytes(&mut old_payload);
+            return Err(error);
+        }
+        wipe_bytes(&mut old_payload);
+        self.history = candidate;
+        self.previews.remove(id);
+        Ok(updated)
+    }
+
+    /// Stable token identifying the current item/payload identity for OCR
+    /// completion checks. Any edit, delete, or recapture changes the token.
+    #[must_use]
+    pub fn ocr_token(&self, id: u64) -> Option<u64> {
+        let item = self.history.get(id)?;
+        let mut token = item.id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        token ^= item.captured_at.rotate_left(17);
+        token ^= item.sequence.rotate_left(31);
+        token ^= (item.bytes as u64).rotate_left(7);
+        token ^= (item.modified_at.unwrap_or(0)).rotate_left(43);
+        token ^= item.copy_count.rotate_left(23);
+        token ^= (item.ocr_status as u64).rotate_left(57);
+        Some(token)
+    }
+
+    /// Prepare decrypted OCR input for an eligible image or PDF file-list
+    /// entry. Performs no OCR itself and never replaces the original payload.
+    pub fn prepare_ocr_input(
+        &mut self,
+        id: u64,
+    ) -> Result<Option<(u64, OcrInput)>, ClipboardError> {
+        self.validate_unlocked()?;
+        let state = self
+            .history
+            .get(id)
+            .cloned()
+            .ok_or(ClipboardError::ItemNotFound)?;
+        if state.format != crate::ClipboardFormat::Image
+            && state.format != crate::ClipboardFormat::FileList
+        {
+            return Ok(None);
+        }
+        let token = self.ocr_token(id).ok_or(ClipboardError::ItemNotFound)?;
+        let decrypted = self.decrypt_item(id)?;
+        let input = match &decrypted.content {
+            ClipboardContent::Image { encoding, .. } => {
+                let bytes = match &decrypted.content {
+                    ClipboardContent::Image { bytes, .. } => bytes.clone(),
+                    _ => unreachable!(),
+                };
+                if bytes.is_empty() {
+                    return Ok(None);
+                }
+                if *encoding == crate::ImageEncoding::Png {
+                    OcrInput::Image(bytes)
+                } else {
+                    OcrInput::ImageEncoded {
+                        bytes,
+                        encoding: *encoding,
+                    }
+                }
+            }
+            ClipboardContent::FileList(paths) => {
+                let Some(pdf) = paths.iter().find(|path| crate::files::is_pdf_path(path)) else {
+                    return Ok(None);
+                };
+                let metadata = match fs::metadata(pdf) {
+                    Ok(metadata) if metadata.is_file() => metadata,
+                    _ => return Ok(None),
+                };
+                if metadata.len() > MAX_OCR_BYTES as u64 || metadata.len() == 0 {
+                    return Ok(None);
+                }
+                OcrInput::PdfPath(std::path::PathBuf::from(pdf))
+            }
+            ClipboardContent::Text(_) => return Ok(None),
+        };
+        if input.validate_size().is_err() {
+            return Ok(None);
+        }
+        Ok(Some((token, input)))
+    }
+
+    /// Mark an item's OCR state as failed (content is untouched).
+    pub fn mark_ocr_failed(&mut self, id: u64) -> Result<bool, ClipboardError> {
+        self.validate_unlocked()?;
+        let mut candidate = self.history.clone();
+        if candidate.set_ocr_status(id, OcrStatus::Failed).is_none() {
+            return Ok(false);
+        }
+        self.persist_history(&candidate)?;
+        self.history = candidate;
+        Ok(true)
+    }
+
+    /// Read OCR-derived searchable text from the sealed envelope, if any.
+    pub fn ocr_text(&mut self, id: u64) -> Result<Option<String>, ClipboardError> {
+        self.validate_unlocked()?;
+        let item = self
+            .history
+            .get(id)
+            .cloned()
+            .ok_or(ClipboardError::ItemNotFound)?;
+        let (_, ocr) =
+            open_content_with_ocr(self.backend.as_ref(), &self.alias_for(id), item.format)?;
+        Ok(ocr)
+    }
+
+    /// Store OCR-derived search text encrypted alongside the unchanged
+    /// original payload. Stale tokens or changed items are rejected.
+    pub fn apply_ocr_text(
+        &mut self,
+        id: u64,
+        token: u64,
+        text: Option<&str>,
+        now: u64,
+    ) -> Result<ClipboardItem, ClipboardError> {
+        let _ = now;
+        self.validate_unlocked()?;
+        if self.ocr_token(id) != Some(token) {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "OCR result is stale for this clipboard item",
+            });
+        }
+        let existing = self
+            .history
+            .get(id)
+            .cloned()
+            .ok_or(ClipboardError::ItemNotFound)?;
+        if existing.format != crate::ClipboardFormat::Image
+            && existing.format != crate::ClipboardFormat::FileList
+        {
+            return Err(ClipboardError::InvalidArgument {
+                reason: "OCR text can only be attached to images or PDF file lists",
+            });
+        }
+        let alias = self.alias_for(id);
+        let mut old_payload = self.backend.open(&alias)?;
+        let (content, mut old_ocr) = match decode_payload_with_ocr(&old_payload) {
+            Ok(value) => value,
+            Err(error) => {
+                wipe_bytes(&mut old_payload);
+                return Err(error);
+            }
+        };
+        if let Some(ocr) = old_ocr.as_mut() {
+            crate::content::wipe_string(ocr);
+        }
+        if content.format() != existing.format {
+            wipe_bytes(&mut old_payload);
+            return Err(ClipboardError::CorruptHistory {
+                reason: "sealed payload format does not match metadata",
+            });
+        }
+        let mut scoped_text = text.map(|value| {
+            value
+                .chars()
+                .take(crate::ocr::MAX_OCR_TEXT_CHARS.min(96 * 1024))
+                .collect::<String>()
+        });
+        let mut new_payload = encode_payload_with_ocr(&content, scoped_text.as_deref());
+        drop(content);
+        if let Some(scoped) = scoped_text.as_mut() {
+            crate::content::wipe_string(scoped);
+        }
+        if new_payload.len() > MAX_ENVELOPE_BYTES {
+            let bytes = new_payload.len();
+            wipe_bytes(&mut new_payload);
+            wipe_bytes(&mut old_payload);
+            return Err(ClipboardError::EnvelopeTooLarge {
+                bytes,
+                limit: MAX_ENVELOPE_BYTES,
+            });
+        }
+        let mut candidate = self.history.clone();
+        let status = if scoped_text.is_some() {
+            OcrStatus::Ready
+        } else {
+            OcrStatus::Failed
+        };
+        let Some(updated) = candidate.set_ocr_status(id, status) else {
+            wipe_bytes(&mut new_payload);
+            wipe_bytes(&mut old_payload);
+            return Err(ClipboardError::ItemNotFound);
+        };
+        let sealed = self.backend.seal(&alias, &new_payload);
+        wipe_bytes(&mut new_payload);
+        if let Err(error) = sealed {
+            wipe_bytes(&mut old_payload);
+            return Err(error);
+        }
+        if let Err(error) = self.persist_history(&candidate) {
+            let _ = self.backend.seal(&alias, &old_payload);
+            wipe_bytes(&mut old_payload);
+            return Err(error);
+        }
+        wipe_bytes(&mut old_payload);
+        self.history = candidate;
+        self.previews.remove(id);
+        Ok(updated)
     }
 
     /// Delete one item and its sealed payload, including the legacy
@@ -2173,6 +2598,37 @@ fn envelope_len(item: &ClipboardItem) -> usize {
     item.bytes.saturating_add(header)
 }
 
+fn unix_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
+}
+
+fn ocr_eligible(content: &ClipboardContent) -> bool {
+    match content {
+        ClipboardContent::Image { .. } => true,
+        ClipboardContent::FileList(paths) => {
+            paths.iter().any(|path| crate::files::is_pdf_path(path))
+        }
+        ClipboardContent::Text(_) => false,
+    }
+}
+
+fn encode_payload_with_ocr(content: &ClipboardContent, ocr: Option<&str>) -> Vec<u8> {
+    let Some(text) = ocr else {
+        return encode_payload(content);
+    };
+    let inner = encode_payload(content);
+    let mut output = Vec::with_capacity(9 + text.len() + inner.len());
+    output.extend_from_slice(ENVELOPE_MAGIC);
+    output.push(ENVELOPE_VERSION_OCR);
+    let length = u32::try_from(text.len()).unwrap_or(u32::MAX);
+    output.extend_from_slice(&length.to_le_bytes());
+    output.extend_from_slice(text.as_bytes());
+    output.extend_from_slice(&inner);
+    output
+}
+
 fn encode_payload(content: &ClipboardContent) -> Vec<u8> {
     let mut output = Vec::with_capacity(content.byte_len() + 16);
     output.extend_from_slice(ENVELOPE_MAGIC);
@@ -2221,19 +2677,76 @@ fn open_content(
     alias: &str,
     format: crate::ClipboardFormat,
 ) -> Result<ClipboardContent, ClipboardError> {
+    open_content_with_ocr(backend, alias, format).map(|(content, _)| content)
+}
+
+fn open_content_with_ocr(
+    backend: &dyn SealBackend,
+    alias: &str,
+    format: crate::ClipboardFormat,
+) -> Result<(ClipboardContent, Option<String>), ClipboardError> {
     let mut plaintext = backend.open(alias)?;
-    let content = decode_payload(&plaintext);
+    let decoded = decode_payload_with_ocr(&plaintext);
     wipe_bytes(&mut plaintext);
-    let content = content?;
+    let (content, ocr) = decoded?;
     if content.format() != format {
         return Err(ClipboardError::CorruptHistory {
             reason: "sealed payload format does not match metadata",
         });
     }
-    Ok(content)
+    Ok((content, ocr))
+}
+
+fn decode_payload_with_ocr(
+    bytes: &[u8],
+) -> Result<(ClipboardContent, Option<String>), ClipboardError> {
+    if bytes.len() < 6 || &bytes[..4] != ENVELOPE_MAGIC {
+        return Err(ClipboardError::MalformedPayload {
+            reason: "envelope header is missing or invalid",
+        });
+    }
+    if bytes[4] != ENVELOPE_VERSION_OCR {
+        return Ok((decode_payload(bytes)?, None));
+    }
+    if bytes.len() < 9 {
+        return Err(ClipboardError::MalformedPayload {
+            reason: "OCR envelope header is truncated",
+        });
+    }
+    let length = u32::from_le_bytes([bytes[5], bytes[6], bytes[7], bytes[8]]) as usize;
+    let text_start = 9usize;
+    let text_end = text_start
+        .checked_add(length)
+        .ok_or(ClipboardError::MalformedPayload {
+            reason: "OCR text length overflowed",
+        })?;
+    let text_bytes = bytes
+        .get(text_start..text_end)
+        .ok_or(ClipboardError::MalformedPayload {
+            reason: "OCR text is truncated",
+        })?;
+    let text = std::str::from_utf8(text_bytes)
+        .map_err(|_| ClipboardError::MalformedPayload {
+            reason: "OCR text is not valid UTF-8",
+        })?
+        .to_owned();
+    let inner = bytes
+        .get(text_end..)
+        .ok_or(ClipboardError::MalformedPayload {
+            reason: "OCR envelope is missing its content",
+        })?;
+    if inner.len() < 6 || &inner[..4] != ENVELOPE_MAGIC || inner[4] != ENVELOPE_VERSION {
+        return Err(ClipboardError::MalformedPayload {
+            reason: "OCR envelope content is malformed",
+        });
+    }
+    Ok((decode_payload(inner)?, Some(text)))
 }
 
 fn decode_payload(bytes: &[u8]) -> Result<ClipboardContent, ClipboardError> {
+    if bytes.len() >= 5 && &bytes[..4] == ENVELOPE_MAGIC && bytes[4] == ENVELOPE_VERSION_OCR {
+        return Ok(decode_payload_with_ocr(bytes)?.0);
+    }
     if bytes.len() < 6 || &bytes[..4] != ENVELOPE_MAGIC {
         return Err(ClipboardError::MalformedPayload {
             reason: "envelope header is missing or invalid",
@@ -2361,6 +2874,10 @@ mod tests {
             source: None,
             confidence: SourceConfidence::Unknown,
             pinned: false,
+            pin_order: None,
+            modified_at: None,
+            classification: None,
+            ocr_status: OcrStatus::NotApplicable,
             summary: ItemSummary::Text {
                 characters: text.chars().count(),
             },
@@ -2437,8 +2954,13 @@ mod tests {
             Box::new(backend),
         )
         .unwrap();
-        assert_eq!(reopened.items()[1].id, id);
-        assert_eq!(reopened.items()[1].copy_count, 1);
+        let persisted = reopened
+            .items()
+            .iter()
+            .find(|item| item.id == id)
+            .expect("pinned row survives reopen");
+        assert!(persisted.pinned);
+        assert_eq!(persisted.copy_count, 1);
         assert_eq!(
             reopened.decrypt_item(id).unwrap().content,
             ClipboardContent::text("first")
@@ -3819,6 +4341,46 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn ocr_text_is_stored_only_in_the_sealed_envelope_not_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = CapturePolicy {
+            ocr_enabled: true,
+            ..CapturePolicy::default()
+        };
+        let (mut store, _backend) = open_store(dir.path(), policy);
+        let original = vec![137, 80, 78, 71, 9, 8, 7, 6];
+        let report = store
+            .capture(
+                crate::ClipboardSnapshot::image_data(1, original.clone(), 2, 2),
+                10,
+            )
+            .unwrap();
+        let crate::CaptureReport::Stored(record) = report else {
+            panic!("expected stored image");
+        };
+        let id = record.item.id;
+        assert_eq!(store.items()[0].ocr_status, OcrStatus::Pending);
+        let (token, input) = store.prepare_ocr_input(id).unwrap().expect("ocr input");
+        assert!(matches!(input, OcrInput::Image(_)));
+        store
+            .apply_ocr_text(id, token, Some("SUPER_SECRET_OCR_SENTENCE"), 20)
+            .unwrap();
+        assert_eq!(store.items()[0].ocr_status, OcrStatus::Ready);
+        let metadata = fs::read_to_string(dir.path().join("history.json")).unwrap();
+        assert!(!metadata.contains("SUPER_SECRET_OCR_SENTENCE"));
+        assert!(metadata.contains("ready"));
+        assert_eq!(
+            store.ocr_text(id).unwrap().as_deref(),
+            Some("SUPER_SECRET_OCR_SENTENCE")
+        );
+        let decrypted = store.decrypt_item(id).unwrap();
+        match &decrypted.content {
+            ClipboardContent::Image { bytes, .. } => assert_eq!(bytes, &original),
+            _ => panic!("original content changed"),
+        }
+    }
+
     #[test]
     fn vault_backend_round_trip_never_writes_plaintext() {
         let dir = tempfile::tempdir().expect("tempdir");
