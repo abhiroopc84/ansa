@@ -998,6 +998,7 @@ impl Launcher {
             return;
         }
         self.local.invocation = self.local.invocation.wrapping_add(1);
+        self.local.foreground_app = ansa_platform_api::foreground::foreground_application();
         self.local.insertion_target = target.as_ref().map(|target| {
             ansa_platform_windows::insertion_target_from_focus(target, self.local.invocation)
         });
@@ -1862,6 +1863,8 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             KeyBinding::new("enter", Execute, Some("Launcher")),
             KeyBinding::new("ctrl-enter", SaveCollection, Some("CollectionEditor")),
             KeyBinding::new("ctrl-s", SaveCollection, Some("CollectionEditor")),
+            KeyBinding::new("ctrl-enter", SaveCollection, Some("Launcher")),
+            KeyBinding::new("ctrl-s", SaveCollection, Some("Launcher")),
             KeyBinding::new("ctrl-o", BrowsePath, Some("ScriptPath")),
             KeyBinding::new("ctrl-backspace", RemoveTag, Some("SnippetTags")),
             KeyBinding::new("ctrl-k", Actions, Some("Launcher")),
@@ -1878,6 +1881,15 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             KeyBinding::new("alt-4", QuickScripts, Some("Launcher")),
             KeyBinding::new("alt-5", QuickWindows, Some("Launcher")),
             KeyBinding::new("ctrl-1", ActSlot1, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-1", PinSlot1, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-2", PinSlot2, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-3", PinSlot3, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-4", PinSlot4, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-5", PinSlot5, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-6", PinSlot6, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-7", PinSlot7, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-8", PinSlot8, Some("Launcher")),
+            KeyBinding::new("ctrl-alt-9", PinSlot9, Some("Launcher")),
             KeyBinding::new("ctrl-2", ActSlot2, Some("Launcher")),
             KeyBinding::new("ctrl-3", ActSlot3, Some("Launcher")),
             KeyBinding::new("ctrl-4", ActSlot4, Some("Launcher")),
@@ -2067,6 +2079,7 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
                     .update(cx, |_, _, cx| {
                         launcher.update(cx, |this, _| {
                             this.local.invocation = this.local.invocation.wrapping_add(1);
+                            this.local.foreground_app = ansa_platform_api::foreground::foreground_application();
                             this.local.insertion_target = initial_target.as_ref().map(|target| {
                                 ansa_platform_windows::insertion_target_from_focus(
                                     target,
@@ -2130,6 +2143,23 @@ pub fn run_with_application(application: Application) -> Result<(), String> {
             #[cfg(not(windows))]
             if !fixture_run {
                 cx.update(|cx| native_host::install_summon(cx, handle, binding));
+            }
+            #[cfg(not(windows))]
+            if !fixture_run {
+                let _ = cx.update(|cx| {
+                    handle.update(cx, |this, window, cx| {
+                        this.install_clipboard_hotkeys(window, cx);
+                    })
+                });
+            }
+            #[cfg(windows)]
+            if !fixture_run {
+                let clipboard_launcher = launcher.clone();
+                let _ = handle.update(cx, |_, window, cx| {
+                    clipboard_launcher.update(cx, |this, cx| {
+                        this.install_clipboard_hotkeys(window, cx);
+                    });
+                });
             }
 
             // Windows clipboard updates also wake an immediate poll. This is

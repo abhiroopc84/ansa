@@ -10,7 +10,7 @@ use crate::home::{PreferenceControl, SETTINGS};
 use crate::launcher_view::icon_control;
 use crate::visual::{Icon, Palette};
 use crate::*;
-use ansa_storage::{LauncherPreferences, WindowMode};
+use ansa_storage::{LauncherPreferences, SettingKey, SettingValue, WindowMode};
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, Render, ScrollHandle,
     SharedString, Stateful, WeakEntity, Window, WindowBackgroundAppearance, WindowControlArea, div,
@@ -19,6 +19,42 @@ use gpui::{
 use gpui_kit::component::FocusableExt as _;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 
+fn shortcut_kind(key: SettingKey) -> Option<crate::clipboard_hotkeys::ClipboardShortcutKind> {
+    match key {
+        SettingKey::ClipboardHistoryShortcut => {
+            Some(crate::clipboard_hotkeys::ClipboardShortcutKind::History)
+        }
+        SettingKey::ClipboardSequentialShortcut => {
+            Some(crate::clipboard_hotkeys::ClipboardShortcutKind::Sequential)
+        }
+        _ => None,
+    }
+}
+
+fn clipboard_sources(launcher: &Launcher) -> Vec<ansa_clipboard::SourceApp> {
+    let mut sources: Vec<ansa_clipboard::SourceApp> = Vec::new();
+    if let Some(service) = launcher.local.clipboard.as_ref() {
+        for item in service.items() {
+            if let Some(source) = &item.source
+                && !sources
+                    .iter()
+                    .any(|existing| existing.name().eq_ignore_ascii_case(source.name()))
+            {
+                sources.push(source.clone());
+            }
+        }
+    }
+    if let Some(app) = &launcher.local.foreground_app
+        && let Some(source) = ansa_clipboard::SourceApp::new(&app.id)
+        && !sources
+            .iter()
+            .any(|existing| existing.name().eq_ignore_ascii_case(source.name()))
+    {
+        sources.push(source);
+    }
+    sources
+}
+
 pub(crate) const SETTINGS_WINDOW_WIDTH: f32 = 920.;
 pub(crate) const SETTINGS_WINDOW_HEIGHT: f32 = 620.;
 pub(crate) const SETTINGS_MIN_WIDTH: f32 = 680.;
@@ -26,15 +62,17 @@ pub(crate) const SETTINGS_MIN_HEIGHT: f32 = 440.;
 pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 208.;
 
 const SECTION_GENERAL: usize = 0;
-const SECTION_APPEARANCE: usize = 1;
-const SECTION_HOME: usize = 2;
-const SECTION_QUICK_BAR: usize = 3;
-const SECTION_BEHAVIOR: usize = 4;
-const SECTION_INTEGRATION: usize = 5;
-const SECTION_MAINTENANCE: usize = 6;
+const SECTION_CLIPBOARD: usize = 1;
+const SECTION_APPEARANCE: usize = 2;
+const SECTION_HOME: usize = 3;
+const SECTION_QUICK_BAR: usize = 4;
+const SECTION_BEHAVIOR: usize = 5;
+const SECTION_INTEGRATION: usize = 6;
+const SECTION_MAINTENANCE: usize = 7;
 
-const SECTIONS: [(&str, &str); 7] = [
+const SECTIONS: [(&str, &str); 8] = [
     ("General", "general"),
+    ("Clipboard", "clipboard"),
     ("Appearance", "appearance"),
     ("Home", "home"),
     ("Quick bar", "quick-bar"),
@@ -42,6 +80,7 @@ const SECTIONS: [(&str, &str); 7] = [
     ("Integration", "integration"),
     ("Maintenance", "maintenance"),
 ];
+const CLIPBOARD_ROW_COUNT: usize = 8;
 
 const HOME_CONTROLS: [PreferenceControl; 6] = [
     PreferenceControl::Strip,
@@ -80,6 +119,8 @@ pub(crate) struct SettingsWindow {
     focus_visible: bool,
     scroll: ScrollHandle,
     hotkey_editor_open: bool,
+    hotkey_target: SettingKey,
+    hotkey_binding: Option<ansa_platform_api::hotkey::HotkeyBinding>,
     hotkey_recording: bool,
     hotkey_generation: u64,
     hotkey_draft: Option<String>,
@@ -106,6 +147,11 @@ struct Snapshot {
     demo: bool,
     demo_taskbar_window: bool,
     demo_shadow_disabled: bool,
+    clipboard: crate::feature_mode::ClipboardUiSettings,
+    clipboard_sources: Vec<ansa_clipboard::SourceApp>,
+    history_shortcut_error: Option<String>,
+    sequential_shortcut_error: Option<String>,
+    ocr_availability: String,
 }
 
 impl SettingsWindow {
@@ -128,6 +174,8 @@ impl SettingsWindow {
             focus_visible: false,
             scroll: ScrollHandle::new(),
             hotkey_editor_open: false,
+            hotkey_target: SettingKey::Hotkey,
+            hotkey_binding: None,
             hotkey_recording: false,
             hotkey_generation: 0,
             hotkey_draft: None,
@@ -155,6 +203,14 @@ impl SettingsWindow {
             demo: launcher.demo,
             demo_taskbar_window: launcher.demo_taskbar_window,
             demo_shadow_disabled: launcher.demo_shadow_disabled,
+            clipboard: launcher.local.clipboard_settings.clone(),
+            clipboard_sources: clipboard_sources(launcher),
+            history_shortcut_error: launcher
+                .clipboard_shortcut_error(crate::clipboard_hotkeys::ClipboardShortcutKind::History),
+            sequential_shortcut_error: launcher.clipboard_shortcut_error(
+                crate::clipboard_hotkeys::ClipboardShortcutKind::Sequential,
+            ),
+            ocr_availability: launcher.local.ocr_availability.clone(),
         })
     }
 
@@ -216,6 +272,121 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    fn save_clipboard_setting(
+        &mut self,
+        key: SettingKey,
+        value: SettingValue,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_launcher(cx, move |launcher, cx| {
+            if let Err(error) = launcher.set_clipboard_setting(key, value, cx) {
+                launcher.notify_collection(error, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn remove_excluded_app(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(entity) = self.launcher.upgrade() else {
+            return;
+        };
+        let mut apps = entity
+            .read(cx)
+            .local
+            .clipboard_settings
+            .excluded_apps
+            .clone();
+        apps.retain(|app| !app.id.eq_ignore_ascii_case(id));
+        self.save_clipboard_setting(
+            SettingKey::ClipboardExcludedApps,
+            SettingValue::ClipboardExcludedApps(apps),
+            cx,
+        );
+    }
+
+    fn toggle_excluded_app(&mut self, app: ansa_clipboard::SourceApp, cx: &mut Context<Self>) {
+        let Some(entity) = self.launcher.upgrade() else {
+            return;
+        };
+        let mut apps = entity
+            .read(cx)
+            .local
+            .clipboard_settings
+            .excluded_apps
+            .clone();
+        let id = app.name().to_owned();
+        if let Some(index) = apps
+            .iter()
+            .position(|candidate| candidate.id.eq_ignore_ascii_case(&id))
+        {
+            apps.remove(index);
+        } else {
+            apps.push(ansa_storage::ExcludedApplication {
+                id,
+                name: app.name().to_owned(),
+            });
+        }
+        self.save_clipboard_setting(
+            SettingKey::ClipboardExcludedApps,
+            SettingValue::ClipboardExcludedApps(apps),
+            cx,
+        );
+    }
+
+    fn activate_clipboard_setting(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot(cx) else {
+            return;
+        };
+        match row {
+            0 => self.save_clipboard_setting(
+                SettingKey::ClipboardEnabled,
+                SettingValue::Bool(!snapshot.clipboard.enabled),
+                cx,
+            ),
+            1 => self.open_clipboard_shortcut_editor(
+                SettingKey::ClipboardHistoryShortcut,
+                snapshot.clipboard.history_shortcut.clone(),
+                1,
+                cx,
+            ),
+            2 => self.open_clipboard_shortcut_editor(
+                SettingKey::ClipboardSequentialShortcut,
+                snapshot.clipboard.sequential_shortcut.clone(),
+                2,
+                cx,
+            ),
+            3 => self.save_clipboard_setting(
+                SettingKey::ClipboardDefaultAction,
+                SettingValue::ClipboardActivation(snapshot.clipboard.default_action.next()),
+                cx,
+            ),
+            4 => self.save_clipboard_setting(
+                SettingKey::ClipboardRetention,
+                SettingValue::ClipboardRetention(snapshot.clipboard.retention.next()),
+                cx,
+            ),
+            5 => self.save_clipboard_setting(
+                SettingKey::ClipboardOcrEnabled,
+                SettingValue::Bool(!snapshot.clipboard.ocr_enabled),
+                cx,
+            ),
+            6 => {
+                if let Some(app) = snapshot.clipboard_sources.first().cloned() {
+                    self.toggle_excluded_app(app, cx);
+                }
+            }
+            7 => {
+                self.update_launcher(cx, |launcher, cx| {
+                    launcher.local.clipboard_confirm =
+                        Some(crate::feature_mode::ClipboardConfirm::ClearHistory);
+                    launcher.confirm_clipboard_action(true, cx);
+                });
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
     fn current_summon_label(&self, cx: &App) -> String {
         self.launcher
             .upgrade()
@@ -225,9 +396,32 @@ impl SettingsWindow {
 
     fn open_hotkey_editor(&mut self, cx: &mut Context<Self>) {
         self.focus = 1;
+        self.hotkey_target = SettingKey::Hotkey;
+        self.hotkey_binding = None;
         self.hotkey_editor_open = true;
         self.hotkey_recording = true;
         self.hotkey_draft = Some(self.current_summon_label(cx));
+        self.hotkey_modifier_preview = 0;
+        self.hotkey_modifiers_captured = false;
+        self.hotkey_valid = true;
+        self.hotkey_message = None;
+        self.start_hotkey_capture(cx);
+        cx.notify();
+    }
+
+    fn open_clipboard_shortcut_editor(
+        &mut self,
+        key: SettingKey,
+        current: String,
+        focus: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus = focus;
+        self.hotkey_target = key;
+        self.hotkey_binding = None;
+        self.hotkey_editor_open = true;
+        self.hotkey_recording = true;
+        self.hotkey_draft = Some(Self::native_hotkey_label(&current));
         self.hotkey_modifier_preview = 0;
         self.hotkey_modifiers_captured = false;
         self.hotkey_valid = true;
@@ -244,6 +438,8 @@ impl SettingsWindow {
         self.hotkey_generation = self.hotkey_generation.wrapping_add(1);
         self.hotkey_recording = false;
         self.hotkey_editor_open = false;
+        self.hotkey_target = SettingKey::Hotkey;
+        self.hotkey_binding = None;
         self.hotkey_modifier_preview = 0;
         self.hotkey_modifiers_captured = false;
         self.hotkey_valid = true;
@@ -347,12 +543,45 @@ impl SettingsWindow {
         raw: &str,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(kind) = shortcut_kind(self.hotkey_target) {
+            let result = self
+                .launcher
+                .upgrade()
+                .map(|entity| entity.read(cx).validate_clipboard_shortcut(kind, binding));
+            return match result {
+                Some(Ok(())) => {
+                    self.hotkey_binding = Some(binding);
+                    self.hotkey_draft = Some(
+                        binding.display(ansa_platform_api::host_lifecycle::HostBackend::current()),
+                    );
+                    self.hotkey_valid = true;
+                    self.hotkey_message = None;
+                    cx.notify();
+                    true
+                }
+                Some(Err(error)) => {
+                    self.hotkey_binding = Some(binding);
+                    self.hotkey_draft = Some(Self::native_hotkey_label(raw));
+                    self.hotkey_valid = false;
+                    self.hotkey_message = Some(format!("Cannot use this shortcut: {error}"));
+                    cx.notify();
+                    false
+                }
+                None => {
+                    self.hotkey_valid = false;
+                    self.hotkey_message = Some("ansa is unavailable.".to_owned());
+                    cx.notify();
+                    false
+                }
+            };
+        }
         let result = self
             .launcher
             .upgrade()
             .map(|entity| entity.update(cx, |launcher, _| launcher.validate_hotkey(binding)));
         match result {
             Some(Ok(())) => {
+                self.hotkey_binding = Some(binding);
                 self.hotkey_draft = Some(
                     binding.display(ansa_platform_api::host_lifecycle::HostBackend::current()),
                 );
@@ -402,42 +631,71 @@ impl SettingsWindow {
             cx.notify();
             return true;
         }
-        if draft == self.current_summon_label(cx) {
-            self.close_hotkey_editor(cx);
-            return false;
-        }
-        let binding = match ansa_platform_api::hotkey::HotkeyBinding::parse(&draft) {
-            Ok(binding) => binding,
-            Err(error) => {
-                self.hotkey_valid = false;
-                self.hotkey_message = Some(error.to_string());
-                cx.notify();
-                return true;
-            }
+        let binding = match self.hotkey_binding {
+            Some(binding) => binding,
+            None => match ansa_platform_api::hotkey::HotkeyBinding::parse(&draft) {
+                Ok(binding) => binding,
+                Err(error) => {
+                    self.hotkey_valid = false;
+                    self.hotkey_message = Some(error.to_string());
+                    cx.notify();
+                    return true;
+                }
+            },
         };
-        let result = self.launcher.upgrade().map(|entity| {
-            entity.update(cx, |launcher, cx| {
-                let result = launcher.apply_hotkey(binding);
-                cx.notify();
-                result
-            })
-        });
-        match result {
-            Some(Ok(())) => {
-                self.hotkey_message = None;
+        if let Some(kind) = shortcut_kind(self.hotkey_target) {
+            let result = self.launcher.upgrade().map(|entity| {
+                entity.update(cx, |launcher, cx| {
+                    launcher.apply_clipboard_shortcut(kind, binding, cx)
+                })
+            });
+            match result {
+                Some(Ok(())) => {
+                    self.hotkey_message = None;
+                    self.close_hotkey_editor(cx);
+                    false
+                }
+                Some(Err(error)) => {
+                    self.hotkey_valid = false;
+                    self.hotkey_message = Some(error);
+                    cx.notify();
+                    true
+                }
+                None => {
+                    self.hotkey_message = Some("ansa is unavailable.".to_owned());
+                    cx.notify();
+                    true
+                }
+            }
+        } else {
+            if draft == self.current_summon_label(cx) {
                 self.close_hotkey_editor(cx);
-                false
+                return false;
             }
-            Some(Err(error)) => {
-                self.hotkey_valid = false;
-                self.hotkey_message = Some(error);
-                cx.notify();
-                true
-            }
-            None => {
-                self.hotkey_message = Some("ansa is unavailable.".to_owned());
-                cx.notify();
-                true
+            let result = self.launcher.upgrade().map(|entity| {
+                entity.update(cx, |launcher, cx| {
+                    let result = launcher.apply_hotkey(binding);
+                    cx.notify();
+                    result
+                })
+            });
+            match result {
+                Some(Ok(())) => {
+                    self.hotkey_message = None;
+                    self.close_hotkey_editor(cx);
+                    false
+                }
+                Some(Err(error)) => {
+                    self.hotkey_valid = false;
+                    self.hotkey_message = Some(error);
+                    cx.notify();
+                    true
+                }
+                None => {
+                    self.hotkey_message = Some("ansa is unavailable.".to_owned());
+                    cx.notify();
+                    true
+                }
             }
         }
     }
@@ -487,6 +745,7 @@ impl SettingsWindow {
         match section {
             SECTION_GENERAL if self.demo => 5,
             SECTION_GENERAL => 3,
+            SECTION_CLIPBOARD => CLIPBOARD_ROW_COUNT,
             SECTION_APPEARANCE => 2,
             SECTION_HOME => HOME_CONTROLS.len(),
             SECTION_QUICK_BAR => QUICK_BAR_CONTROLS.len(),
@@ -581,6 +840,9 @@ impl SettingsWindow {
                 4 if self.demo => self.toggle_demo_shadow(cx),
                 _ => {}
             },
+            SECTION_CLIPBOARD => {
+                self.activate_clipboard_setting(self.focus, cx);
+            }
             SECTION_APPEARANCE => {
                 if self.focus == 0 {
                     self.toggle_theme(cx);
@@ -1070,6 +1332,317 @@ impl SettingsWindow {
                         .into_any_element(),
                     );
                 }
+            }
+            SECTION_CLIPBOARD => {
+                let clip = &snapshot.clipboard;
+                rows.push(
+                    setting_row(
+                        "Enable Clipboard History",
+                        Some("Capture clipboard content into encrypted local history."),
+                        toggle_control(
+                            ("clipboard-enabled", 0usize),
+                            clip.enabled,
+                            tokens,
+                            cx,
+                            cx.listener(|this, _, _, cx| {
+                                this.focus = 0;
+                                this.activate_clipboard_setting(0, cx);
+                            }),
+                        ),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 0,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                rows.push(
+                    setting_row(
+                        "Clipboard History Shortcut",
+                        Some("Global shortcut for opening clipboard history."),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .gap(px(2.))
+                            .child(link_button(
+                                ("clipboard-history-shortcut", 0usize),
+                                Self::native_hotkey_label(&clip.history_shortcut),
+                                tokens,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.focus = 1;
+                                    this.activate_clipboard_setting(1, cx);
+                                }),
+                            ))
+                            .when_some(snapshot.history_shortcut_error.clone(), |el, error| {
+                                el.child(
+                                    div()
+                                        .max_w(px(260.))
+                                        .text_right()
+                                        .text_size(px(11.))
+                                        .line_height(px(15.))
+                                        .text_color(tokens.accent)
+                                        .child(error),
+                                )
+                            }),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 1,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                rows.push(
+                    setting_row(
+                        "Paste Sequentially Shortcut",
+                        Some("Shortcut for pasting the next clipboard entry in sequence."),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .gap(px(2.))
+                            .child(link_button(
+                                ("clipboard-sequential-shortcut", 0usize),
+                                Self::native_hotkey_label(&clip.sequential_shortcut),
+                                tokens,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.focus = 2;
+                                    this.activate_clipboard_setting(2, cx);
+                                }),
+                            ))
+                            .when_some(snapshot.sequential_shortcut_error.clone(), |el, error| {
+                                el.child(
+                                    div()
+                                        .max_w(px(260.))
+                                        .text_right()
+                                        .text_size(px(11.))
+                                        .line_height(px(15.))
+                                        .text_color(tokens.accent)
+                                        .child(error),
+                                )
+                            }),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 2,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                let actions = [
+                    ansa_storage::ClipboardActivationAction::Paste,
+                    ansa_storage::ClipboardActivationAction::Copy,
+                    ansa_storage::ClipboardActivationAction::PlainText,
+                ];
+                rows.push(
+                    setting_row(
+                        "Default Activation Action",
+                        Some("What Enter does on the selected clipboard entry."),
+                        choice_group(
+                            tokens,
+                            actions
+                                .into_iter()
+                                .enumerate()
+                                .map(|(index, action)| {
+                                    choice_button(
+                                        ("clipboard-action", index),
+                                        action.label(),
+                                        clip.default_action == action,
+                                        tokens,
+                                        cx,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.focus = 3;
+                                            this.save_clipboard_setting(
+                                                SettingKey::ClipboardDefaultAction,
+                                                SettingValue::ClipboardActivation(action),
+                                                cx,
+                                            );
+                                        }),
+                                    )
+                                })
+                                .collect(),
+                        ),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 3,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                rows.push(
+                    setting_row(
+                        "Retention",
+                        Some("How long unpinned entries are kept. Pinned entries never expire."),
+                        link_button(
+                            ("clipboard-retention", 0usize),
+                            format!("{} (click to change)", clip.retention.label()),
+                            tokens,
+                            cx,
+                            cx.listener(|this, _, _, cx| {
+                                this.focus = 4;
+                                this.activate_clipboard_setting(4, cx);
+                            }),
+                        ),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 4,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                rows.push(
+                    setting_row(
+                        "Retention Presets",
+                        Some("One day, one week, one month, three months, six months, one year or forever."),
+                        div()
+                            .max_w(px(360.))
+                            .text_size(px(11.5))
+                            .text_color(tokens.faint)
+                            .child(
+                                ansa_storage::RetentionPreset::ALL
+                                    .into_iter()
+                                    .map(|preset| preset.label())
+                                    .collect::<Vec<_>>()
+                                    .join(" · "),
+                            ),
+                        false,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                rows.push(
+                    setting_row(
+                        "OCR",
+                        Some("Use local OCR to make images and PDF files searchable."),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .gap(px(2.))
+                            .child(toggle_control(
+                                ("clipboard-ocr", 0usize),
+                                clip.ocr_enabled,
+                                tokens,
+                                cx,
+                                cx.listener(|this, _, _, cx| {
+                                    this.focus = 5;
+                                    this.activate_clipboard_setting(5, cx);
+                                }),
+                            ))
+                            .child(
+                                div()
+                                    .max_w(px(260.))
+                                    .text_right()
+                                    .text_size(px(11.))
+                                    .line_height(px(15.))
+                                    .text_color(tokens.faint)
+                                    .child(snapshot.ocr_availability.clone()),
+                            ),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 5,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                let mut app_controls: Vec<AnyElement> = Vec::new();
+                for (index, source) in snapshot.clipboard_sources.iter().enumerate() {
+                    let excluded = clip
+                        .excluded_apps
+                        .iter()
+                        .any(|app| app.id.eq_ignore_ascii_case(source.name()));
+                    let source = source.clone();
+                    app_controls.push(
+                        crate::launcher_view::control(
+                            ("clipboard-exclude-app", index),
+                            palette,
+                            cx,
+                        )
+                        .h(px(26.))
+                        .px(px(8.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(if excluded { tokens.accent } else { tokens.line })
+                        .bg(if excluded { tokens.raised } else { tokens.bg })
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .child(format!(
+                            "{}: {}",
+                            source.name(),
+                            if excluded { "Excluded" } else { "Included" }
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.focus = 6;
+                            this.toggle_excluded_app(source.clone(), cx);
+                        }))
+                        .into_any_element(),
+                    );
+                }
+                for (index, app) in clip.excluded_apps.iter().enumerate() {
+                    if snapshot
+                        .clipboard_sources
+                        .iter()
+                        .any(|source| source.name().eq_ignore_ascii_case(&app.id))
+                    {
+                        continue;
+                    }
+                    let id = app.id.clone();
+                    app_controls.push(
+                        crate::launcher_view::control(
+                            ("clipboard-remove-excluded", index),
+                            palette,
+                            cx,
+                        )
+                        .h(px(26.))
+                        .px(px(8.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(tokens.accent)
+                        .bg(tokens.raised)
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .child(format!("{}: Excluded", app.name))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.focus = 6;
+                            this.remove_excluded_app(&id, cx);
+                        }))
+                        .into_any_element(),
+                    );
+                }
+                let app_value: AnyElement = if app_controls.is_empty() {
+                    div()
+                        .text_size(px(12.))
+                        .text_color(tokens.faint)
+                        .child("Source applications appear here after clipboard capture")
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_end()
+                        .gap(px(6.))
+                        .max_w(px(460.))
+                        .children(app_controls)
+                        .into_any_element()
+                };
+                rows.push(
+                    setting_row(
+                        "Excluded Applications",
+                        Some("Click an application to include or exclude its clipboard content."),
+                        app_value,
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 6,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
+                rows.push(
+                    setting_row(
+                        "Clear History",
+                        Some("Remove unpinned entries. Pinned entries are preserved."),
+                        link_button(
+                            ("clipboard-clear-history", 0usize),
+                            "Clear History",
+                            tokens,
+                            cx,
+                            cx.listener(|this, _, _, cx| {
+                                this.focus = 7;
+                                this.activate_clipboard_setting(7, cx);
+                            }),
+                        ),
+                        focus_visible && section == SECTION_CLIPBOARD && focus == 7,
+                        tokens,
+                    )
+                    .into_any_element(),
+                );
             }
             SECTION_APPEARANCE => {
                 let light = snapshot.light;

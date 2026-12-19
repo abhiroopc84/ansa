@@ -125,6 +125,12 @@ impl Launcher {
                 .iter()
                 .any(|input| input.read(cx).is_composing());
         }
+        if self.local.clipboard_edit.is_some() {
+            return self
+                .form_inputs
+                .get(6)
+                .is_some_and(|input| input.read(cx).is_composing());
+        }
         self.input.read(cx).is_composing()
             || self.action_input.read(cx).is_composing()
             || (self.feature_search_input() == &self.collection_input

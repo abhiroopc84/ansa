@@ -188,7 +188,7 @@ impl NativeHost {
     }
 }
 
-fn request_focus(
+pub(crate) fn request_focus(
     this: &mut Launcher,
     window: &mut Window,
     cx: &mut Context<Launcher>,
@@ -202,6 +202,11 @@ fn request_focus(
         cx.notify();
         return None;
     }
+    this.local.foreground_app = ansa_platform_api::foreground::foreground_application();
+    this.local.insertion_target = ansa_platform_api::insertion::capture_insertion_target(
+        None,
+        crate::feature_mode::unix_now(),
+    );
     this.on_launcher_summon(window, cx);
     #[cfg(target_os = "macos")]
     {

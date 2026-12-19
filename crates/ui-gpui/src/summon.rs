@@ -25,6 +25,10 @@ impl Launcher {
         self.native_host.registration.as_ref()
     }
 
+    pub(crate) fn summon_binding(&self) -> Option<HotkeyBinding> {
+        self.registration().map(HotkeyRegistration::binding)
+    }
+
     pub(crate) fn summon_label(&self) -> String {
         self.registration()
             .map_or(HotkeyBinding::DEFAULT, HotkeyRegistration::binding)

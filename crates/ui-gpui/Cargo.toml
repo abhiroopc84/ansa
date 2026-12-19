@@ -29,6 +29,7 @@ ansa-platform-api = { path = "../platform-api" }
 ansa-alpha = { path = "../alpha" }
 ansa-clipboard = { path = "../clipboard" }
 ansa-onboarding = { path = "../onboarding" }
+ansa-quicklinks = { path = "../quicklinks" }
 ansa-scripts = { path = "../scripts" }
 ansa-snippets = { path = "../snippets" }
 ansa-storage = { path = "../storage" }
@@ -44,4 +45,3 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 
 [dev-dependencies]
 tempfile = "3"
-ansa-quicklinks = { path = "../quicklinks" }

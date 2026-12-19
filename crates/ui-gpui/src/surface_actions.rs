@@ -17,15 +17,27 @@ pub(crate) struct GridAction<A: Copy> {
 
 pub(crate) fn clipboard_glyph(action: ClipboardMenuAction) -> Icon {
     match action {
-        ClipboardMenuAction::CopyAndClose => Icon::Right,
-        ClipboardMenuAction::Copy => Icon::Copy,
+        ClipboardMenuAction::Paste | ClipboardMenuAction::PasteKeepOpen => Icon::Right,
+        ClipboardMenuAction::CopyAndClose
+        | ClipboardMenuAction::Copy
+        | ClipboardMenuAction::CopyPlainText
+        | ClipboardMenuAction::CopyPath
+        | ClipboardMenuAction::CopyLink
+        | ClipboardMenuAction::CopyTextFromImage => Icon::Copy,
+        ClipboardMenuAction::Edit => Icon::Edit,
+        ClipboardMenuAction::Open
+        | ClipboardMenuAction::OpenLink
+        | ClipboardMenuAction::Preview
+        | ClipboardMenuAction::ShowInFileManager => Icon::Open,
         ClipboardMenuAction::Pin => Icon::Pin,
-        ClipboardMenuAction::Delete => Icon::Trash,
-        ClipboardMenuAction::Clear => Icon::Trash,
+        ClipboardMenuAction::Delete
+        | ClipboardMenuAction::ClearHistory
+        | ClipboardMenuAction::Clear => Icon::Trash,
         ClipboardMenuAction::Pause => Icon::Stop,
         ClipboardMenuAction::Private => Icon::Info,
         ClipboardMenuAction::CycleType => Icon::Layers,
         ClipboardMenuAction::Refresh => Icon::Refresh,
+        ClipboardMenuAction::PasteSequential => Icon::Play,
     }
 }
 
@@ -60,8 +72,11 @@ pub(crate) fn clipboard_actions(launcher: &Launcher) -> Vec<GridAction<Clipboard
     );
     let desired: &[ClipboardMenuAction] = if has_row {
         &[
-            ClipboardMenuAction::CopyAndClose,
+            ClipboardMenuAction::Paste,
+            ClipboardMenuAction::PasteKeepOpen,
             ClipboardMenuAction::Copy,
+            ClipboardMenuAction::CopyPlainText,
+            ClipboardMenuAction::Edit,
             ClipboardMenuAction::Pin,
             ClipboardMenuAction::Delete,
         ]
@@ -69,6 +84,7 @@ pub(crate) fn clipboard_actions(launcher: &Launcher) -> Vec<GridAction<Clipboard
         &[
             ClipboardMenuAction::Pause,
             ClipboardMenuAction::Private,
+            ClipboardMenuAction::ClearHistory,
             ClipboardMenuAction::Clear,
             ClipboardMenuAction::Refresh,
         ]
@@ -83,7 +99,9 @@ pub(crate) fn clipboard_actions(launcher: &Launcher) -> Vec<GridAction<Clipboard
                 glyph: clipboard_glyph(*action),
                 danger: matches!(
                     action,
-                    ClipboardMenuAction::Delete | ClipboardMenuAction::Clear
+                    ClipboardMenuAction::Delete
+                        | ClipboardMenuAction::Clear
+                        | ClipboardMenuAction::ClearHistory
                 ),
             })
         })

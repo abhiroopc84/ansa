@@ -528,6 +528,14 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
+        if self.local.clipboard_edit.is_some() {
+            self.cancel_clipboard_editor(window, cx);
+            return;
+        }
+        if self.local.clipboard_confirm.is_some() {
+            self.confirm_clipboard_action(false, cx);
+            return;
+        }
         if self.home.alias_target.is_some() {
             self.close_alias(window, cx);
             return;

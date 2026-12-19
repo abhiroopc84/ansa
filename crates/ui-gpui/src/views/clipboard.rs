@@ -34,8 +34,12 @@ pub(crate) const VIEW: FeatureView = FeatureView {
 pub(crate) enum ClipboardKind {
     /// Plain text.
     Text,
-    /// Text whose first line is an HTTP(S) URL.
+    /// Text containing or consisting of URLs.
     Link,
+    /// Text containing an email address.
+    Email,
+    /// Text that is exactly one valid CSS color.
+    Color,
     /// Image content.
     Image,
     /// A selection of local files or folders.
@@ -47,24 +51,52 @@ impl ClipboardKind {
         match self {
             Self::Text => "Text",
             Self::Link => "Link",
+            Self::Email => "Email",
+            Self::Color => "Color",
             Self::Image => "Image",
             Self::Files => "Files",
         }
     }
 
-    /// Detects a link from a preview's first line.
+    /// Classify text using the shared deterministic classifier.
     pub(crate) fn from_text(preview: &str) -> Self {
-        let first = preview.lines().next().unwrap_or_default().trim();
-        let lower = first.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") {
+        let classification = ansa_clipboard::classify_text(preview);
+        if classification.color.is_some() {
+            Self::Color
+        } else if !classification.links.is_empty() {
             Self::Link
+        } else if !classification.emails.is_empty() {
+            Self::Email
         } else {
             Self::Text
         }
     }
+
+    /// Classify with persisted metadata when available (preferred), falling
+    /// back to preview text for older rows.
+    pub(crate) fn classify(item: &ansa_clipboard::ClipboardItem, preview: &str) -> Self {
+        match item.format {
+            ansa_clipboard::ClipboardFormat::Image => Self::Image,
+            ansa_clipboard::ClipboardFormat::FileList => Self::Files,
+            ansa_clipboard::ClipboardFormat::Text => {
+                let summary = item
+                    .classification
+                    .unwrap_or_else(|| ansa_clipboard::classify_text(preview).summary());
+                if summary.color {
+                    Self::Color
+                } else if summary.link {
+                    Self::Link
+                } else if summary.email {
+                    Self::Email
+                } else {
+                    Self::Text
+                }
+            }
+        }
+    }
 }
 
-/// One value in the “All Types” filter.
+/// One value in the “All” filter (seven content buckets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum ClipboardTypeFilter {
     /// Every kind.
@@ -72,22 +104,50 @@ pub(crate) enum ClipboardTypeFilter {
     All,
     /// Plain text only.
     Text,
-    /// Links only.
-    Link,
     /// Images only.
-    Image,
+    Images,
     /// File selections only.
     Files,
+    /// Valid CSS color entries only.
+    Colors,
+    /// Entries containing URLs.
+    Links,
+    /// Entries containing email addresses.
+    Emails,
 }
 
 impl ClipboardTypeFilter {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::All,
+        Self::Text,
+        Self::Images,
+        Self::Files,
+        Self::Colors,
+        Self::Links,
+        Self::Emails,
+    ];
+
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::All => "All Types",
+            Self::All => "All",
             Self::Text => "Text",
-            Self::Link => "Link",
-            Self::Image => "Image",
+            Self::Images => "Images",
             Self::Files => "Files",
+            Self::Colors => "Colors",
+            Self::Links => "Links",
+            Self::Emails => "Emails",
+        }
+    }
+
+    pub(crate) fn empty_hint(self) -> &'static str {
+        match self {
+            Self::All => "Copy something in another application to start history.",
+            Self::Text => "No plain text entries yet.",
+            Self::Images => "No image entries yet.",
+            Self::Files => "No file entries yet.",
+            Self::Colors => "No color entries yet.",
+            Self::Links => "No link entries yet.",
+            Self::Emails => "No email entries yet.",
         }
     }
 
@@ -95,9 +155,11 @@ impl ClipboardTypeFilter {
         match self {
             Self::All => true,
             Self::Text => kind == ClipboardKind::Text,
-            Self::Link => kind == ClipboardKind::Link,
-            Self::Image => kind == ClipboardKind::Image,
+            Self::Images => kind == ClipboardKind::Image,
             Self::Files => kind == ClipboardKind::Files,
+            Self::Colors => kind == ClipboardKind::Color,
+            Self::Links => kind == ClipboardKind::Link,
+            Self::Emails => kind == ClipboardKind::Email,
         }
     }
 
@@ -105,10 +167,12 @@ impl ClipboardTypeFilter {
     pub(crate) fn next(self) -> Self {
         match self {
             Self::All => Self::Text,
-            Self::Text => Self::Link,
-            Self::Link => Self::Image,
-            Self::Image => Self::Files,
-            Self::Files => Self::All,
+            Self::Text => Self::Images,
+            Self::Images => Self::Files,
+            Self::Files => Self::Colors,
+            Self::Colors => Self::Links,
+            Self::Links => Self::Emails,
+            Self::Emails => Self::All,
         }
     }
 }
@@ -182,6 +246,20 @@ pub(crate) struct ClipboardPreview {
     pub(crate) image: ImagePreview,
     /// Network-backed OpenGraph preview for link rows.
     pub(crate) link: Option<LinkPreview>,
+    /// Parsed swatch when this entry is a CSS color.
+    pub(crate) color: Option<ansa_clipboard::RgbaColor>,
+    /// OCR processing state / searchable text presence.
+    pub(crate) ocr_status: ansa_clipboard::OcrStatus,
+    /// Inspected file entries for file-list previews.
+    pub(crate) files: Vec<FilePreviewEntry>,
+}
+
+/// One inspected file path shown in a file-list preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FilePreviewEntry {
+    pub(crate) path: String,
+    pub(crate) exists: bool,
+    pub(crate) kind: &'static str,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -232,6 +310,14 @@ pub(crate) struct ClipboardRow {
     pub(crate) url: Option<String>,
     /// Whether the row is pinned against automatic eviction.
     pub(crate) pinned: bool,
+    /// Explicit pin ordering (ascending within pinned section).
+    pub(crate) pin_order: Option<u64>,
+    /// Persisted classification flags.
+    pub(crate) classification: ansa_clipboard::ClassificationSummary,
+    /// OCR processing state.
+    pub(crate) ocr_status: ansa_clipboard::OcrStatus,
+    /// Last edit timestamp, if edited.
+    pub(crate) modified_at: Option<u64>,
     /// Capture time in seconds, used for recency ordering.
     pub(crate) captured_at: u64,
     /// Timestamps of copies made in the source app.
@@ -291,6 +377,28 @@ pub(crate) enum ClipboardAction {
         /// Selected item.
         id: u64,
     },
+    /// Paste into the previous foreground application.
+    Paste {
+        /// Selected item.
+        id: u64,
+    },
+    /// Paste and keep the launcher open.
+    PasteAndKeepOpen {
+        /// Selected item.
+        id: u64,
+    },
+    /// Copy plain-text representation only.
+    CopyPlainText {
+        /// Selected item.
+        id: u64,
+    },
+    /// Open the entry editor.
+    Edit {
+        /// Selected item.
+        id: u64,
+    },
+    /// Clear unpinned entries, preserving pins.
+    ClearHistory,
     /// Copy the selected item and dismiss the launcher on success.
     CopyAndClose {
         /// Selected item.
@@ -553,6 +661,57 @@ impl ClipboardMode {
             .map(|row| ClipboardAction::CopyAndClose { id: row.id })
     }
 
+    /// Primary activation honoring the configured default action.
+    pub(crate) fn activate_with(
+        &mut self,
+        action: ansa_storage::ClipboardActivationAction,
+    ) -> Option<ClipboardAction> {
+        self.selected().map(|row| match action {
+            ansa_storage::ClipboardActivationAction::Paste => ClipboardAction::Paste { id: row.id },
+            ansa_storage::ClipboardActivationAction::Copy => {
+                ClipboardAction::CopyAndClose { id: row.id }
+            }
+            ansa_storage::ClipboardActivationAction::PlainText => {
+                ClipboardAction::CopyPlainText { id: row.id }
+            }
+        })
+    }
+
+    /// Paste-and-keep-open action for the selected row.
+    pub(crate) fn paste_keep_open(&mut self) -> Option<ClipboardAction> {
+        self.selected()
+            .map(|row| ClipboardAction::PasteAndKeepOpen { id: row.id })
+    }
+
+    /// Copy-as-plain-text action for the selected row.
+    pub(crate) fn copy_plain_text(&mut self) -> Option<ClipboardAction> {
+        self.selected()
+            .map(|row| ClipboardAction::CopyPlainText { id: row.id })
+    }
+
+    /// Edit action for the selected row.
+    pub(crate) fn edit_selected(&mut self) -> Option<ClipboardAction> {
+        self.selected()
+            .map(|row| ClipboardAction::Edit { id: row.id })
+    }
+
+    /// Clear-history action (preserves pinned rows).
+    pub(crate) fn clear_history(&mut self) -> ClipboardAction {
+        ClipboardAction::ClearHistory
+    }
+
+    /// Pinned rows in their explicit pin order.
+    pub(crate) fn pinned_rows(&self) -> Vec<&ClipboardRow> {
+        let mut rows: Vec<&ClipboardRow> = self
+            .visible
+            .iter()
+            .filter_map(|index| self.rows.get(*index))
+            .filter(|row| row.pinned)
+            .collect();
+        rows.sort_by_key(|row| row.pin_order.unwrap_or(u64::MAX));
+        rows
+    }
+
     /// Copy-only action for the selected row.
     pub(crate) fn copy_selected(&mut self) -> Option<ClipboardAction> {
         self.selected()
@@ -690,6 +849,10 @@ mod tests {
             url: (kind == ClipboardKind::Link)
                 .then(|| preview.lines().next().unwrap_or_default().to_owned()),
             pinned,
+            pin_order: pinned.then_some(1),
+            classification: ansa_clipboard::classify_text(preview).summary(),
+            ocr_status: ansa_clipboard::OcrStatus::NotApplicable,
+            modified_at: None,
             captured_at,
             first_copied_at: captured_at,
             last_copied_at: captured_at,
@@ -748,20 +911,26 @@ mod tests {
             row(2, "https://example.test/docs", false, 2),
         ]);
         assert_eq!(mode.visible_len(), 2);
-        mode.set_type_filter(ClipboardTypeFilter::Link);
+        mode.set_type_filter(ClipboardTypeFilter::Links);
         assert_eq!(mode.visible_len(), 1);
         assert_eq!(mode.selected().map(|row| row.id), Some(2));
-        mode.set_type_filter(ClipboardTypeFilter::Image);
+        mode.set_type_filter(ClipboardTypeFilter::Images);
         assert_eq!(mode.visible_len(), 0);
         assert!(mode.selected().is_none());
         mode.cycle_type_filter();
         assert_eq!(mode.type_filter(), ClipboardTypeFilter::Files);
         mode.cycle_type_filter();
+        assert_eq!(mode.type_filter(), ClipboardTypeFilter::Colors);
+        mode.cycle_type_filter();
+        assert_eq!(mode.type_filter(), ClipboardTypeFilter::Links);
+        mode.cycle_type_filter();
+        assert_eq!(mode.type_filter(), ClipboardTypeFilter::Emails);
+        mode.cycle_type_filter();
         assert_eq!(mode.type_filter(), ClipboardTypeFilter::All);
     }
 
     #[test]
-    fn link_rows_are_detected_from_the_first_line() {
+    fn links_colors_and_emails_are_classified_anywhere() {
         assert_eq!(
             ClipboardKind::from_text("https://example.test/docs\nmore"),
             ClipboardKind::Link
@@ -772,6 +941,15 @@ mod tests {
         );
         assert_eq!(
             ClipboardKind::from_text("not a link https://example.test"),
+            ClipboardKind::Link
+        );
+        assert_eq!(ClipboardKind::from_text("#ff00aa"), ClipboardKind::Color);
+        assert_eq!(
+            ClipboardKind::from_text("me@example.com"),
+            ClipboardKind::Email
+        );
+        assert_eq!(
+            ClipboardKind::from_text("ordinary words"),
             ClipboardKind::Text
         );
     }

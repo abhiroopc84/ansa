@@ -1008,7 +1008,9 @@ impl Launcher {
     }
 
     pub(crate) fn dismissal_blocked(&self, cx: &App) -> bool {
-        self.settings_window_open || self.dismissal_blocked_by_input(cx)
+        self.settings_window_open
+            || self.local.clipboard_paste_in_progress
+            || self.dismissal_blocked_by_input(cx)
     }
 
     /// Input/dialog guards that also block an explicit global-hotkey hide.

@@ -47,6 +47,14 @@ impl Launcher {
         if self.is_composing(cx) {
             return;
         }
+        if self.local.clipboard_edit.is_some() {
+            // The multiline editor handles Enter as a newline; Ctrl+Enter saves.
+            return;
+        }
+        if self.local.clipboard_confirm.is_some() {
+            self.confirm_clipboard_action(true, cx);
+            return;
+        }
         if self.home.alias_target.is_some() {
             self.save_alias(window, cx);
             return;

@@ -33,6 +33,7 @@ use visual::{Icon, Palette, icon};
 mod bare_win;
 #[cfg(any(not(windows), test))]
 mod catalog_dispatch;
+mod clipboard_hotkeys;
 mod clipboard_surface;
 mod collection_editor;
 mod collection_surface;
@@ -162,6 +163,15 @@ actions!(
         ActSlot2,
         ActSlot3,
         ActSlot4,
+        PinSlot1,
+        PinSlot2,
+        PinSlot3,
+        PinSlot4,
+        PinSlot5,
+        PinSlot6,
+        PinSlot7,
+        PinSlot8,
+        PinSlot9,
         SettingsNext,
         SettingsPrevious,
         SettingsActivate,

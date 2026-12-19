@@ -491,9 +491,13 @@ impl Launcher {
             .on_action(cx.listener(|this, _: &First, _, cx| this.navigate_first(cx)))
             .on_action(cx.listener(|this, _: &Last, _, cx| this.navigate_last(cx)))
             .on_action(cx.listener(|this, _: &Execute, window, cx| this.execute(window, cx)))
-            .on_action(
-                cx.listener(|this, _: &SaveCollection, window, cx| this.save_form(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &SaveCollection, window, cx| {
+                if this.local.clipboard_edit.is_some() {
+                    this.save_clipboard_editor(window, cx);
+                } else {
+                    this.save_form(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &BrowsePath, window, cx| {
                 for index in [2, 4] {
                     if this.form_inputs[index].focus_handle(cx).is_focused(window) {
@@ -560,6 +564,33 @@ impl Launcher {
             .on_action(
                 cx.listener(|this, _: &ActSlot4, window, cx| this.run_action_slot(3, window, cx)),
             )
+            .on_action(cx.listener(|this, _: &PinSlot1, window, cx| {
+                this.activate_pinned_shortcut(1, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot2, window, cx| {
+                this.activate_pinned_shortcut(2, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot3, window, cx| {
+                this.activate_pinned_shortcut(3, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot4, window, cx| {
+                this.activate_pinned_shortcut(4, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot5, window, cx| {
+                this.activate_pinned_shortcut(5, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot6, window, cx| {
+                this.activate_pinned_shortcut(6, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot7, window, cx| {
+                this.activate_pinned_shortcut(7, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot8, window, cx| {
+                this.activate_pinned_shortcut(8, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PinSlot9, window, cx| {
+                this.activate_pinned_shortcut(9, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 this.on_escape(window, cx);
             }))
@@ -872,6 +903,10 @@ impl Launcher {
         let status_node = crate::live_status::LiveStatus::new(live, status_content);
         #[cfg(not(feature = "upstream-candidate"))]
         let status_node = status_content;
+        let is_clipboard = matches!(
+            self.local.mode.as_ref(),
+            Some(crate::feature_mode::FeatureMode::Clipboard(_))
+        );
         div()
             .track_focus(&self.actions_focus)
             .h(px(design::FOOTER_HEIGHT))
@@ -898,6 +933,18 @@ impl Launcher {
                     })
                     .child(status_node),
             )
+            .when(is_clipboard, |el| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .font_family(visual::MONO)
+                        .text_size(px(11.))
+                        .text_color(tokens.muted)
+                        .child(ansa_platform_api::foreground::destination_label(
+                            self.local.foreground_app.as_ref(),
+                        )),
+                )
+            })
             .child(
                 div()
                     .flex_none()

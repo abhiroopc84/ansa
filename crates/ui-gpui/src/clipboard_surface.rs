@@ -21,6 +21,14 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::{FocusableExt as _, Sizable as _};
 
+struct DragGhost;
+
+impl gpui::Render for DragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        div()
+    }
+}
+
 fn type_icon(kind: ClipboardKind) -> Icon {
     match kind {
         ClipboardKind::Text => {
@@ -33,6 +41,8 @@ fn type_icon(kind: ClipboardKind) -> Icon {
         ClipboardKind::Files => {
             result_presentation::feature(ansa_domain::SearchRole::ClipboardFiles).glyph
         }
+        ClipboardKind::Color => Icon::Layers,
+        ClipboardKind::Email => Icon::Doc,
     }
 }
 
@@ -136,45 +146,35 @@ pub(crate) fn header_dropdown(
         .bg(tokens.surface)
         .p(px(4.))
         .occlude()
-        .children(
-            [
-                ClipboardTypeFilter::All,
-                ClipboardTypeFilter::Text,
-                ClipboardTypeFilter::Link,
-                ClipboardTypeFilter::Image,
-                ClipboardTypeFilter::Files,
-            ]
-            .into_iter()
-            .map(|candidate| {
-                let selected = candidate == filter;
-                ListItem::new(SharedString::from(format!(
-                    "clipboard-type-{}",
-                    candidate.label()
-                )))
-                .selected(selected)
-                .h(px(30.))
-                .px(px(10.))
-                .py(px(0.))
-                .rounded(px(10.))
-                .text_size(px(12.5))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_clipboard_type_filter(candidate, cx);
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(candidate.label())
-                        .when(selected, |el| {
-                            el.child(icon(Icon::Right, 12., tokens.accent))
-                        }),
-                )
-            }),
-        );
+        .children(ClipboardTypeFilter::ALL.into_iter().map(|candidate| {
+            let selected = candidate == filter;
+            ListItem::new(SharedString::from(format!(
+                "clipboard-type-{}",
+                candidate.label()
+            )))
+            .selected(selected)
+            .h(px(30.))
+            .px(px(10.))
+            .py(px(0.))
+            .rounded(px(10.))
+            .text_size(px(12.5))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.set_clipboard_type_filter(candidate, cx);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(candidate.label())
+                    .when(selected, |el| {
+                        el.child(icon(Icon::Right, 12., tokens.accent))
+                    }),
+            )
+        }));
 
     div()
         .relative()
@@ -195,18 +195,24 @@ pub(crate) fn body(
     let Some(FeatureMode::Clipboard(mode)) = launcher.local.mode.as_ref() else {
         return div();
     };
+    if launcher.local.clipboard_confirm.is_some() {
+        return div()
+            .size_full()
+            .min_h_0()
+            .child(confirm_overlay(launcher, palette, cx));
+    }
+    if launcher.local.clipboard_edit.is_some() {
+        return div()
+            .size_full()
+            .min_h_0()
+            .child(editor_overlay(launcher, palette, window, cx));
+    }
     let now = mode.now();
     let rows: Vec<ClipboardRow> = mode.visible_rows().cloned().collect();
     let selected_id = mode.selected().map(|row| row.id);
     let preview = mode.preview().cloned();
     let filter = mode.type_filter();
-    let empty_hint = match filter {
-        ClipboardTypeFilter::All => "Copy something in another application to start history.",
-        ClipboardTypeFilter::Text => "No text entries yet.",
-        ClipboardTypeFilter::Link => "No HTTP(S) link entries yet.",
-        ClipboardTypeFilter::Image => "No compatible image entries yet.",
-        ClipboardTypeFilter::Files => "No local file selections yet.",
-    };
+    let empty_hint = filter.empty_hint();
 
     let list = div()
         .id("clipboard-list")
@@ -217,7 +223,11 @@ pub(crate) fn body(
         .children({
             let mut children = Vec::new();
             let mut last_group: Option<String> = None;
+            let mut pinned_ordinal = 0usize;
             for (index, row) in rows.iter().enumerate() {
+                if row.pinned {
+                    pinned_ordinal += 1;
+                }
                 let day = day_label(row.captured_at, now);
                 let group = if row.pinned { "Pinned".to_owned() } else { day };
                 if last_group.as_deref() != Some(group.as_str()) {
@@ -234,12 +244,32 @@ pub(crate) fn body(
                     copied_label(row.captured_at, now)
                 );
                 let row_id = SharedString::from(format!("clipboard-row:{}", row.id));
+                let drag_paths = launcher
+                    .local
+                    .clipboard_drag_paths
+                    .get(&row.id)
+                    .cloned()
+                    .unwrap_or_default();
                 children.push(
                     div()
                         .id(SharedString::from(format!("clipboard-row-wrap:{}", row.id)))
                         .relative()
                         .w_full()
                         .px(px(8.))
+                        // GPUI 0.3 only exposes native file payloads
+                        // (ExternalDragPayload::Files). File and image rows drag
+                        // as files; text rows remain copy/select based until a
+                        // platform-native text drag source is added.
+                        .when(!drag_paths.is_empty(), |el| {
+                            el.on_drag(drag_paths.clone(), |_, _, _, cx| cx.new(|_| DragGhost))
+                                .external_drag_payload(
+                                    |paths: &Vec<(std::path::PathBuf, bool)>, _, _| {
+                                        Some(gpui::ExternalDragPayload::Files(
+                                            gpui::FileDragPaths::new(paths.clone()),
+                                        ))
+                                    },
+                                )
+                        })
                         .when(selected, |el| {
                             el.child(
                                 div()
@@ -301,7 +331,28 @@ pub(crate) fn body(
                                                 ),
                                         )
                                         .when(row.pinned, |el| {
-                                            el.child(icon(Icon::Pin, 13., tokens.accent))
+                                            el.child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(4.))
+                                                    .child(icon(Icon::Pin, 13., tokens.accent))
+                                                    .when(pinned_ordinal <= 9, |el| {
+                                                        el.child(
+                                                            div()
+                                                                .px(px(4.))
+                                                                .rounded(px(5.))
+                                                                .border_1()
+                                                                .border_color(tokens.line_strong)
+                                                                .font_family(visual::MONO)
+                                                                .text_size(px(10.))
+                                                                .text_color(tokens.muted)
+                                                                .child(format!(
+                                                                    "Ctrl+Alt+{pinned_ordinal}"
+                                                                )),
+                                                        )
+                                                    }),
+                                            )
                                         }),
                                 ),
                         )
@@ -324,6 +375,7 @@ pub(crate) fn body(
         .when(!rows.is_empty(), |el| el.child(list));
 
     let preview_node = preview_and_metadata(launcher, preview.as_ref(), tokens, now, window, cx);
+    let _ = launcher.local.clipboard_image_expanded;
 
     let actions: Vec<_> = clipboard_actions(launcher)
         .into_iter()
@@ -375,12 +427,16 @@ fn preview_and_metadata(
                 .w_full()
                 .flex()
                 .flex_col()
-                .child(preview_pane(preview, tokens)),
+                .child(preview_pane(
+                    preview,
+                    tokens,
+                    launcher.local.clipboard_image_expanded,
+                )),
         )
         .child(information(launcher, preview, tokens, now, window, cx))
 }
 
-fn preview_pane(preview: Option<&ClipboardPreview>, tokens: Tokens) -> Div {
+fn preview_pane(preview: Option<&ClipboardPreview>, tokens: Tokens, expanded_image: bool) -> Div {
     let Some(preview) = preview else {
         return div()
             .flex_1()
@@ -396,7 +452,131 @@ fn preview_pane(preview: Option<&ClipboardPreview>, tokens: Tokens) -> Div {
             );
     };
     let content: AnyElement = match preview.kind {
-        ClipboardKind::Text | ClipboardKind::Files => div()
+        ClipboardKind::Color => {
+            let color = preview.color.unwrap_or(ansa_clipboard::RgbaColor {
+                red: 0,
+                green: 0,
+                blue: 0,
+                alpha: 255,
+            });
+            let packed = ((color.red as u32) << 24)
+                | ((color.green as u32) << 16)
+                | ((color.blue as u32) << 8)
+                | u32::from(color.alpha);
+            div()
+                .id("clipboard-color-preview")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(14.))
+                .p(px(20.))
+                .child(
+                    div()
+                        .w(px(180.))
+                        .h(px(180.))
+                        .rounded(px(20.))
+                        .border_1()
+                        .border_color(tokens.line_strong)
+                        .bg(gpui::rgba(packed)),
+                )
+                .child(
+                    div()
+                        .font_family(visual::MONO)
+                        .text_size(px(13.))
+                        .text_color(tokens.ink)
+                        .child(color.hex()),
+                )
+                .child(
+                    div()
+                        .font_family(visual::MONO)
+                        .text_size(px(12.))
+                        .text_color(tokens.muted)
+                        .child(preview.text.clone()),
+                )
+                .into_any_element()
+        }
+        ClipboardKind::Files => {
+            if preview.files.is_empty() {
+                div()
+                    .id("clipboard-text-preview")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .p(px(20.))
+                    .font_family(visual::MONO)
+                    .text_size(px(13.))
+                    .line_height(px(21.))
+                    .text_color(tokens.ink)
+                    .child(preview.text.clone())
+                    .into_any_element()
+            } else {
+                div()
+                    .id("clipboard-files-preview")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .p(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .children(preview.files.iter().map(|file| {
+                        div()
+                            .w_full()
+                            .rounded(px(10.))
+                            .border_1()
+                            .border_color(tokens.line)
+                            .bg(tokens.surface)
+                            .px(px(10.))
+                            .py(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .px(px(6.))
+                                    .py(px(2.))
+                                    .rounded(px(6.))
+                                    .bg(tokens.raised)
+                                    .font_family(visual::MONO)
+                                    .text_size(px(10.5))
+                                    .text_color(tokens.muted)
+                                    .child(file.kind),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .font_family(visual::MONO)
+                                            .text_size(px(12.))
+                                            .text_color(tokens.ink)
+                                            .child(file.path.clone()),
+                                    )
+                                    .when(!file.exists, |el| {
+                                        el.child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(tokens.accent)
+                                                .child("File is no longer available"),
+                                        )
+                                    }),
+                            )
+                    }))
+                    .into_any_element()
+            }
+        }
+        ClipboardKind::Text | ClipboardKind::Email => div()
             .id("clipboard-text-preview")
             .flex_1()
             .min_h_0()
@@ -468,8 +648,8 @@ fn preview_pane(preview: Option<&ClipboardPreview>, tokens: Tokens) -> Div {
         ClipboardKind::Image => {
             let content = match &preview.image {
                 ImagePreview::Ready(image) => img(image.clone())
-                    .max_w(px(440.))
-                    .max_h(px(230.))
+                    .max_w(px(if expanded_image { 900. } else { 440. }))
+                    .max_h(px(if expanded_image { 520. } else { 230. }))
                     .object_fit(ObjectFit::Contain)
                     .rounded(px(12.))
                     .into_any_element(),
@@ -728,6 +908,206 @@ fn information(
             )
         })
         .children(rows)
+        .into_any_element()
+}
+
+fn confirm_overlay(
+    launcher: &Launcher,
+    palette: Palette,
+    cx: &mut Context<Launcher>,
+) -> AnyElement {
+    let tokens = Tokens::new(palette);
+    let Some(kind) = launcher.local.clipboard_confirm else {
+        return div().into_any_element();
+    };
+    let (title, detail, confirm_label) = match kind {
+        crate::feature_mode::ClipboardConfirm::ClearHistory => (
+            "Clear clipboard history?",
+            "Removes every unpinned entry. Pinned entries and their order are kept.",
+            "Clear History",
+        ),
+        crate::feature_mode::ClipboardConfirm::DeleteAll => (
+            "Delete all clipboard entries?",
+            "Removes every entry, including pinned entries, and their encrypted payloads.",
+            "Delete All",
+        ),
+    };
+    div()
+        .id("clipboard-confirm-overlay")
+        .size_full()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(tokens.bg.opacity(0.72))
+        .occlude()
+        .child(
+            div()
+                .w(px(420.))
+                .rounded(px(18.))
+                .border_1()
+                .border_color(tokens.line_strong)
+                .bg(tokens.surface)
+                .p(px(22.))
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(px(17.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(tokens.ink)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(20.))
+                        .text_color(tokens.muted)
+                        .child(detail),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(
+                            crate::launcher_view::control("clipboard-confirm-cancel", palette, cx)
+                                .h(px(32.))
+                                .px(px(12.))
+                                .rounded(px(10.))
+                                .cursor_pointer()
+                                .child("Cancel (Esc)")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_clipboard_action(false, cx);
+                                })),
+                        )
+                        .child(
+                            crate::launcher_view::control("clipboard-confirm-ok", palette, cx)
+                                .h(px(32.))
+                                .px(px(12.))
+                                .rounded(px(10.))
+                                .cursor_pointer()
+                                .child(format!("{confirm_label} (Enter)"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_clipboard_action(true, cx);
+                                })),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
+fn editor_overlay(
+    launcher: &Launcher,
+    palette: Palette,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+) -> AnyElement {
+    let _ = window;
+    let tokens = Tokens::new(palette);
+    let text = launcher.clipboard_edit_text(cx);
+    let count = text.chars().count();
+    let limit = ansa_clipboard::MAX_EDIT_TEXT_CHARS;
+    let error = launcher
+        .local
+        .clipboard_edit
+        .as_ref()
+        .and_then(|edit| edit.error.clone());
+    let input = launcher.form_inputs.get(6).cloned();
+    div()
+        .id("clipboard-editor")
+        .key_context("Launcher")
+        .size_full()
+        .flex()
+        .flex_col()
+        .p(px(20.))
+        .gap(px(12.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(17.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(tokens.ink)
+                        .child("Edit Clipboard Entry"),
+                )
+                .child(
+                    div()
+                        .font_family(visual::MONO)
+                        .text_size(px(11.5))
+                        .text_color(if count > limit {
+                            tokens.accent
+                        } else {
+                            tokens.muted
+                        })
+                        .child(format!("{count} / {limit} characters")),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(tokens.line_strong)
+                .bg(tokens.bg)
+                .p(px(8.))
+                .when_some(input, |el, input| el.child(input)),
+        )
+        .when_some(error, |el, error| {
+            el.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(tokens.accent)
+                    .child(error),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .font_family(visual::MONO)
+                        .text_size(px(11.5))
+                        .text_color(tokens.faint)
+                        .child("Enter newline  ·  Ctrl+Enter save  ·  Esc cancel"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            crate::launcher_view::control("clipboard-edit-cancel", palette, cx)
+                                .h(px(32.))
+                                .px(px(12.))
+                                .rounded(px(10.))
+                                .cursor_pointer()
+                                .child("Cancel")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.cancel_clipboard_editor(window, cx);
+                                })),
+                        )
+                        .child(
+                            crate::launcher_view::control("clipboard-edit-save", palette, cx)
+                                .h(px(32.))
+                                .px(px(12.))
+                                .rounded(px(10.))
+                                .cursor_pointer()
+                                .child("Save (Ctrl+Enter)")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_clipboard_editor(window, cx);
+                                })),
+                        ),
+                ),
+        )
         .into_any_element()
 }
 
