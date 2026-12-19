@@ -38,6 +38,11 @@
 
 use ansa_clipboard::{InsertionHost, InsertionTarget};
 
+#[cfg(target_os = "linux")]
+mod linux_host;
+#[cfg(target_os = "macos")]
+mod macos_host;
+
 pub use ansa_clipboard::{
     ClipboardContent, ClipboardOwner, FocusOutcome, HostFailure, InsertionConfig,
     InsertionEvidence, InsertionOutcome, InsertionPolicy, ObservedTarget, PasteAttempt,
@@ -56,7 +61,15 @@ pub fn system_insertion_host() -> Box<dyn InsertionHost> {
     {
         ansa_platform_windows::system_insertion_host()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Box::new(macos_host::MacInsertionHost::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(linux_host::LinuxInsertionHost::new())
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         Box::new(UnsupportedInsertionHost)
     }
@@ -85,7 +98,17 @@ pub fn capture_insertion_target(
             &focus, generation,
         ))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = excluded_window;
+        macos_host::capture_target(generation)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = excluded_window;
+        linux_host::capture_target(generation)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (excluded_window, generation);
         None
@@ -93,11 +116,11 @@ pub fn capture_insertion_target(
 }
 
 /// Explicitly unsupported host for macOS/Linux (and any other desktop).
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 #[derive(Debug)]
 struct UnsupportedInsertionHost;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 impl InsertionHost for UnsupportedInsertionHost {
     fn write_clipboard(&mut self, _content: &ClipboardContent) -> Result<u64, HostFailure> {
         Err(HostFailure::Unsupported)
@@ -170,7 +193,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     #[test]
     fn non_windows_host_is_explicitly_unsupported() {
         let mut host = system_insertion_host();

@@ -22,9 +22,9 @@
 //! * `ImmGetContext`/`ImmGetOpenStatus` are best-effort. A null context (for
 //!   example another process's window) is treated as "no composition
 //!   observed", not as proof that no IME is active.
-//! * The clipboard is written with a null owner window. Ownership is therefore
-//!   inferred from the observed sequence number when Windows reports no owner
-//!   window.
+//! * The clipboard is written with the configured launcher owner window when
+//!   available; otherwise ownership is inferred from the observed sequence
+//!   number when Windows reports no owner window.
 //! * Input injection can be blocked by UIPI or the foreground lock even after
 //!   every check passes. A failed `SendInput` is reported as `Failed` and the
 //!   transaction falls back to the copy.
@@ -61,6 +61,10 @@ pub const MAX_OPEN_ATTEMPTS: u32 = 12;
 
 /// Delay between `OpenClipboard` attempts.
 pub const OPEN_RETRY_DELAY_MS: u64 = 10;
+
+/// Bounded polling after `SetForegroundWindow` reports success.
+const FOREGROUND_POLL_ATTEMPTS: u32 = 100;
+const FOREGROUND_POLL_DELAY_MS: u64 = 5;
 
 const CF_UNICODETEXT: u32 = 13;
 const GMEM_MOVEABLE: u32 = 0x0002;
@@ -378,11 +382,19 @@ impl InsertionHost for WindowsInsertionHost {
             }
         };
         let written = write_units(&units);
-        // Read the sequence while the clipboard is still open: no other process
-        // can take ownership until CloseClipboard, so this value is ours. Reading
-        // after the close could race a concurrent copy and misattribute it.
-        let sequence = self.clipboard_sequence();
+        let pre_close_sequence = self.clipboard_sequence();
         drop(guard);
+        // Windows clipboard listeners/history helpers can touch the offer
+        // synchronously during CloseClipboard, advancing the sequence while the
+        // clipboard owner remains our window. Read the post-close sequence so
+        // the checked transaction does not report a false conflict; ownership
+        // is still verified explicitly by the transaction before input.
+        let post_close_sequence = self.clipboard_sequence();
+        let sequence = if post_close_sequence == 0 {
+            pre_close_sequence
+        } else {
+            post_close_sequence
+        };
         wipe_units(&mut units);
         written?;
         self.last_write_sequence = Some(sequence);
@@ -450,6 +462,8 @@ impl InsertionHost for WindowsInsertionHost {
         };
         // SAFETY: GetForegroundWindow has no preconditions.
         let foreground = unsafe { GetForegroundWindow() } == window;
+        let secure_input = secure_input_active();
+        let ime = ime_composing(window);
         Ok(ObservedTarget {
             exists: true,
             process_id,
@@ -458,8 +472,8 @@ impl InsertionHost for WindowsInsertionHost {
             window_thread_id: thread_id,
             generation: target.generation,
             permission,
-            secure_input: secure_input_active(),
-            ime_composing: ime_composing(window),
+            secure_input,
+            ime_composing: ime,
             foreground,
         })
     }
@@ -486,8 +500,17 @@ impl InsertionHost for WindowsInsertionHost {
         if unsafe { SetForegroundWindow(window) } == 0 {
             return FocusOutcome::Denied;
         }
-        // SAFETY: GetForegroundWindow has no preconditions.
-        if unsafe { GetForegroundWindow() } == window {
+        // Activation is handed off asynchronously: while the previously
+        // foreground window deactivates (for example when the launcher hides
+        // itself on focus loss), GetForegroundWindow can briefly report null
+        // even though SetForegroundWindow accepted the request. Poll for a
+        // short bounded interval and require the actual target to be observed.
+        if wait_for_foreground(
+            // SAFETY: GetForegroundWindow has no preconditions.
+            || unsafe { GetForegroundWindow() } == window,
+            FOREGROUND_POLL_ATTEMPTS,
+            Duration::from_millis(FOREGROUND_POLL_DELAY_MS),
+        ) {
             FocusOutcome::Granted
         } else {
             FocusOutcome::Denied
@@ -750,11 +773,12 @@ fn token_integrity_level(token: *mut c_void) -> Option<u32> {
     Some(unsafe { *rid_pointer })
 }
 
-/// Whether the input desktop is the normal interactive desktop.
+/// Whether the input desktop is a secure (non-default) desktop.
 ///
-/// `OpenInputDesktop` fails during a secure desktop transition. A successful
-/// open still has to report the default desktop name; any other name (for
-/// example `Winlogon`) is treated as a secure-input boundary.
+/// `OpenInputDesktop` fails during a secure-desktop transition; that condition
+/// is treated as active. A successful open still has to report the default
+/// desktop name; any other name (for example `Winlogon`) is treated as a
+/// secure-input boundary.
 fn secure_input_active() -> bool {
     // SAFETY: the call takes plain flags and returns a borrowed desktop handle
     // or null.
@@ -782,7 +806,7 @@ fn secure_input_active() -> bool {
     if !queried {
         return true;
     }
-    desktop_name_is_default(&name)
+    desktop_name_is_secure(&name)
 }
 
 fn desktop_name_is_default(name: &[u16]) -> bool {
@@ -791,6 +815,25 @@ fn desktop_name_is_default(name: &[u16]) -> bool {
         .position(|unit| *unit == 0)
         .unwrap_or(name.len());
     String::from_utf16_lossy(&name[..end]).eq_ignore_ascii_case("Default")
+}
+
+fn desktop_name_is_secure(name: &[u16]) -> bool {
+    !desktop_name_is_default(name)
+}
+
+/// Poll a bounded number of times until `observed` reports the target is
+/// actually foreground. Used after a successful `SetForegroundWindow` request
+/// whose activation handoff can be asynchronous.
+fn wait_for_foreground(mut observed: impl FnMut() -> bool, attempts: u32, delay: Duration) -> bool {
+    for attempt in 0..attempts {
+        if observed() {
+            return true;
+        }
+        if attempt + 1 < attempts {
+            std::thread::sleep(delay);
+        }
+    }
+    false
 }
 
 fn ime_composing(window: *mut c_void) -> bool {
@@ -906,11 +949,30 @@ mod tests {
             name[index] = unit;
         }
         assert!(desktop_name_is_default(&name));
+        assert!(!desktop_name_is_secure(&name));
         for (index, unit) in "Winlogon".encode_utf16().enumerate() {
             name[index] = unit;
         }
         assert!(!desktop_name_is_default(&name));
-        assert!(!desktop_name_is_default(&[0u16; 4]));
+        assert!(desktop_name_is_secure(&name));
+        assert!(desktop_name_is_secure(&[0u16; 4]));
+    }
+
+    #[test]
+    fn foreground_poll_tolerates_a_transient_handoff_and_is_bounded() {
+        let mut samples = [false, false, true].into_iter();
+        assert!(wait_for_foreground(
+            || samples.next().unwrap_or(false),
+            5,
+            Duration::ZERO
+        ));
+
+        let mut samples = [false, false, false].into_iter();
+        assert!(!wait_for_foreground(
+            || samples.next().unwrap_or(false),
+            3,
+            Duration::ZERO
+        ));
     }
 
     #[test]

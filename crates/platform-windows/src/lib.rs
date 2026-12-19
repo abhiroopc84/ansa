@@ -51,6 +51,8 @@ use std::path::Path;
 
 mod focus;
 #[cfg(windows)]
+mod foreground;
+#[cfg(windows)]
 mod hotkey;
 #[cfg(windows)]
 mod icons;
@@ -90,6 +92,8 @@ pub use focus::{
     capture_foreground_target, dismiss_launcher, launcher_is_foreground, FocusRestoreOutcome,
     FocusTarget,
 };
+#[cfg(windows)]
+pub use foreground::foreground_application;
 #[cfg(windows)]
 pub use grab::{GrabEvent, KeyGrab};
 #[cfg(windows)]

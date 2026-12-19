@@ -23,6 +23,7 @@
 #![deny(unsafe_code)]
 #![deny(missing_debug_implementations)]
 
+pub mod foreground;
 pub mod host_lifecycle;
 pub mod hotkey;
 pub mod insertion;
