@@ -114,19 +114,7 @@ pub use types::{
     AppEntry, CapabilityStatus, HostCapabilities, IconCacheEntry, LaunchOutcome, Platform,
 };
 #[cfg(windows)]
-mod glass_backdrop;
-#[cfg(windows)]
-pub use glass_backdrop::{
-    available as glass_backdrop_available, destroy as glass_backdrop_destroy,
-    prepare as glass_backdrop_prepare, set_enabled as set_glass_backdrop,
-    sync as sync_glass_backdrop,
-};
-#[cfg(windows)]
-pub use visibility::{
-    glass_support, make_launcher_frameless, place_launcher, resize_launcher_height,
-    set_launcher_shadow_enabled, set_launcher_taskbar_mode, set_launcher_topmost,
-    set_launcher_visible, LAUNCHER_CAPTURE_CORNER_RADIUS, LAUNCHER_SHADOW_INSET,
-};
+pub use visibility::set_launcher_visible;
 #[cfg(windows)]
 pub use watch::{
     default_watch_roots, CatalogDelta, CatalogPoll, CatalogWatcher, DEFAULT_WATCH_INTERVAL,
