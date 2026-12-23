@@ -2,7 +2,7 @@
 //!
 //! Calculator routing is deliberately delegated to the public
 //! [`ansa_core::query::route_query`] entry point. The trigger is therefore the
-//! same one the core and GPUI already use: an explicit `=` prefix, or a
+//! same one the core and Rune UI already use: an explicit `=` prefix, or a
 //! digit-containing string made only of whitespace and `+ - * / ( ) .`.
 //! Application names such as `7-Zip` and `1Password` are never swallowed.
 

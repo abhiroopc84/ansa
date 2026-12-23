@@ -1,9 +1,9 @@
 //! A reproducible microbenchmark of the launcher's provider search path.
 //!
-//! This measures the same calls the GPUI shell makes on every text change:
+//! This measures the same calls the Rune UI makes on every text change:
 //! `Engine::set_query` -> `FeatureRegistry::search_with` (catalog provider) ->
 //! `Engine::apply_batch` -> the first `Engine::results()` read. It excludes
-//! GPUI rendering and physical input/display latency.
+//! Rune rendering and physical input/display latency.
 //!
 //! Run:
 //! `cargo run --release --locked --offline -p ansa-alpha --example provider_bench`
@@ -107,7 +107,7 @@ fn main() {
             "set_query + provider merge + engine batch (microseconds): p50={p50} p95={p95} p99={p99}"
         );
         println!(
-            "Not physical input latency, frame time, filesystem search or display latency; excludes GPUI rendering."
+            "Not physical input latency, frame time, filesystem search or display latency; excludes Rune rendering."
         );
     }
 

@@ -1,7 +1,7 @@
 //! Renderer-independent first-run onboarding for Ansa.
 //!
 //! The crate models the Welcome → Shortcut → TryLaunch → Integrations → Done
-//! journey without GPUI, platform calls, accounts or network access:
+//! journey without the Rune UI, platform calls, accounts or network access:
 //!
 //! * [`Onboarding`] owns progress, skip warnings and persistence.
 //! * [`Shortcut`] normalizes chords; [`ShortcutProbe`] reports whether the host

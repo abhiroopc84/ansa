@@ -2,7 +2,7 @@
 //!
 //! [`FeatureRegistry`] is the single place where feature crates register
 //! searchable providers and command handlers. It is deliberately independent
-//! of GPUI and of storage so the same composition works for the desktop, CLI
+//! of the Rune UI and of storage so the same composition works for the desktop, CLI
 //! diagnostics and headless tests.
 //!
 //! # Frozen interfaces
