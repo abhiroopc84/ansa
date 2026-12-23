@@ -1,7 +1,7 @@
 # Brand assets
 
 The mark is the `>>` glyph of **Micro 5**, the pixel typeface already bundled for
-the launcher's wordmark (`crates/ui-gpui/assets/fonts/Micro5-Regular.ttf`, SIL Open
+the launcher's wordmark (`crates/ui-rune/assets/fonts/Micro5-Regular.ttf`, SIL Open
 Font License 1.1). It is what the app paints via `visual::logo_mark`, so the icon
 and the in-window wordmark are the same drawing rather than two interpretations.
 
@@ -57,8 +57,8 @@ browser; the checked-in PNG is the output. Keep the SVG as the source.
 ## Licensing
 
 The mark is set in Micro 5, which is licensed under the SIL Open Font License 1.1
-(see `crates/ui-gpui/assets/fonts/OFL.txt`). The OFL permits embedding and
+(see `crates/ui-rune/assets/fonts/OFL.txt`). The OFL permits embedding and
 rendering, including in logos; the reserved font name applies to modified *font*
 files, not to artwork drawn with the font. Attribution lives in
 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) and
-[`crates/ui-gpui/assets/fonts/README.md`](../../crates/ui-gpui/assets/fonts/README.md).
+[`crates/ui-rune/assets/fonts/README.md`](../../crates/ui-rune/assets/fonts/README.md).
