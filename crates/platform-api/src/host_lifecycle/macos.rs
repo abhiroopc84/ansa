@@ -1,4 +1,4 @@
-//! Borrow the GPUI NSView on the AppKit thread.
+//! Borrow the native NSView on the AppKit thread.
 
 use super::{PositionOutcome, WorkArea};
 use objc2::MainThreadMarker;
