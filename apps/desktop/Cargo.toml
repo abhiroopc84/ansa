@@ -5,4 +5,4 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ansa-ui-gpui = { path = "../../crates/ui-gpui" }
+ansa-ui-rune = { path = "../../crates/ui-rune" }

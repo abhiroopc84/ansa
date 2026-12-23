@@ -8,8 +8,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() -> std::process::ExitCode {
-    ansa_ui_gpui::attach_console();
-    match ansa_ui_gpui::run() {
+    ansa_ui_rune::attach_console();
+    match ansa_ui_rune::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

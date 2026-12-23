@@ -13,14 +13,19 @@
 //! because `scripts/release/package.ps1` verifies the version resource of the
 //! artifact it stages.
 //!
-//! GPUI already embeds the application manifest (PerMonitorV2 DPI awareness),
-//! so this build script deliberately adds no second `RT_MANIFEST` resource.
+//! Rune embeds the application manifest (PerMonitorV2 DPI awareness), so this
+//! build script deliberately adds no second `RT_MANIFEST` resource.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // Rune's transparent DirectComposition window setup recurses through adapter fallback in
+        // debug builds; Windows' default 1 MiB main-thread stack is too small for it.
+        println!("cargo:rustc-link-arg-bins=/STACK:16777216");
+    }
     println!("cargo:rerun-if-env-changed=ANSA_RC");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

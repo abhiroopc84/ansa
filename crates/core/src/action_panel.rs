@@ -40,6 +40,15 @@ pub enum ActionId {
     DuplicateWindowCommand,
     /// Opens general Window Management preferences.
     WindowManagementSettings,
+    EditClipboard,
+    ToggleClipboardPin,
+    DeleteClipboard,
+    EditSnippet,
+    DuplicateSnippet,
+    DeleteSnippet,
+    DuplicateScript,
+    DeleteScript,
+    WindowAction(u8),
 }
 
 /// The engine state a panel was opened against.
