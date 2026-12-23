@@ -1,0 +1,3878 @@
+//! Main launcher window view: Liquid Glass shell, home, results, feature
+//! surfaces, forms, overlays and the first-run setup card.
+
+use ansa_core::action_panel::PanelTarget;
+use ansa_domain::{Command, CommandKind};
+use rune::{
+    Color, Cursor, Cx, El, MaterialParams, ScrollSpec, SurfaceFit, SystemMaterial, TextStyle, Tx,
+    col, el, icon, row, spacer, text, text_input,
+};
+
+use crate::Launcher;
+use crate::features::{FeatureKind, FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS, quote_arguments};
+use crate::icons::Icon;
+use crate::setup::{step_body, step_title};
+use crate::theme::{
+    self, CAPTURE_CORNER_RADIUS, CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, CORNER_RADIUS,
+    FLOATING_FOOTER_FADE, FLOATING_FOOTER_INSET, HEADER_HEIGHT, KEYCAP_RADIUS, MODAL_RADIUS,
+    QUICKBAR_HEIGHT, ROW_HEIGHT, ROW_RADIUS, SHELL_MARGIN, Theme, WIDTH,
+};
+use crate::views::clipboard::{
+    ClipboardKind, ClipboardMode, ClipboardStatus, ClipboardTypeFilter, ImagePreview, LinkPreview,
+    LinkPreviewStatus,
+};
+use crate::views::scripts::{ConsoleStream, ScriptsMode};
+use crate::views::snippets::SnippetMode;
+
+fn sans(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight)
+}
+
+fn mono(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight).mono()
+}
+
+fn logo_style(size: f32) -> TextStyle {
+    TextStyle::new(size, 400.0)
+        .family(rune::Family::Named("Micro 5"))
+        .lh(34.0)
+}
+
+/// Upper bound on rendered search result rows. Short single-character queries can
+/// match hundreds of commands; building every row would visibly stall the first keystroke.
+pub(crate) const MAX_SEARCH_RESULTS: usize = 24;
+
+fn keycap(label: &str, t: Theme) -> El {
+    row()
+        .h(20.0)
+        .min_w(20.0)
+        .px(5.0)
+        .center()
+        .radius(KEYCAP_RADIUS)
+        .fill(t.tile)
+        .border(1.0, t.border)
+        .child(text(label).font(mono(10.0, 500.0)).color(t.muted_text))
+}
+
+fn ghost_button<F>(key: &'static str, label: &'static str, t: Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hit()
+        .h(28.0)
+        .px(11.0)
+        .center()
+        .gap(5.0)
+        .radius(CONTROL_RADIUS)
+        .fill(t.tile)
+        .border(1.0, t.border)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(text(label).font(sans(12.0, 550.0)).color(t.text))
+}
+
+fn action_button<F>(
+    key: &'static str,
+    label: impl Into<String>,
+    t: Theme,
+    primary: bool,
+    f: F,
+) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    let label = label.into();
+    let fill = if primary { t.accent } else { t.tile };
+    let ink = if primary { t.on_accent } else { t.text };
+    let border = if primary { CLEAR } else { t.border };
+    row()
+        .key(key)
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .hit()
+        .h(30.0)
+        .px(12.0)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .fill(fill)
+        .border(1.0, border)
+        .hover(if primary { t.accent_strong } else { t.hover })
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(text(label).font(sans(12.0, 600.0)).color(ink))
+}
+
+fn icon_button<F>(key: &'static str, label: &'static str, glyph: Icon, t: Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    el().key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+        .hit()
+        .size(30.0, 30.0)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .fill(CLEAR)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(icon(glyph.rune(), 16.0).color(t.muted_text))
+}
+
+fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool) -> El {
+    el().size(size, size)
+        .center()
+        .radius((size * 0.28).clamp(7.0, 11.0))
+        .fill(if selected { t.text.alpha(0.10) } else { t.tile })
+        .border(
+            1.0,
+            if selected {
+                t.text.alpha(0.18)
+            } else {
+                t.border
+            },
+        )
+        .child(
+            icon(glyph.rune(), (size * 0.56).round()).color(if selected {
+                t.text
+            } else {
+                t.muted_text
+            }),
+        )
+}
+
+fn layout_region_tile(
+    region: ansa_platform_api::window::management::Region,
+    size: f32,
+    t: &Theme,
+) -> El {
+    let [x, y, w, h] = region.normalized();
+    let frame_w = (size * 0.68).round();
+    let frame_h = (size * 0.52).round();
+    let inset = 2.0;
+    let area_w = (frame_w - 2.0 * inset).max(1.0);
+    let area_h = (frame_h - 2.0 * inset).max(1.0);
+    let rx = inset + area_w * x;
+    let ry = inset + area_h * y;
+    let rw = (area_w * w).clamp(2.5, area_w);
+    let rh = (area_h * h).clamp(2.5, area_h);
+    el().size(size, size)
+        .center()
+        .radius((size * 0.28).clamp(7.0, 11.0))
+        .fill(t.tile)
+        .border(1.0, t.border)
+        .child(
+            el().size(frame_w, frame_h)
+                .radius(3.5)
+                .border(1.0, t.border_strong)
+                .child(
+                    el().pin(Some(rx), Some(ry), None, None)
+                        .w(rw)
+                        .h(rh)
+                        .radius(2.0)
+                        .fill(t.text.alpha(0.80)),
+                ),
+        )
+}
+
+fn window_layout_preview(
+    region: ansa_platform_api::window::management::Region,
+    width: f32,
+    t: &Theme,
+) -> El {
+    let height = (width * 0.62).max(96.0);
+    let pad = 18.0;
+    let [x, y, w, h] = region.normalized();
+    let area_w = width - 2.0 * pad;
+    let area_h = height - 2.0 * pad;
+    col()
+        .w(width)
+        .h(height)
+        .radius(CARD_RADIUS)
+        .fill(t.surface)
+        .border(1.0, t.border)
+        .child(
+            el().pin(Some(pad + area_w * x), Some(pad + area_h * y), None, None)
+                .w((area_w * w).max(12.0))
+                .h((area_h * h).max(10.0))
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .fill(t.selected(true))
+                .border(1.0, t.border_strong)
+                .child(
+                    col().w_full().h_full().child(
+                        row()
+                            .w_full()
+                            .h(18.0)
+                            .px(6.0)
+                            .gap(4.0)
+                            .items_center()
+                            .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+                            .border_layout()
+                            .child(el().size(4.0, 4.0).radius(2.0).fill(t.text.alpha(0.75)))
+                            .child(el().h(4.0).grow(1.0).radius(2.0).fill(t.text.alpha(0.25))),
+                    ),
+                ),
+        )
+}
+
+fn window_toggle_control(on: bool, t: &Theme) -> El {
+    let track = row()
+        .size(34.0, 19.0)
+        .padding(2.0)
+        .radius(10.0)
+        .fill(if on { t.accent } else { t.surface_raised })
+        .items_center();
+    let track = if on {
+        track.justify_end()
+    } else {
+        track.justify_start()
+    };
+    track.child(
+        el().size(15.0, 15.0)
+            .radius(8.0)
+            .fill(if on { t.on_accent } else { t.muted_text }),
+    )
+}
+
+fn window_toggle_row<F>(key: String, label: &str, on: bool, t: &Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    row()
+        .key(key)
+        .role("switch")
+        .label(label.to_owned())
+        .checked(on)
+        .focusable(true)
+        .hit()
+        .w_full()
+        .h(38.0)
+        .px(10.0)
+        .gap(10.0)
+        .items_center()
+        .radius(ROW_RADIUS)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(
+            text(label.to_owned())
+                .font(sans(12.5, 500.0).lh(18.0))
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(window_toggle_control(on, t))
+}
+
+fn native_artwork(
+    s: &Launcher,
+    source: Option<&str>,
+    fallback: Icon,
+    size: f32,
+    t: Theme,
+    selected: bool,
+) -> El {
+    if let Some(source) = source
+        && let Some(pixels) = s.icon_pixels_for(source)
+    {
+        return el()
+            .size(size, size)
+            .center()
+            .radius((size * 0.28).clamp(6.0, 11.0))
+            .fill(t.tile)
+            .border(1.0, t.border)
+            .child(
+                el().size(size * 0.64, size * 0.64)
+                    .pixels_fit(&pixels, SurfaceFit::Fit),
+            );
+    }
+    glyph_tile(fallback, size, t, selected)
+}
+
+fn command_artwork(s: &Launcher, command: &Command, size: f32, t: Theme, selected: bool) -> El {
+    if command.search_role == ansa_domain::SearchRole::WindowManagement {
+        let local = command.id.local();
+        let region = s
+            .window_command_preview(local)
+            .and_then(|operation| operation.preview())
+            .or_else(|| {
+                ansa_platform_api::window::management::command(local)
+                    .and_then(|definition| definition.operation.preview())
+            });
+        if let Some(region) = region {
+            return layout_region_tile(region, size, &t);
+        }
+    }
+    let presentation = crate::result_presentation::command(command);
+    native_artwork(
+        s,
+        s.icon_sources.get(&command.id).map(String::as_str),
+        presentation.glyph,
+        size,
+        t,
+        selected,
+    )
+}
+
+fn selection_fill(t: Theme, glass: bool, selected: bool) -> Color {
+    if selected { t.selected(glass) } else { CLEAR }
+}
+
+fn tint_for(t: Theme, glass: bool) -> Color {
+    t.panel_fill(glass)
+}
+
+fn shell_margin(s: &Launcher) -> f32 {
+    if s.demo && s.demo_shadow_disabled {
+        0.0
+    } else {
+        SHELL_MARGIN
+    }
+}
+
+fn shell_radius(s: &Launcher) -> f32 {
+    if s.demo && s.demo_shadow_disabled {
+        CAPTURE_CORNER_RADIUS
+    } else {
+        CORNER_RADIUS
+    }
+}
+
+/// The root view function for the launcher window.
+pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
+    let t = s.theme();
+    cx.caption_color(t.text);
+    let insets = cx.chrome_insets();
+    let effective_glass = s.glass && !s.opaque_glass && !cx.system_reduced_transparency();
+    let panel_height = s.launcher_height();
+    let content_height = panel_height;
+    let expanded = panel_height > HEADER_HEIGHT + 2.5;
+    let show_floating_actions =
+        expanded && s.local.form.is_none() && s.setup.is_none() && s.detail.is_none();
+
+    let radius = shell_radius(s);
+    let margin = shell_margin(s);
+    let mut panel = col()
+        .key("panel")
+        .w(WIDTH)
+        .h(panel_height)
+        .radius(radius)
+        .continuous_corners()
+        .clip_rounded(radius)
+        .fill(tint_for(t, effective_glass))
+        .border(
+            1.0,
+            if effective_glass {
+                t.glass_rim
+            } else {
+                t.border
+            },
+        );
+
+    if !(s.demo && s.demo_shadow_disabled) {
+        let shadows = t.panel_shadows();
+        for shadow in shadows {
+            panel = panel.box_shadow(shadow);
+        }
+    }
+    if effective_glass {
+        let mut params = MaterialParams::new().saturation(1.25);
+        #[cfg(windows)]
+        {
+            params = params
+                .tint(t.background)
+                .tint_opacity(if t.dark { 0.74 } else { 0.42 })
+                .luminosity_opacity(if t.dark { 0.62 } else { 0.90 });
+        }
+        #[cfg(not(windows))]
+        {
+            params = params.luminosity_opacity(0.58).tint_opacity(0.10);
+        }
+        panel = panel.system_material_with(SystemMaterial::Glass, params);
+    }
+
+    // Header / search row.
+    let mut content = col()
+        .key("shell")
+        .w_full()
+        .h(content_height)
+        .min_h(0.0)
+        .child(header(s, &t, insets));
+    if s.setup.is_none()
+        && s.local.mode.is_none()
+        && s.detail.is_none()
+        && s.local.form.is_none()
+        && s.home.preferences.quick_bar
+        && s.emoji_query.is_none()
+        && s.window.editor.is_none()
+    {
+        content = content.child(quick_bar(s, &t));
+    }
+
+    let body = if let Some(setup) = &s.setup {
+        setup_card(s, setup, &t)
+    } else if let Some(detail) = &s.detail {
+        detail_panel(detail, &t)
+    } else if let Some(editor) = s.window.editor.as_ref() {
+        window_editor_view(s, editor, &t)
+    } else if s.local.form.is_some() {
+        form_view(s, &t)
+    } else if let Some(mode) = s.local.mode.as_ref() {
+        feature_surface(s, mode, &t)
+    } else if s.emoji_query.is_some() {
+        emoji_view(s, &t)
+    } else {
+        root_surface(s, &t)
+    };
+    let mut body_slot = col().key("body-slot").w_full().grow(1.0).min_h(0.0);
+    if show_floating_actions {
+        body_slot = body_slot.clip_fade(0.0, 0.0, 0.0, FLOATING_FOOTER_FADE);
+    }
+    content = content.child(body_slot.child(body));
+
+    panel = panel.child(content);
+
+    // Floating footer buttons over the fading content.
+    if show_floating_actions {
+        panel = panel.child(floating_search(s, &t));
+        panel = panel.child(floating_actions(s, &t));
+    }
+
+    // Overlays anchored inside the panel.
+    if let Some(panel_state) = &s.panel {
+        panel = panel.child(action_panel(s, panel_state, &t));
+    }
+    if s.local.clipboard_edit.is_some() {
+        panel = panel.child(clipboard_editor(s, &t));
+    }
+    if s.local.clipboard_confirm.is_some() {
+        panel = panel.child(clipboard_confirm(s, &t));
+    }
+    if s.home.alias_target.is_some() {
+        panel = panel.child(alias_editor(s, &t));
+    }
+    if s.local.clipboard_type_open && s.active_feature_kind() == Some(FeatureKind::Clipboard) {
+        panel = panel.child(clipboard_type_menu(s, &t));
+    }
+
+    el().key("root")
+        .w_full()
+        .h_full()
+        .padding(margin)
+        .justify_start()
+        .items_start()
+        .child(panel)
+}
+
+fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
+    let placeholder = if s.setup.is_some() {
+        "Setup"
+    } else if s.local.form.is_some() {
+        "Editing"
+    } else if let Some(kind) = s.active_feature_kind() {
+        kind.placeholder(
+            s.local
+                .mode
+                .as_ref()
+                .is_some_and(|mode| matches!(mode, FeatureMode::Windows(m) if m.catalog)),
+        )
+    } else {
+        "Search apps, commands, or type = to calculate"
+    };
+    let mut input = text_input(&s.query, sans(17.0, 480.0).lh(26.0))
+        .key("search")
+        .label("Search apps, commands, or calculate")
+        .single_line()
+        .grow(1.0)
+        .h(38.0)
+        .py(6.0)
+        .color(t.text)
+        .placeholder(placeholder, t.muted_text)
+        .on_edit(|s: &mut Launcher| &mut s.query)
+        .on_input_change(|s: &mut Launcher, tx: &mut Tx| s.on_query_changed(tx));
+    if s.setup.is_some()
+        || s.local.mode.is_some()
+        || s.local.form.is_some()
+        || s.local.clipboard_edit.is_some()
+    {
+        input = input.read_only(true);
+    }
+    let leading = if s.active_feature_kind().is_some() {
+        icon_button("header-back", "Back", Icon::Back, *t, |s, tx| {
+            if s.window.editor.is_some() {
+                s.close_window_editor(tx);
+            } else {
+                s.leave_feature(tx);
+            }
+        })
+    } else {
+        el().size(34.0, 34.0).center().child(
+            text("<>")
+                .font(logo_style(36.0))
+                .color(t.text)
+                .text_gradient(rune::Gradient::vertical(
+                    if t.dark { Color::WHITE } else { t.text },
+                    t.muted_text,
+                )),
+        )
+    };
+    let mut bar = row()
+        .key("header")
+        .w_full()
+        .h(HEADER_HEIGHT)
+        .px(16.0)
+        .gap(10.0)
+        .items_center()
+        .window_drag();
+    bar = bar.child(leading);
+    if s.setup.is_none() && s.local.mode.is_none() {
+        bar = bar.child(input);
+    } else if let Some(kind) = s.active_feature_kind() {
+        let catalog = s
+            .local
+            .mode
+            .as_ref()
+            .is_some_and(|mode| matches!(mode, FeatureMode::Windows(mode) if mode.catalog));
+        let mut feature_input = text_input(&s.feature_edit, sans(17.0, 480.0).lh(26.0))
+            .key("feature-search")
+            .label("Search feature")
+            .single_line()
+            .grow(1.0)
+            .h(38.0)
+            .py(6.0)
+            .color(t.text)
+            .placeholder(kind.placeholder(catalog), t.muted_text)
+            .on_edit(|s: &mut Launcher| &mut s.feature_edit)
+            .on_input_change(|s: &mut Launcher, _tx: &mut Tx| {
+                s.on_feature_query_changed();
+            });
+        if s.setup.is_some() || s.local.form.is_some() || s.window.editor.is_some() {
+            feature_input = feature_input.read_only(true);
+        }
+        bar = bar.child(feature_input);
+    } else {
+        bar = bar.child(
+            text(if s.setup.is_some() {
+                "ansa"
+            } else if s.local.form.is_some() {
+                s.local.form.as_ref().map_or("Editing", |form| form.title())
+            } else {
+                "ansa settings"
+            })
+            .font(sans(17.0, 500.0))
+            .color(t.text),
+        );
+        bar = bar.child(spacer());
+    }
+    if s.active_feature_kind() == Some(FeatureKind::Clipboard) {
+        let filter = s
+            .local
+            .mode
+            .as_ref()
+            .and_then(|mode| match mode {
+                FeatureMode::Clipboard(mode) => Some(mode.type_filter()),
+                _ => None,
+            })
+            .unwrap_or(ClipboardTypeFilter::All);
+        bar = bar.child(
+            row()
+                .key("clipboard-type")
+                .role("button")
+                .label("Filter clipboard type")
+                .focusable(true)
+                .hit()
+                .h(30.0)
+                .px(10.0)
+                .gap(6.0)
+                .center()
+                .radius(CONTROL_RADIUS)
+                .fill(if s.local.clipboard_type_open {
+                    t.selected(s.glass)
+                } else {
+                    CLEAR
+                })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(|s: &mut Launcher, _tx: &mut Tx| {
+                    s.local.clipboard_type_open = !s.local.clipboard_type_open;
+                })
+                .child(icon(Icon::Layers.rune(), 14.0).color(t.faint))
+                .child(
+                    text(if filter == ClipboardTypeFilter::All {
+                        "All Types".to_owned()
+                    } else {
+                        filter.label().to_owned()
+                    })
+                    .font(sans(12.0, 500.0))
+                    .color(t.muted_text),
+                )
+                .child(icon(Icon::ChevronDown.rune(), 12.0).color(t.faint)),
+        );
+    }
+    bar = bar.child(icon_button(
+        "header-settings",
+        "Open Settings",
+        Icon::Settings,
+        *t,
+        |s, tx| s.show_settings(tx),
+    ));
+    let _ = insets;
+    bar
+}
+
+fn quick_bar(s: &Launcher, t: &Theme) -> El {
+    let scope = |key: &'static str,
+                 label: &'static str,
+                 hint: &'static str,
+                 active: bool,
+                 f: fn(&mut Launcher, &mut Tx)| {
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .hit()
+            .h(28.0)
+            .px(11.0)
+            .gap(8.0)
+            .center()
+            .radius(CHIP_RADIUS)
+            .fill(if active { t.selected(s.glass) } else { CLEAR })
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+            .child(
+                text(label)
+                    .font(sans(12.5, if active { 600.0 } else { 500.0 }))
+                    .color(if active { t.text } else { t.muted_text }),
+            )
+            .child(text(hint).font(mono(10.0, 450.0)).color(if active {
+                t.muted_text
+            } else {
+                t.faint
+            }))
+    };
+    let active = s.active_feature_kind();
+    let is_calc = matches!(
+        ansa_core::query::route_query(&s.query.text),
+        ansa_core::query::QueryRoute::Calculator(_)
+    );
+    let mut bar = row()
+        .key("quick-bar")
+        .w_full()
+        .h(QUICKBAR_HEIGHT)
+        .px(8.0)
+        .gap(2.0)
+        .items_center();
+    if s.home.preferences.quick_bar_clipboard {
+        bar = bar.child(scope(
+            "quick-clipboard",
+            "Clipboard",
+            "Alt 1",
+            active == Some(FeatureKind::Clipboard),
+            |s, tx| s.enter_feature(FeatureKind::Clipboard, "", tx),
+        ));
+    }
+    if s.home.preferences.quick_bar_calculator {
+        bar = bar.child(scope(
+            "quick-calculator",
+            "Calculator",
+            "Alt 2",
+            is_calc,
+            |s, tx| {
+                if s.active_feature_kind().is_some() {
+                    s.leave_feature(tx);
+                }
+                s.query = rune::TextEdit::new("= ");
+                s.query.focused = true;
+                s.on_query_changed(tx);
+                tx.focus("search", false);
+            },
+        ));
+    }
+    if s.home.preferences.quick_bar_snippets {
+        bar = bar.child(scope(
+            "quick-snippets",
+            "Snippets",
+            "Alt 3",
+            active == Some(FeatureKind::Snippets),
+            |s, tx| s.enter_feature(FeatureKind::Snippets, "", tx),
+        ));
+    }
+    if s.home.preferences.quick_bar_scripts {
+        bar = bar.child(scope(
+            "quick-scripts",
+            "Scripts",
+            "Alt 4",
+            active == Some(FeatureKind::Scripts),
+            |s, tx| s.enter_feature(FeatureKind::Scripts, "", tx),
+        ));
+    }
+    if s.home.preferences.quick_bar_windows {
+        bar = bar.child(scope(
+            "quick-windows",
+            "Windows",
+            "Alt 5",
+            active == Some(FeatureKind::Windows),
+            |s, tx| s.enter_feature(FeatureKind::Windows, "", tx),
+        ));
+    }
+    bar.child(spacer())
+        .child(text("Alt 1–5 scope").font(mono(10.0, 450.0)).color(t.faint))
+}
+
+fn root_surface(s: &Launcher, t: &Theme) -> El {
+    let query = s.query.text.trim();
+    if let ansa_core::query::QueryRoute::Calculator(result) = ansa_core::query::route_query(query) {
+        return calculator_view(query, result, s, t);
+    }
+    if query.is_empty() {
+        return home_view(s, t);
+    }
+    results_view(s, t)
+}
+
+fn split_layout(list: El, right: El, t: &Theme) -> El {
+    row()
+        .key("split")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(
+            el().key("list-pane")
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .grow(6.0)
+                .shrink()
+                .child(list),
+        )
+        .child(el().key("split-divider").w(1.0).h_full().linear_gradient(
+            std::f32::consts::PI,
+            [
+                (0.0, t.border.alpha(0.0)),
+                (0.14, t.border),
+                (0.86, t.border),
+                (1.0, t.border.alpha(0.0)),
+            ],
+        ))
+        .child(
+            el().key("preview-pane")
+                .h_full()
+                .min_h(0.0)
+                .grow(5.0)
+                .shrink()
+                .child(right),
+        )
+}
+
+fn list_shell(children: Vec<El>) -> El {
+    let mut list = col()
+        .key("list")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .padding(8.0)
+        .pb(FLOATING_FOOTER_INSET + 44.0)
+        .gap(2.0);
+    for child in children {
+        list = list.child(child);
+    }
+    list
+}
+
+fn home_view(s: &Launcher, t: &Theme) -> El {
+    let mut rows = Vec::new();
+    for (index, command) in s.home.model.rows.iter().enumerate() {
+        if let Some(heading) = s.home.model.heading_for(index) {
+            rows.push(
+                row()
+                    .key(format!("home-head-{index}"))
+                    .w_full()
+                    .h(28.0)
+                    .px(10.0)
+                    .items_center()
+                    .child(
+                        text(heading.to_owned())
+                            .font(sans(11.5, 550.0))
+                            .color(t.faint),
+                    ),
+            );
+        }
+        let favorite = s
+            .home
+            .history
+            .favorites
+            .iter()
+            .any(|favorite| favorite == command.id.as_str());
+        rows.push(command_row(
+            s,
+            command,
+            index == s.home_selected,
+            favorite,
+            t,
+        ));
+    }
+    if rows.is_empty() {
+        rows.push(empty_state(
+            "No commands yet",
+            "Press Ctrl+, to open Settings or type to search.",
+            t,
+        ));
+    }
+    list_shell(rows)
+}
+
+fn command_row(s: &Launcher, command: &Command, selected: bool, favorite: bool, t: &Theme) -> El {
+    let presentation = crate::result_presentation::command(command);
+    let index = s
+        .home
+        .model
+        .rows
+        .iter()
+        .position(|row| row.id == command.id)
+        .unwrap_or(0);
+    let subtitle = command
+        .subtitle
+        .clone()
+        .filter(|text| !text.trim().is_empty())
+        .filter(|text| !text.eq_ignore_ascii_case(presentation.category));
+    let mut body = row()
+        .key(format!("home-row-{index}"))
+        .role("button")
+        .label(command.title.clone())
+        .focusable(true)
+        .hit()
+        .w_full()
+        .h(46.0)
+        .px(10.0)
+        .gap(11.0)
+        .items_center()
+        .radius(ROW_RADIUS)
+        .fill(selection_fill(*t, s.glass, selected))
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+            s.home_selected = index;
+            let Some(command) = s.home.model.rows.get(index).cloned() else {
+                return;
+            };
+            s.execute_root_command(&command, tx);
+        })
+        .child(command_artwork(s, command, 28.0, *t, selected))
+        .child(
+            col().grow(1.0).min_w(0.0).gap(1.0).justify_center().child(
+                text(command.title.clone())
+                    .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                    .color(t.text)
+                    .truncate(),
+            ),
+        );
+    if let Some(subtitle) = subtitle {
+        body = body.child(
+            text(subtitle)
+                .font(sans(11.0, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .max_w(260.0),
+        );
+    }
+    if favorite {
+        body = body.child(icon(Icon::Pin.rune(), 12.0).color(t.faint).opacity(0.9));
+    }
+    body.child(
+        text(presentation.category.to_ascii_lowercase())
+            .font(mono(10.0, 450.0))
+            .color(t.faint),
+    )
+}
+
+fn results_view(s: &Launcher, t: &Theme) -> El {
+    let cols = col().w_full().h_full().min_h(0.0);
+    let results = s.engine.results();
+    let selected_index = s.engine.selected_index();
+    let mut rows = Vec::new();
+    if results.is_empty() {
+        rows.push(empty_state(
+            "No results",
+            "Try a different word or type = for calculator.",
+            t,
+        ));
+    }
+    for (index, command) in results.iter().take(MAX_SEARCH_RESULTS).enumerate() {
+        let selected = selected_index == Some(index);
+        let presentation = crate::result_presentation::command(command);
+        rows.push(
+            row()
+                .key(format!("result-{index}"))
+                .role("button")
+                .label(command.title.clone())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(ROW_HEIGHT)
+                .px(10.0)
+                .gap(11.0)
+                .items_center()
+                .radius(ROW_RADIUS)
+                .fill(selection_fill(*t, s.glass, selected))
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                    s.engine.select_index(index);
+                    let Some(command) = s.engine.selected().cloned() else {
+                        return;
+                    };
+                    s.execute_root_command(&command, tx);
+                })
+                .child(command_artwork(s, command, 28.0, *t, selected))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .justify_center()
+                        .child(
+                            text(command.title.clone())
+                                .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text(
+                                command
+                                    .subtitle
+                                    .clone()
+                                    .filter(|value| !value.trim().is_empty())
+                                    .unwrap_or_else(|| presentation.category.to_owned()),
+                            )
+                            .font(sans(11.0, 450.0).lh(16.0))
+                            .color(t.muted_text)
+                            .truncate(),
+                        ),
+                )
+                .child(
+                    text(presentation.category.to_ascii_lowercase())
+                        .font(mono(10.0, 500.0))
+                        .color(t.faint),
+                ),
+        );
+    }
+    let preview = match s.engine.selected() {
+        Some(command) => command_preview(s, command, t),
+        None => empty_state("No results", "Nothing matches that query yet.", t),
+    };
+    cols.child(split_layout(list_shell(rows), preview, t))
+}
+
+fn command_preview(s: &Launcher, command: &Command, t: &Theme) -> El {
+    let presentation = crate::result_presentation::command(command);
+    let category = presentation.category.to_lowercase();
+    let mut pane = col()
+        .key("preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(18.0)
+        .gap(12.0);
+    pane = pane.child(
+        row()
+            .w_full()
+            .gap(12.0)
+            .items_center()
+            .child(command_artwork(s, command, 44.0, *t, false))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(
+                        text(command.title.clone())
+                            .font(sans(18.0, 600.0))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        row()
+                            .gap(6.0)
+                            .child(text(category).font(mono(11.0, 500.0)).color(t.muted_text))
+                            .child(text("·").color(t.faint))
+                            .child(
+                                text(presentation.primary.unwrap_or("Open").to_ascii_lowercase())
+                                    .font(mono(11.0, 500.0))
+                                    .color(t.muted_text),
+                            ),
+                    ),
+            ),
+    );
+    if let Some(subtitle) = command
+        .subtitle
+        .as_ref()
+        .filter(|value| !value.trim().is_empty())
+    {
+        pane = pane.child(
+            text(subtitle.clone())
+                .font(sans(13.0, 450.0))
+                .color(t.muted_text)
+                .wrap(),
+        );
+    }
+    match &command.kind {
+        CommandKind::Application { path } => {
+            pane = pane.child(info_row("Path", path, t));
+        }
+        CommandKind::Quicklink { url } => {
+            pane = pane.child(info_row("Target", url, t));
+        }
+        CommandKind::Builtin(ansa_domain::BuiltinCommand::About) => {
+            pane = pane.child(
+                text("Local-first keyboard launcher · Apache-2.0")
+                    .font(sans(12.0, 450.0))
+                    .color(t.muted_text),
+            );
+        }
+        _ => {}
+    }
+    if !command.keywords.is_empty() {
+        let mut chips = row().w_full().gap(6.0).flex_wrap();
+        for keyword in &command.keywords {
+            chips = chips.child(
+                row()
+                    .h(22.0)
+                    .px(8.0)
+                    .center()
+                    .radius(7.0)
+                    .fill(t.tile)
+                    .border(1.0, t.border)
+                    .child(
+                        text(keyword.clone())
+                            .font(mono(10.5, 500.0))
+                            .color(t.muted_text),
+                    ),
+            );
+        }
+        pane = pane.child(chips);
+    }
+    let _ = s;
+    pane
+}
+
+fn info_row(label: &'static str, value: &str, t: &Theme) -> El {
+    row()
+        .w_full()
+        .gap(10.0)
+        .items_center()
+        .child(text(label).font(mono(10.5, 500.0)).color(t.faint).w(72.0))
+        .child(
+            text(value.to_owned())
+                .font(mono(11.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0),
+        )
+}
+
+fn calculator_view(
+    query: &str,
+    result: Result<ansa_core::calculator::CalcResult, ansa_core::calculator::CalcError>,
+    _s: &Launcher,
+    t: &Theme,
+) -> El {
+    let (display, is_error) = match &result {
+        Ok(value) => (value.format(), false),
+        Err(error) => (error.to_string(), true),
+    };
+    let expression = query.trim_start_matches('=').trim().to_owned();
+    col()
+        .key("calculator")
+        .w_full()
+        .h_full()
+        .padding(32.0)
+        .gap(8.0)
+        .justify_center()
+        .child(
+            text(format!("= {expression}"))
+                .font(mono(14.0, 450.0))
+                .color(t.muted_text),
+        )
+        .child(
+            text(display)
+                .font(mono(44.0, 500.0).lh(52.0))
+                .color(if is_error { t.danger } else { t.text }),
+        )
+        .child(
+            text(if is_error {
+                "Check the expression and try again."
+            } else {
+                "Press Enter to copy the result"
+            })
+            .font(sans(12.5, 450.0))
+            .color(t.muted_text),
+        )
+}
+
+fn emoji_view(s: &Launcher, t: &Theme) -> El {
+    let mut pane = col()
+        .key("emoji")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(16.0)
+        .gap(10.0);
+    pane = pane.child(
+        row()
+            .w_full()
+            .items_center()
+            .gap(8.0)
+            .child(icon(Icon::Search.rune(), 16.0).color(t.muted_text))
+            .child(
+                text(format!("emoji · {} result(s)", s.emoji_results.len()))
+                    .font(sans(13.0, 550.0))
+                    .color(t.text),
+            )
+            .child(spacer())
+            .child(
+                text("Enter copies · Esc clears")
+                    .font(mono(10.5, 500.0))
+                    .color(t.faint),
+            ),
+    );
+    if let Some(error) = &s.emoji_error {
+        pane = pane.child(text(error.clone()).font(sans(12.0, 450.0)).color(t.danger));
+    }
+    let mut grid_flex = row().w_full().grow(1.0).min_h(0.0).gap(6.0).flex_wrap();
+    for (index, hit) in s.emoji_results.iter().enumerate() {
+        let selected = index == s.emoji_selected;
+        grid_flex = grid_flex.child(
+            col()
+                .key(format!("emoji-{index}"))
+                .role("button")
+                .label(hit.accessible_name.clone())
+                .focusable(true)
+                .hit()
+                .w(82.0)
+                .h(70.0)
+                .center()
+                .gap(3.0)
+                .radius(12.0)
+                .fill(selection_fill(*t, s.glass, selected))
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+                    s.emoji_selected = index;
+                })
+                .child(
+                    text(hit.grapheme.clone())
+                        .font(sans(26.0, 450.0))
+                        .color(t.text),
+                )
+                .child(
+                    text(hit.name.clone())
+                        .font(sans(10.0, 450.0))
+                        .color(t.muted_text)
+                        .truncate()
+                        .max_w(72.0),
+                ),
+        );
+    }
+    if s.emoji_results.is_empty() {
+        grid_flex = grid_flex.child(empty_state("No emoji", "Try another emoji name.", t));
+    }
+    pane.child(
+        el().w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(grid_flex),
+    )
+}
+
+fn floating_search(s: &Launcher, t: &Theme) -> El {
+    let (glyph, label): (Icon, String) = if s.window.editor.is_some() {
+        (Icon::WindowLayout, "Window Editor".to_owned())
+    } else if let Some(kind) = s.active_feature_kind() {
+        match kind {
+            FeatureKind::Clipboard => (Icon::ClipboardList, "Search Clipboard".to_owned()),
+            FeatureKind::Snippets => (Icon::Documents, "Search Snippets".to_owned()),
+            FeatureKind::Scripts => (Icon::Terminal, "Search Scripts".to_owned()),
+            FeatureKind::Windows => {
+                let catalog =
+                    s.local.mode.as_ref().is_some_and(
+                        |mode| matches!(mode, FeatureMode::Windows(mode) if mode.catalog),
+                    );
+                if catalog {
+                    (Icon::WindowLayout, "Search Layouts".to_owned())
+                } else {
+                    (Icon::Windows, "Search Windows".to_owned())
+                }
+            }
+        }
+    } else if s.emoji_query.is_some() {
+        (Icon::Search, "Search emoji".to_owned())
+    } else {
+        (Icon::Search, "Search ansa".to_owned())
+    };
+    let panel_open = s.panel.is_some();
+    let fill = if panel_open {
+        t.surface_raised.alpha(if s.glass { 0.80 } else { 1.0 })
+    } else {
+        t.surface.alpha(if s.glass { 0.74 } else { 1.0 })
+    };
+    let sheen_top = if t.dark {
+        Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
+    } else {
+        Color::WHITE.alpha(0.45)
+    };
+    row()
+        .key("floating-search")
+        .role("button")
+        .label(label.clone())
+        .focusable(true)
+        .hit()
+        .pin(
+            Some(FLOATING_FOOTER_INSET),
+            None,
+            None,
+            Some(FLOATING_FOOTER_INSET),
+        )
+        .h(32.0)
+        .px(12.0)
+        .gap(7.0)
+        .center()
+        .radius(16.0)
+        .fill(fill)
+        .gradient(sheen_top, Color::WHITE.alpha(0.0))
+        .border(
+            1.0,
+            if panel_open {
+                t.border_strong
+            } else {
+                t.border
+            },
+        )
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 4.0,
+            blur: 16.0,
+            spread: -2.0,
+            color: Color::BLACK.alpha(0.32),
+            inset: false,
+        })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(|s: &mut Launcher, tx: &mut Tx| {
+            if s.active_feature_kind().is_some() {
+                s.feature_edit.focused = true;
+                tx.focus("feature-search", false);
+            } else {
+                s.query.focused = true;
+                tx.focus("search", false);
+            }
+        })
+        .child(icon(glyph.rune(), 15.0).color(t.muted_text))
+        .child(text(label).font(sans(12.0, 500.0).lh(18.0)).color(t.text))
+}
+
+fn floating_actions(s: &Launcher, t: &Theme) -> El {
+    let panel_open = s.panel.is_some();
+    let fill = if panel_open {
+        t.surface_raised.alpha(if s.glass { 0.80 } else { 1.0 })
+    } else {
+        t.surface.alpha(if s.glass { 0.74 } else { 1.0 })
+    };
+    let sheen_top = if t.dark {
+        Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
+    } else {
+        Color::WHITE.alpha(0.45)
+    };
+    row()
+        .key("footer-actions")
+        .role("button")
+        .label("Actions")
+        .focusable(true)
+        .hit()
+        .pin(
+            None,
+            None,
+            Some(FLOATING_FOOTER_INSET),
+            Some(FLOATING_FOOTER_INSET),
+        )
+        .h(32.0)
+        .px(12.0)
+        .gap(7.0)
+        .center()
+        .radius(16.0)
+        .fill(fill)
+        .gradient(sheen_top, Color::WHITE.alpha(0.0))
+        .border(
+            1.0,
+            if panel_open {
+                t.border_strong
+            } else {
+                t.border
+            },
+        )
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 4.0,
+            blur: 16.0,
+            spread: -2.0,
+            color: Color::BLACK.alpha(0.32),
+            inset: false,
+        })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(|s: &mut Launcher, tx: &mut Tx| crate::input::toggle_actions(s, tx))
+        .child(
+            text("Actions")
+                .font(sans(12.0, 500.0).lh(18.0))
+                .color(t.text),
+        )
+        .child(
+            row()
+                .gap(4.0)
+                .items_center()
+                .child(keycap("Ctrl", *t))
+                .child(keycap("K", *t)),
+        )
+}
+
+fn empty_state(title: &str, body: &str, t: &Theme) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .center()
+        .gap(6.0)
+        .padding(24.0)
+        .child(text(title.to_owned()).font(sans(15.0, 600.0)).color(t.text))
+        .child(
+            text(body.to_owned())
+                .font(sans(12.0, 450.0))
+                .color(t.muted_text)
+                .wrap()
+                .align(rune::Align::Center),
+        )
+}
+
+fn feature_surface(s: &Launcher, mode: &FeatureMode, t: &Theme) -> El {
+    match mode {
+        FeatureMode::Clipboard(clipboard) => clipboard_surface(s, clipboard, t),
+        FeatureMode::Snippets(snippets) => snippets_surface(s, snippets, t),
+        FeatureMode::Scripts(scripts) => scripts_surface(s, scripts, t),
+        FeatureMode::Windows(windows) => windows_surface(s, windows, t),
+    }
+}
+
+fn clipboard_type_menu(s: &Launcher, t: &Theme) -> El {
+    let filter = s
+        .local
+        .mode
+        .as_ref()
+        .and_then(|mode| match mode {
+            FeatureMode::Clipboard(mode) => Some(mode.type_filter()),
+            _ => None,
+        })
+        .unwrap_or(ClipboardTypeFilter::All);
+    let mut items = col().w_full().gap(2.0);
+    for candidate in ClipboardTypeFilter::ALL {
+        let selected = candidate == filter;
+        items = items.child(
+            row()
+                .key(format!("clip-type-{}", candidate.label()))
+                .role("button")
+                .label(candidate.label().to_owned())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(30.0)
+                .px(9.0)
+                .gap(8.0)
+                .items_center()
+                .radius(CHIP_RADIUS)
+                .fill(if selected { t.selected(s.glass) } else { CLEAR })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+                    s.set_clipboard_type_filter(candidate);
+                })
+                .child(
+                    text(candidate.label().to_owned())
+                        .font(sans(12.5, if selected { 600.0 } else { 500.0 }))
+                        .color(if selected { t.text } else { t.muted_text })
+                        .grow(1.0),
+                )
+                .child(
+                    icon(Icon::Right.rune(), 12.0)
+                        .color(t.text)
+                        .opacity(if selected { 1.0 } else { 0.0 }),
+                ),
+        );
+    }
+    el().key("clip-type-backdrop")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .hit()
+        .on_press(|s: &mut Launcher, _tx: &mut Tx| {
+            s.local.clipboard_type_open = false;
+        })
+        .child(
+            col()
+                .key("clip-type-menu")
+                .pin(None, Some(48.0), Some(54.0), None)
+                .w(184.0)
+                .padding(5.0)
+                .gap(2.0)
+                .radius(CARD_RADIUS)
+                .continuous_corners()
+                .fill(t.surface)
+                .border(1.0, t.border_strong)
+                .box_shadow(rune::Shadow {
+                    x: 0.0,
+                    y: 10.0,
+                    blur: 28.0,
+                    spread: -4.0,
+                    color: Color::BLACK.alpha(0.38),
+                    inset: false,
+                })
+                .on_press(|_: &mut Launcher, _: &mut Tx| {})
+                .child(items),
+        )
+}
+
+fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
+    let mut rows = Vec::new();
+    let pinned = mode.status() == &ClipboardStatus::Paused;
+    let private = mode.status() == &ClipboardStatus::Private;
+    let mut toolbar = row().w_full().h(30.0).px(10.0).gap(6.0).items_center();
+    let state_text = if private {
+        "Private mode: history is not being captured".to_owned()
+    } else if pinned {
+        "Capture paused".to_owned()
+    } else {
+        match mode.status() {
+            ClipboardStatus::Idle => format!("{} item(s)", mode.visible_len()),
+            ClipboardStatus::Empty => "No clipboard history matches".to_owned(),
+            ClipboardStatus::Locked => "Clipboard history is locked".to_owned(),
+            ClipboardStatus::Paused => "Clipboard capture is paused".to_owned(),
+            ClipboardStatus::Private => "Private mode: history is not being captured".to_owned(),
+            ClipboardStatus::Message(message) => message.clone(),
+        }
+    };
+    toolbar = toolbar.child(
+        text(state_text.to_owned())
+            .font(mono(10.5, 450.0))
+            .color(t.muted_text)
+            .truncate()
+            .grow(1.0),
+    );
+    if mode.visible_len() > 0 {
+        toolbar = toolbar.child(chip_button("clip-clear", "Clear", *t, |s, _tx| {
+            s.local.clipboard_confirm = Some(crate::features::ClipboardConfirm::ClearHistory)
+        }));
+    }
+    if !private {
+        toolbar = toolbar.child(chip_button(
+            "clip-pause",
+            if pinned { "Resume" } else { "Pause" },
+            *t,
+            |s, _tx| s.toggle_clipboard_pause(),
+        ));
+    }
+    rows.push(toolbar);
+    let selected_id = mode.selected().map(|row| row.id);
+    let mut last_group = String::new();
+    for (index, row_data) in mode.visible_rows().enumerate() {
+        let selected = mode.selected_index() == Some(index) || selected_id == Some(row_data.id);
+        let group = if row_data.pinned {
+            "Pinned".to_owned()
+        } else {
+            crate::views::clipboard::day_label(row_data.captured_at, mode.now())
+        };
+        if group != last_group {
+            rows.push(
+                row()
+                    .key(format!("clip-group-{group}"))
+                    .w_full()
+                    .h(28.0)
+                    .px(10.0)
+                    .items_center()
+                    .child(text(group.clone()).font(sans(11.5, 550.0)).color(t.faint)),
+            );
+            last_group = group;
+        }
+        let id = row_data.id;
+        let source = row_data
+            .source
+            .as_ref()
+            .map_or("Unknown source", ansa_clipboard::SourceApp::name);
+        let mut item = row()
+            .key(format!("clip-row-{id}"))
+            .role("button")
+            .label(row_data.label.clone())
+            .focusable(true)
+            .hit()
+            .w_full()
+            .h(48.0)
+            .px(10.0)
+            .gap(11.0)
+            .items_center()
+            .radius(ROW_RADIUS)
+            .fill(selection_fill(*t, s.glass, selected))
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.select_feature_row(index))
+            .on_secondary_press(move |s: &mut Launcher, _p, _tx| s.delete_clipboard_item(id))
+            .child(glyph_tile(
+                match row_data.kind {
+                    ClipboardKind::Text => Icon::Clipboard,
+                    ClipboardKind::Link => Icon::Link,
+                    ClipboardKind::Image => Icon::ClipboardImage,
+                    ClipboardKind::Files => Icon::ClipboardFile,
+                    ClipboardKind::Color => Icon::Image,
+                    _ => Icon::ClipboardList,
+                },
+                28.0,
+                *t,
+                selected,
+            ))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .justify_center()
+                    .child(
+                        text(row_data.label.clone())
+                            .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        text(format!(
+                            "{} · {}",
+                            source,
+                            crate::views::clipboard::copied_label(row_data.captured_at, mode.now())
+                        ))
+                        .font(sans(11.0, 450.0))
+                        .color(t.faint)
+                        .truncate(),
+                    ),
+            );
+        if row_data.pinned {
+            item = item.child(icon(Icon::Pin.rune(), 13.0).color(t.muted_text));
+        }
+        rows.push(item);
+    }
+    if rows.len() == 1 {
+        rows.push(empty_state(
+            "No clipboard entries",
+            mode.type_filter().empty_hint(),
+            t,
+        ));
+    }
+    let preview = clipboard_preview_pane(s, mode, t);
+    split_layout(list_shell(rows), preview, t)
+}
+
+fn chip_button<F>(key: &'static str, label: &'static str, t: Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hit()
+        .h(24.0)
+        .px(8.0)
+        .center()
+        .radius(7.0)
+        .fill(CLEAR)
+        .border(1.0, t.border)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(text(label).font(sans(10.5, 550.0)).color(t.muted_text))
+}
+
+fn preview_meta_row(label: &'static str, value: String, t: &Theme) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(16.0)
+        .py(2.0)
+        .child(text(label).font(sans(11.5, 450.0)).color(t.faint))
+        .child(
+            text(value)
+                .font(mono(11.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0)
+                .align(rune::Align::End)
+                .max_w(260.0),
+        )
+}
+
+fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
+    let Some(preview) = mode.preview() else {
+        return col()
+            .key("clip-preview")
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .child(empty_state(
+                "Select an entry",
+                "Pick a clipboard entry to preview it.",
+                t,
+            ));
+    };
+    let mut content = col().w_full().grow(1.0).min_h(0.0).padding(16.0).gap(10.0);
+    match preview.kind {
+        ClipboardKind::Image => {
+            content = content.child(match &preview.image {
+                ImagePreview::Ready(pixels) => el()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .radius(CARD_RADIUS)
+                    .clip_rounded(CARD_RADIUS)
+                    .fill(t.surface)
+                    .border(1.0, t.border)
+                    .child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit)),
+                ImagePreview::Pending => {
+                    empty_state("Loading image…", "Decoding the image preview.", t)
+                }
+                ImagePreview::Unavailable => {
+                    empty_state("Image", "Preview unavailable for this image.", t)
+                }
+            });
+        }
+        ClipboardKind::Link => {
+            let url_key = preview.url.clone().unwrap_or_else(|| {
+                preview
+                    .text
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            });
+            content = content.child(el().w_full().grow(1.0).min_h(0.0).child(link_preview_card(
+                preview.link.as_ref(),
+                s.local.link_pixels.get(&url_key),
+                t,
+            )));
+        }
+        ClipboardKind::Files => {
+            let mut files = col().w_full().grow(1.0).min_h(0.0).gap(6.0);
+            if preview.files.is_empty() {
+                files = files.child(
+                    text(preview.text.clone())
+                        .font(mono(12.5, 450.0).lh(20.0))
+                        .color(t.text)
+                        .wrap(),
+                );
+            }
+            for file in &preview.files {
+                let mut card = col()
+                    .w_full()
+                    .px(10.0)
+                    .py(8.0)
+                    .gap(2.0)
+                    .radius(ROW_RADIUS)
+                    .fill(t.tile)
+                    .border(1.0, t.border)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .items_center()
+                            .child(
+                                row()
+                                    .h(20.0)
+                                    .px(6.0)
+                                    .center()
+                                    .radius(6.0)
+                                    .fill(t.tile)
+                                    .child(
+                                        text(file.kind).font(mono(10.0, 550.0)).color(t.muted_text),
+                                    ),
+                            )
+                            .child(
+                                text(file.path.clone())
+                                    .font(mono(11.5, 450.0))
+                                    .color(t.text)
+                                    .truncate()
+                                    .grow(1.0),
+                            ),
+                    );
+                if !file.exists {
+                    card = card.child(
+                        text("File is no longer available")
+                            .font(sans(11.0, 500.0))
+                            .color(t.danger),
+                    );
+                }
+                files = files.child(card);
+            }
+            content = content.child(files);
+        }
+        ClipboardKind::Color => {
+            let color = preview.color.unwrap_or(ansa_clipboard::RgbaColor {
+                red: 0,
+                green: 0,
+                blue: 0,
+                alpha: 255,
+            });
+            content = content.child(
+                col()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .center()
+                    .gap(12.0)
+                    .child(
+                        el().size(160.0, 160.0)
+                            .radius(18.0)
+                            .fill(
+                                Color::srgb_u8(color.red, color.green, color.blue)
+                                    .alpha(color.alpha as f32 / 255.0),
+                            )
+                            .border(1.0, t.border_strong),
+                    )
+                    .child(text(color.hex()).font(mono(13.0, 500.0)).color(t.text))
+                    .child(
+                        text(preview.text.clone())
+                            .font(mono(11.5, 450.0))
+                            .color(t.muted_text),
+                    ),
+            );
+        }
+        _ => {
+            let mut text_box = col()
+                .key("clip-text")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .padding(14.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border);
+            text_box = text_box.child(
+                text(preview.text.clone())
+                    .font(mono(12.5, 450.0).lh(20.0))
+                    .color(t.text)
+                    .wrap(),
+            );
+            if preview.truncated {
+                text_box = text_box.child(
+                    text(format!(
+                        "Preview truncated at {MAX_CLIPBOARD_PREVIEW_CHARS} characters"
+                    ))
+                    .font(mono(10.5, 500.0))
+                    .color(t.faint),
+                );
+            }
+            content = content.child(text_box);
+        }
+    }
+
+    let now = mode.now();
+    let mut info_rows = col().w_full().gap(1.0);
+    if let Some(source) = preview.source.as_ref() {
+        info_rows = info_rows.child(preview_meta_row("From", source.name().to_owned(), t));
+    }
+    info_rows = info_rows.child(preview_meta_row("Type", preview.kind.label().to_owned(), t));
+    if preview.kind != ClipboardKind::Image {
+        info_rows = info_rows.child(preview_meta_row(
+            "Characters",
+            preview.characters.to_string(),
+            t,
+        ));
+        info_rows = info_rows.child(preview_meta_row("Words", preview.words.to_string(), t));
+    }
+    if let Some((width, height)) = preview.dimensions {
+        info_rows = info_rows.child(preview_meta_row(
+            "Dimensions",
+            format!("{width} × {height}"),
+            t,
+        ));
+    }
+    if preview.copy_count > 1 {
+        info_rows = info_rows.child(preview_meta_row(
+            "Times copied",
+            preview.copy_count.to_string(),
+            t,
+        ));
+        info_rows = info_rows.child(preview_meta_row(
+            "Last copied",
+            crate::views::clipboard::copied_label(preview.last_copied_at, now),
+            t,
+        ));
+    } else {
+        info_rows = info_rows.child(preview_meta_row(
+            "Copied",
+            crate::views::clipboard::copied_label(preview.first_copied_at, now),
+            t,
+        ));
+    }
+    if preview.truncated {
+        info_rows = info_rows.child(preview_meta_row(
+            "Preview",
+            format!("truncated at {MAX_CLIPBOARD_PREVIEW_CHARS} characters"),
+            t,
+        ));
+    }
+
+    col()
+        .key("clip-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(content)
+        .child(
+            col()
+                .w_full()
+                .padding(16.0)
+                .gap(2.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+                .border_layout()
+                .max_h(150.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(info_rows),
+        )
+}
+
+fn link_preview_card(
+    link: Option<&LinkPreview>,
+    pixels: Option<&crate::features::LinkImagePixels>,
+    t: &Theme,
+) -> El {
+    let banner = match link {
+        Some(LinkPreview {
+            status: LinkPreviewStatus::Ready,
+            ..
+        }) => {
+            if let Some(image) = pixels.and_then(|pixels| pixels.image.as_ref()) {
+                el().w_full()
+                    .h(230.0)
+                    .radius(CARD_RADIUS)
+                    .clip_rounded(CARD_RADIUS)
+                    .fill(t.surface)
+                    .border(1.0, t.border)
+                    .child(el().w_full().h_full().pixels_fit(image, SurfaceFit::Fit))
+            } else {
+                el().w_full()
+                    .h(160.0)
+                    .radius(CARD_RADIUS)
+                    .fill(t.surface)
+                    .border(1.0, t.border)
+                    .center()
+                    .child(glyph_tile(Icon::Link, 40.0, *t, false))
+            }
+        }
+        Some(LinkPreview {
+            status: LinkPreviewStatus::Loading,
+            ..
+        }) => el()
+            .w_full()
+            .h(160.0)
+            .radius(CARD_RADIUS)
+            .fill(t.surface)
+            .border(1.0, t.border)
+            .center()
+            .child(
+                text("Loading preview…")
+                    .font(sans(12.0, 450.0))
+                    .color(t.muted_text),
+            ),
+        Some(LinkPreview {
+            status: LinkPreviewStatus::Failed(_),
+            ..
+        })
+        | None => el()
+            .w_full()
+            .h(160.0)
+            .radius(CARD_RADIUS)
+            .fill(t.surface)
+            .border(1.0, t.border)
+            .center()
+            .child(glyph_tile(Icon::Link, 40.0, *t, false)),
+    };
+    col().w_full().grow(1.0).min_h(0.0).child(
+        el().w_full()
+            .radius(CARD_RADIUS)
+            .clip_rounded(CARD_RADIUS)
+            .child(banner),
+    )
+}
+
+fn keyword_chip(keyword: &str, t: &Theme) -> El {
+    row()
+        .h(28.0)
+        .px(8.0)
+        .center()
+        .radius(CHIP_RADIUS)
+        .fill(t.selection)
+        .border(1.0, t.border)
+        .child(
+            text(format!("{{{keyword}}}"))
+                .font(mono(10.5, 550.0))
+                .color(t.text),
+        )
+}
+
+fn tag_chip(tag: &str, t: &Theme) -> El {
+    row()
+        .h(22.0)
+        .px(7.0)
+        .center()
+        .radius(CHIP_RADIUS)
+        .fill(t.tile)
+        .border(1.0, t.border)
+        .child(
+            text(tag.to_owned())
+                .font(mono(10.5, 500.0))
+                .color(t.muted_text),
+        )
+}
+
+fn placeholder_spans(body: &str, t: &Theme) -> Vec<rune::Span> {
+    let mut spans = Vec::new();
+    let bytes = body.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'{'
+            && let Some(offset) = body[index + 1..].find('}')
+        {
+            let end = index + 1 + offset + 1;
+            if end <= body.len() {
+                spans.push(
+                    rune::Span::new(index, end)
+                        .weight(600.0)
+                        .color(t.text)
+                        .bg(t.selection, 2.0),
+                );
+                index = end;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    spans
+}
+
+fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme) -> El {
+    let mut rows = Vec::new();
+    let mut toolbar = row().w_full().h(30.0).px(10.0).items_center().gap(6.0);
+    toolbar = toolbar
+        .child(
+            text(mode.status().to_owned())
+                .font(mono(10.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0),
+        )
+        .child(chip_button("snippet-new", "New", *t, |s, tx| {
+            s.form_begin_new(true);
+            tx.focus("form-field-0", false);
+        }));
+    rows.push(toolbar);
+    for (index, row_data) in mode.rows().iter().enumerate() {
+        let selected = mode.selected() == index;
+        let leading = el().w(78.0).center().child(
+            row_data
+                .keyword
+                .as_ref()
+                .map(|keyword| keyword_chip(keyword, t))
+                .unwrap_or_else(|| glyph_tile(Icon::Doc, 28.0, *t, selected)),
+        );
+        let subtitle = row_data.preview.replace('\n', " ");
+        let mut item = row()
+            .key(format!("snippet-row-{index}"))
+            .role("button")
+            .label(row_data.name.clone())
+            .focusable(true)
+            .hit()
+            .w_full()
+            .h(48.0)
+            .px(10.0)
+            .gap(11.0)
+            .items_center()
+            .radius(ROW_RADIUS)
+            .fill(selection_fill(*t, s.glass, selected))
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                s.select_feature_row(index);
+                tx.focus("feature-search", false);
+                s.activate_snippets(tx);
+            })
+            .child(leading)
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .justify_center()
+                    .child(
+                        text(row_data.name.clone())
+                            .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        text(subtitle)
+                            .font(sans(11.0, 450.0))
+                            .color(t.faint)
+                            .truncate(),
+                    ),
+            );
+        if let Some(tag) = row_data.tags.first() {
+            item = item.child(tag_chip(tag, t));
+        }
+        rows.push(item);
+    }
+    if mode.rows().is_empty() {
+        rows.push(empty_state(
+            "No snippets yet",
+            "Create a snippet to expand saved text with placeholders.",
+            t,
+        ));
+    }
+    let mut pane = col().key("snippet-preview").w_full().h_full().min_h(0.0);
+    if let Some(row_data) = mode.selected_row() {
+        let expanded = ansa_snippets::expand_placeholders(
+            &row_data.body,
+            &ansa_snippets::PlaceholderContext::new(crate::features::unix_now()),
+        );
+        let body_text = match expanded {
+            Ok(text) => text,
+            Err(error) => format!("Placeholder error: {error}\n\n{}", row_data.body),
+        };
+        let spans = placeholder_spans(&row_data.body, t);
+        let lines = row_data.body.split('\n').count();
+        let characters = row_data.body.chars().count();
+        let mut meta = col().w_full().gap(2.0);
+        meta = meta.child(preview_meta_row(
+            "Expands when you type",
+            row_data.keyword.clone().unwrap_or_else(|| "—".to_owned()),
+            t,
+        ));
+        meta = meta.child(preview_meta_row(
+            "Content",
+            format!("{lines} line(s) · {characters} characters"),
+            t,
+        ));
+        if !row_data.tags.is_empty() {
+            let mut tags = row().gap(5.0).flex_wrap();
+            for tag in &row_data.tags {
+                tags = tags.child(tag_chip(tag, t));
+            }
+            meta = meta.child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .gap(16.0)
+                    .items_center()
+                    .py(2.0)
+                    .child(text("Tags").font(sans(11.5, 450.0)).color(t.faint))
+                    .child(tags),
+            );
+        }
+        let mut body_box = text(body_text)
+            .font(mono(12.5, 450.0).lh(20.0))
+            .color(t.text)
+            .wrap();
+        if !spans.is_empty() {
+            body_box = body_box.spans(spans);
+        }
+        pane = pane
+            .child(
+                col()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .padding(20.0)
+                    .gap(12.0)
+                    .child(
+                        text(row_data.name.clone())
+                            .font(sans(18.0, 650.0))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        col()
+                            .w_full()
+                            .grow(1.0)
+                            .min_h(0.0)
+                            .scroll(ScrollSpec {
+                                stick_bottom: false,
+                            })
+                            .padding(14.0)
+                            .radius(CARD_RADIUS)
+                            .fill(t.surface)
+                            .border(1.0, t.border)
+                            .child(body_box),
+                    ),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .padding(16.0)
+                    .gap(2.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+                    .border_layout()
+                    .child(meta),
+            )
+    } else {
+        pane = pane.child(empty_state(
+            "Select a snippet",
+            "Pick a snippet to preview and insert it.",
+            t,
+        ));
+    }
+    split_layout(list_shell(rows), pane, t)
+}
+
+fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme) -> El {
+    let mut rows = Vec::new();
+    let mut toolbar = row().w_full().h(30.0).px(4.0).items_center().gap(6.0);
+    toolbar = toolbar
+        .child(
+            text(mode.status().to_owned())
+                .font(mono(10.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0),
+        )
+        .child(chip_button("script-new", "New", *t, |s, tx| {
+            s.form_begin_new(false);
+            if s.local.form.is_some() {
+                let focus = s.local.form.as_ref().map_or(0, |form| form.focus);
+                tx.focus(format!("form-field-{focus}"), false);
+            }
+        }));
+    rows.push(toolbar);
+    let selected_id = mode.selected_row().map(|row| row.id.clone());
+    for (index, row_data) in mode.visible_rows().enumerate() {
+        let selected = selected_id.as_deref() == Some(row_data.id.as_str());
+        let subtitle = row_data
+            .description
+            .lines()
+            .next()
+            .filter(|line| !line.is_empty())
+            .unwrap_or(&row_data.program)
+            .to_owned();
+        let mut item = row()
+            .key(format!("script-row-{index}"))
+            .role("button")
+            .label(row_data.name.clone())
+            .focusable(true)
+            .hit()
+            .w_full()
+            .h(48.0)
+            .px(10.0)
+            .gap(11.0)
+            .items_center()
+            .radius(ROW_RADIUS)
+            .fill(selection_fill(*t, s.glass, selected))
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.select_feature_row(index))
+            .child(glyph_tile(Icon::Code, 28.0, *t, selected))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .justify_center()
+                    .child(
+                        text(row_data.name.clone())
+                            .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        text(subtitle)
+                            .font(sans(11.0, 450.0))
+                            .color(t.faint)
+                            .truncate(),
+                    ),
+            );
+        if row_data.running {
+            item = item.child(
+                row()
+                    .h(22.0)
+                    .px(8.0)
+                    .center()
+                    .radius(CHIP_RADIUS)
+                    .fill(t.selection)
+                    .border(1.0, t.border)
+                    .child(text("Running").font(mono(10.0, 550.0)).color(t.text)),
+            );
+        } else if let Some(keyword) = row_data.keyword.as_ref() {
+            item = item.child(keyword_chip(keyword, t));
+        }
+        rows.push(item);
+    }
+    if mode.rows().is_empty() {
+        rows.push(empty_state(
+            "No script commands yet",
+            "Register a program and arguments as a searchable command.",
+            t,
+        ));
+    }
+    let mut pane = col().key("script-preview").w_full().h_full().min_h(0.0);
+    if let Some(row_data) = mode.selected_row() {
+        let running = mode.is_running() && row_data.running;
+        let status = if running {
+            "Running".to_owned()
+        } else if mode.is_running() {
+            "Another script is running".to_owned()
+        } else if !mode.console().is_empty() && row_data.running {
+            "Finished".to_owned()
+        } else {
+            "Ready to run".to_owned()
+        };
+        let header = row()
+            .w_full()
+            .items_center()
+            .gap(10.0)
+            .padding(16.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+            .border_layout()
+            .child(
+                text(row_data.program.clone())
+                    .font(mono(12.0, 450.0))
+                    .color(t.muted_text)
+                    .truncate()
+                    .grow(1.0),
+            )
+            .child(
+                row()
+                    .h(22.0)
+                    .px(8.0)
+                    .center()
+                    .radius(CHIP_RADIUS)
+                    .fill(t.selection)
+                    .border(1.0, t.border)
+                    .child(text(status).font(mono(10.0, 550.0)).color(t.text)),
+            );
+        let mut details = col()
+            .w_full()
+            .padding(20.0)
+            .gap(10.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+            .border_layout();
+        if !row_data.description.trim().is_empty() {
+            details = details.child(
+                text(row_data.description.clone())
+                    .font(sans(12.5, 450.0).lh(19.0))
+                    .color(t.muted_text)
+                    .wrap(),
+            );
+        }
+        let command = std::iter::once(row_data.program.clone())
+            .chain(row_data.args.iter().cloned())
+            .collect::<Vec<_>>();
+        let mut command_box = col()
+            .w_full()
+            .padding(12.0)
+            .gap(2.0)
+            .radius(CARD_RADIUS)
+            .fill(t.surface)
+            .border(1.0, t.border)
+            .child(
+                text(quote_arguments(&command))
+                    .font(mono(12.0, 450.0).lh(19.0))
+                    .color(t.text)
+                    .wrap(),
+            );
+        if let Some(cwd) = row_data.cwd.as_ref() {
+            command_box = command_box.child(
+                text(format!("# Working directory: {cwd}"))
+                    .font(mono(11.5, 450.0).lh(18.0))
+                    .color(t.faint)
+                    .wrap(),
+            );
+        }
+        if let Some(keyword) = row_data.keyword.as_ref() {
+            command_box = command_box.child(
+                text(format!("# Keyword: {keyword}"))
+                    .font(mono(11.5, 450.0).lh(18.0))
+                    .color(t.faint),
+            );
+        }
+        details = details.child(command_box);
+        let mut console = col()
+            .key("script-console")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec { stick_bottom: true })
+            .padding(14.0)
+            .gap(2.0)
+            .fill(t.surface);
+        if mode.console().is_empty() {
+            console = console.child(
+                text("No output to display.")
+                    .font(mono(11.5, 450.0))
+                    .color(t.faint),
+            );
+        }
+        for line in mode.console() {
+            let color = match line.stream {
+                ConsoleStream::Stdout => t.text,
+                ConsoleStream::Stderr => t.danger,
+                ConsoleStream::Info => t.faint,
+                ConsoleStream::Error => t.danger,
+            };
+            console = console.child(
+                text(line.text.clone())
+                    .font(mono(11.5, 450.0).lh(19.0))
+                    .color(color)
+                    .wrap(),
+            );
+        }
+        pane = pane
+            .child(header)
+            .child(details)
+            .child(
+                row()
+                    .w_full()
+                    .padding(16.0)
+                    .items_center()
+                    .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+                    .border_layout()
+                    .child(
+                        text("Output")
+                            .font(sans(11.5, 550.0))
+                            .color(t.faint)
+                            .grow(1.0),
+                    )
+                    .child(
+                        text(if running { "Live output" } else { "Last run" })
+                            .font(mono(10.0, 450.0))
+                            .color(t.faint),
+                    ),
+            )
+            .child(console);
+    } else {
+        pane = pane.child(empty_state(
+            "Select a script",
+            "Pick a script to run or inspect its output.",
+            t,
+        ));
+    }
+    split_layout(list_shell(rows), pane, t)
+}
+
+fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor, t: &Theme) -> El {
+    use crate::window_editor::{EditorKind, parse_display, parse_preset, parse_region};
+
+    let mut preview = col()
+        .key("window-editor-preview")
+        .w(232.0)
+        .h_full()
+        .min_h(0.0)
+        .padding(16.0)
+        .gap(10.0)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
+        .border_layout();
+    let deleting = editor.deleting();
+    match &editor.kind {
+        EditorKind::Settings => {
+            preview = preview
+                .child(glyph_tile(Icon::Settings, 42.0, *t, false))
+                .child(text("Window Management").font(sans(14.0, 600.0)).color(t.text))
+                .child(
+                    text("Gaps apply to layout commands. Native maximize keeps the system placement.")
+                        .font(sans(11.5, 450.0).lh(17.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                )
+                .child(spacer())
+                .child(ghost_button(
+                    "window-reset-defaults",
+                    "Reset defaults",
+                    *t,
+                    |s, _tx| s.window_reset_defaults(),
+                ));
+        }
+        EditorKind::Command(id) => {
+            if let Some(region) = s.window_command_preview(id).and_then(|op| op.preview()) {
+                preview = preview.child(window_layout_preview(region, 190.0, t));
+            } else {
+                preview = preview.child(glyph_tile(Icon::WindowLayout, 42.0, *t, false));
+            }
+            preview = preview
+                .child(
+                    text("Command preferences")
+                        .font(sans(13.5, 600.0))
+                        .color(t.text),
+                )
+                .child(
+                    text("Rename the search alias, assign a global shortcut, or disable this command.")
+                        .font(sans(11.5, 450.0).lh(17.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                );
+        }
+        EditorKind::Preset(id) => {
+            let _ = id;
+            let geometry = parse_preset(editor.value(3).trim(), editor.value(4).trim()).ok();
+            let work = parse_display(editor.value(5))
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| ansa_platform_api::window::WorkArea::new(0, 0, 1920, 1080));
+            let gaps = if editor.toggles.get(1).is_some_and(|(_, on)| *on) {
+                s.window.settings.gaps()
+            } else {
+                ansa_platform_api::window::management::Gaps::default()
+            };
+            if let Some(geometry) = geometry {
+                let region = ansa_platform_api::window::management::Region::capture(
+                    geometry.bounds(work, gaps),
+                    work,
+                );
+                preview = preview.child(window_layout_preview(region, 190.0, t));
+            }
+            preview = preview
+                .child(
+                    text(format!("Work area · {} × {}", work.width, work.height))
+                        .font(mono(10.5, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                )
+                .child(
+                    text("Percent geometry is relative to the anchored region; px geometry accepts a fixed rectangle.")
+                        .font(sans(11.5, 450.0).lh(17.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                );
+        }
+        EditorKind::Layout(_, entries) => {
+            let mut list = col().w_full().gap(2.0);
+            for (index, entry) in entries.iter().enumerate() {
+                let selected = index == editor.selected;
+                let label = if entry.title.is_empty() {
+                    entry.app.clone()
+                } else {
+                    entry.title.clone()
+                };
+                let region = if index == editor.selected {
+                    parse_region(editor.value(4).trim()).ok().or_else(|| {
+                        ansa_platform_api::window::management::Region::from_edges(entry.edges)
+                    })
+                } else {
+                    ansa_platform_api::window::management::Region::from_edges(entry.edges)
+                };
+                let tile = region.map_or_else(
+                    || glyph_tile(Icon::Windows, 24.0, *t, selected),
+                    |region| layout_region_tile(region, 24.0, t),
+                );
+                list = list.child(
+                    row()
+                        .key(format!("layout-entry-{index}"))
+                        .role("button")
+                        .label(label.clone())
+                        .focusable(true)
+                        .hit()
+                        .w_full()
+                        .h(32.0)
+                        .px(6.0)
+                        .gap(7.0)
+                        .items_center()
+                        .radius(CHIP_RADIUS)
+                        .fill(if selected { t.selected(s.glass) } else { CLEAR })
+                        .hover(t.hover)
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                            s.window_select_layout_row(index, tx)
+                        })
+                        .child(tile)
+                        .child(
+                            text(label)
+                                .font(sans(11.5, 500.0))
+                                .color(t.text)
+                                .truncate()
+                                .grow(1.0),
+                        ),
+                );
+            }
+            if entries.is_empty() {
+                list = list.child(
+                    text("No windows in this layout yet.")
+                        .font(sans(11.5, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                );
+            }
+            let mut controls = row().w_full().gap(6.0).flex_wrap();
+            controls = controls.child(ghost_button(
+                "layout-add-windows",
+                "Add open windows",
+                *t,
+                |s, _tx| s.window_add_layout_windows(),
+            ));
+            if !entries.is_empty() {
+                controls = controls.child(ghost_button(
+                    "layout-remove-window",
+                    "Remove selected",
+                    *t,
+                    |s, tx| s.window_remove_layout_row(tx),
+                ));
+            }
+            preview = preview
+                .child(text("Windows").font(sans(12.5, 600.0)).color(t.text))
+                .child(
+                    el().w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
+                        .child(list),
+                )
+                .child(controls);
+        }
+        #[cfg(windows)]
+        EditorKind::Exact(_, resize, _) => {
+            preview = preview
+                .child(glyph_tile(
+                    if *resize {
+                        Icon::WindowMaximize
+                    } else {
+                        Icon::WindowMove
+                    },
+                    42.0,
+                    *t,
+                    false,
+                ))
+                .child(
+                    text(if *resize {
+                        "Resize Window"
+                    } else {
+                        "Move Window"
+                    })
+                    .font(sans(14.0, 600.0))
+                    .color(t.text),
+                )
+                .child(
+                    text(if *resize {
+                        "Enter the visible width and height. Apps can enforce a minimum size."
+                    } else {
+                        "Offsets are relative to the display work area. Window size is preserved."
+                    })
+                    .font(sans(11.5, 450.0).lh(17.0))
+                    .color(t.muted_text)
+                    .wrap(),
+                );
+        }
+        #[cfg(windows)]
+        EditorKind::Grid(_, _, _) => {
+            let active = parse_region(editor.value(0).trim())
+                .ok()
+                .map(|region| region.edges());
+            let mut grid = col().gap(4.0);
+            for y in 0..4u8 {
+                let mut line = row().gap(4.0);
+                for x in 0..6u8 {
+                    let selected = active.is_some_and(|[l, top, r, b]| {
+                        x * 20 >= l && (x + 1) * 20 <= r && y * 30 >= top && (y + 1) * 30 <= b
+                    });
+                    line = line.child(
+                        el().key(format!("window-grid-{x}-{y}"))
+                            .role("button")
+                            .label(format!("Grid row {}, column {}", y + 1, x + 1))
+                            .focusable(true)
+                            .hit()
+                            .size(22.0, 22.0)
+                            .radius(5.0)
+                            .fill(if selected {
+                                t.text.alpha(0.55)
+                            } else {
+                                t.surface
+                            })
+                            .border(1.0, t.border)
+                            .hover(t.hover)
+                            .cursor(Cursor::Pointer)
+                            .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                                s.window_select_grid_cell([x, y], tx)
+                            }),
+                    );
+                }
+                grid = grid.child(line);
+            }
+            preview = preview
+                .child(text("Window Grid").font(sans(14.0, 600.0)).color(t.text))
+                .child(grid)
+                .child(
+                    text("Click two corners to mark a region, or use arrows while recording.")
+                        .font(sans(11.5, 450.0).lh(17.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                );
+        }
+    }
+
+    let mut fields = col().w_full().gap(10.0);
+    let hotkey_field = editor.hotkey_field();
+    for (index, (label, field)) in editor.fields.iter().enumerate() {
+        let mut input = text_input(field, sans(13.0, 450.0).lh(19.0))
+            .key(format!("window-field-{index}"))
+            .label((*label).to_owned())
+            .single_line()
+            .w_full()
+            .h(38.0)
+            .px(10.0)
+            .py(9.0)
+            .radius(CONTROL_RADIUS)
+            .fill(t.field)
+            .border(1.0, t.border)
+            .color(t.text)
+            .placeholder(*label, t.muted_text)
+            .on_edit(move |s: &mut Launcher| {
+                &mut s
+                    .window
+                    .editor
+                    .as_mut()
+                    .expect("window editor mounted")
+                    .fields[index]
+                    .1
+            })
+            .on_input_change(move |s: &mut Launcher, _tx: &mut Tx| {
+                s.window.window_field_focus = index;
+                if let Some(editor) = s.window.editor.as_mut() {
+                    editor.error = None;
+                }
+            });
+        if hotkey_field == Some(index) {
+            input = input.read_only(true);
+        }
+        let mut row_el = row()
+            .key(format!("window-field-row-{index}"))
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(4.0)
+                    .child(
+                        text((*label).to_owned())
+                            .font(sans(11.5, 500.0))
+                            .color(t.muted_text),
+                    )
+                    .child(input),
+            );
+        if hotkey_field == Some(index) {
+            row_el = row_el
+                .child(
+                    el().key(format!("window-record-{index}"))
+                        .role("button")
+                        .label("Record shortcut")
+                        .focusable(true)
+                        .hit()
+                        .h(34.0)
+                        .px(10.0)
+                        .center()
+                        .radius(CONTROL_RADIUS)
+                        .fill(if editor.recording {
+                            t.selected(s.glass)
+                        } else {
+                            t.tile
+                        })
+                        .border(1.0, t.border)
+                        .hover(t.hover)
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                            if let Some(editor) = s.window.editor.as_mut() {
+                                editor.recording = !editor.recording;
+                            }
+                            s.window.window_field_focus = index;
+                            tx.focus(format!("window-field-{index}"), false);
+                        })
+                        .child(
+                            text(
+                                if editor.recording {
+                                    "Press keys…"
+                                } else {
+                                    "Record"
+                                }
+                                .to_owned(),
+                            )
+                            .font(sans(11.5, 550.0))
+                            .color(t.text),
+                        ),
+                )
+                .child(ghost_button(
+                    "window-clear-hotkey",
+                    "Clear",
+                    *t,
+                    move |s, _tx| s.window_set_field(index, String::new()),
+                ));
+        }
+        fields = fields.child(row_el);
+    }
+    for (index, (label, on)) in editor.toggles.iter().enumerate() {
+        fields = fields.child(window_toggle_row(
+            format!("window-toggle-{index}"),
+            &format!("{} · Alt+{}", label, index + 1),
+            *on,
+            t,
+            move |s, _tx| s.window_toggle(index),
+        ));
+    }
+
+    let error_el = editor.error.as_ref().map(|error| {
+        row()
+            .w_full()
+            .px(10.0)
+            .py(8.0)
+            .radius(CHIP_RADIUS)
+            .fill(t.danger.alpha(0.12))
+            .border(1.0, t.danger.alpha(0.4))
+            .child(
+                text(error.clone())
+                    .font(sans(12.0, 500.0))
+                    .color(t.danger)
+                    .wrap(),
+            )
+    });
+
+    let mut footer = row().w_full().gap(8.0).items_center();
+    if deleting {
+        footer = footer.child(ghost_button(
+            "window-editor-delete",
+            "Delete",
+            *t,
+            |s, tx| s.delete_window_definition(tx),
+        ));
+    }
+    footer = footer
+        .child(spacer())
+        .child(ghost_button(
+            "window-editor-cancel",
+            "Cancel",
+            *t,
+            |s, tx| s.close_window_editor(tx),
+        ))
+        .child(action_button(
+            "window-editor-save",
+            editor.primary(),
+            *t,
+            true,
+            |s, tx| {
+                s.save_window_editor(tx);
+            },
+        ));
+
+    let form_area = col()
+        .key("window-editor-fields")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .padding(16.0)
+        .gap(10.0)
+        .child(fields);
+    let mut right = col()
+        .key("window-editor-form")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .child(form_area);
+    if let Some(error_el) = error_el {
+        right = right.child(el().w_full().padding(16.0).child(error_el));
+    }
+    right = right.child(
+        el().w_full()
+            .padding(12.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+            .border_layout()
+            .child(footer),
+    );
+
+    col()
+        .key("window-editor")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(
+            row()
+                .w_full()
+                .h(38.0)
+                .px(16.0)
+                .items_center()
+                .gap(8.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+                .border_layout()
+                .child(
+                    text(editor.title.clone())
+                        .font(sans(13.0, 600.0))
+                        .color(t.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(
+                    text("Ctrl S save · Esc close")
+                        .font(mono(10.0, 450.0))
+                        .color(t.faint),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(preview)
+                .child(right),
+        )
+}
+
+fn windows_surface(s: &Launcher, mode: &crate::views::windows::WindowMode, t: &Theme) -> El {
+    let mut rows = Vec::new();
+    let mut family = String::new();
+    let selected_id = mode.selected().map(|row| row.id);
+    for (index, row_data) in mode.rows().iter().enumerate() {
+        let selected = selected_id == Some(row_data.id);
+        let group = if row_data.frequent && mode.query().is_empty() {
+            "Frequently Used".to_owned()
+        } else {
+            row_data.display.clone()
+        };
+        if mode.catalog && group != family {
+            rows.push(
+                row()
+                    .key(format!("window-group-{group}-{index}"))
+                    .w_full()
+                    .h(28.0)
+                    .px(10.0)
+                    .items_center()
+                    .child(text(group.clone()).font(sans(11.5, 550.0)).color(t.faint)),
+            );
+            family = group;
+        }
+        let artwork =
+            if let Some(region) = row_data.operation.and_then(|operation| operation.preview()) {
+                layout_region_tile(region, 28.0, t)
+            } else {
+                native_artwork(
+                    s,
+                    row_data.icon_source.as_deref(),
+                    if row_data.command_id.is_some() {
+                        Icon::WindowLayout
+                    } else {
+                        Icon::Windows
+                    },
+                    28.0,
+                    *t,
+                    selected,
+                )
+            };
+        let subtitle = if row_data.focused {
+            format!("{} · Previous window", row_data.app)
+        } else if !row_data.state.is_empty() && row_data.state != "normal" {
+            format!("{} · {}", row_data.app, row_data.state)
+        } else {
+            row_data.app.clone()
+        };
+        let trailing = if mode.catalog {
+            row_data.shortcut.clone()
+        } else {
+            row_data.display.clone()
+        };
+        let id = row_data.id;
+        let mut item = row()
+            .key(format!("window-row-{id}-{index}"))
+            .role("button")
+            .label(row_data.title.clone())
+            .focusable(true)
+            .hit()
+            .w_full()
+            .h(50.0)
+            .px(10.0)
+            .gap(11.0)
+            .items_center()
+            .radius(ROW_RADIUS)
+            .fill(selection_fill(*t, s.glass, selected))
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.select_feature_row(index))
+            .child(artwork)
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .justify_center()
+                    .child(
+                        text(row_data.title.clone())
+                            .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        text(subtitle)
+                            .font(sans(11.0, 450.0))
+                            .color(t.faint)
+                            .truncate(),
+                    ),
+            );
+        if !trailing.is_empty() {
+            item = item.child(text(trailing).font(mono(10.0, 450.0)).color(t.faint));
+        }
+        rows.push(item);
+    }
+    if mode.rows().is_empty() {
+        let message = if mode.query().is_empty() {
+            mode.status().to_owned()
+        } else {
+            "No matching windows or layouts".to_owned()
+        };
+        rows.push(empty_state("Window management", &message, t));
+    }
+
+    let tab = |key: &'static str, label: &'static str, active: bool, query: &'static str| {
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .hit()
+            .h(28.0)
+            .px(10.0)
+            .center()
+            .radius(CHIP_RADIUS)
+            .fill(if active { t.selected(s.glass) } else { CLEAR })
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                s.query = rune::TextEdit::new(query);
+                s.on_query_changed(tx);
+            })
+            .child(
+                text(label)
+                    .font(sans(12.5, if active { 600.0 } else { 500.0 }))
+                    .color(if active { t.text } else { t.muted_text }),
+            )
+    };
+    let mut left = col().key("windows-list").w_full().h_full().min_h(0.0);
+    left = left.child(
+        row()
+            .w_full()
+            .h(40.0)
+            .px(12.0)
+            .gap(4.0)
+            .items_center()
+            .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+            .border_layout()
+            .child(tab(
+                "windows-tab-windows",
+                "Windows",
+                !mode.catalog,
+                "windows ",
+            ))
+            .child(tab(
+                "windows-tab-layouts",
+                "Layouts",
+                mode.catalog,
+                "window management ",
+            ))
+            .child(spacer())
+            .child(
+                text(mode.status().to_owned())
+                    .font(mono(10.0, 450.0))
+                    .color(t.faint)
+                    .truncate()
+                    .max_w(150.0),
+            ),
+    );
+    left = left.child(el().w_full().grow(1.0).min_h(0.0).child(list_shell(rows)));
+
+    let selected = mode.selected().cloned();
+    let mut pane = col()
+        .key("window-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(18.0)
+        .gap(10.0);
+    if let Some(row_data) = selected {
+        let shortcut = row_data.shortcut.clone();
+        let mut heading = row().w_full().gap(10.0).items_baseline().child(
+            text(row_data.title.clone())
+                .font(sans(18.0, 650.0))
+                .color(t.text)
+                .truncate()
+                .grow(1.0),
+        );
+        if !shortcut.is_empty() {
+            let mut keys = row().gap(3.0).items_center();
+            for part in shortcut.split_whitespace() {
+                keys = keys.child(keycap(part, *t));
+            }
+            heading = heading.child(keys);
+        }
+        let subtitle = if mode.catalog {
+            format!("{} · {}", row_data.app, row_data.display)
+        } else if row_data.focused {
+            format!("{} · {}", row_data.app, "Previous window")
+        } else if row_data.state.is_empty() {
+            row_data.app.clone()
+        } else {
+            format!("{} · {}", row_data.app, row_data.state)
+        };
+        pane = pane.child(heading).child(
+            text(subtitle)
+                .font(mono(11.0, 450.0))
+                .color(t.muted_text)
+                .truncate(),
+        );
+        let special = row_data.command_id.as_deref().unwrap_or_default();
+        let layout = s.window.settings.layouts.get(special).cloned();
+        let region = row_data
+            .operation
+            .and_then(|operation| operation.preview())
+            .or_else(|| {
+                layout.as_ref().and_then(|layout| {
+                    layout.windows.first().and_then(|entry| {
+                        ansa_platform_api::window::management::Region::from_edges(entry.edges)
+                    })
+                })
+            });
+        if let Some(region) = region {
+            pane = pane.child(
+                row()
+                    .w_full()
+                    .justify_center()
+                    .child(window_layout_preview(region, 330.0, t)),
+            );
+        } else {
+            pane = pane.child(
+                row()
+                    .w_full()
+                    .gap(12.0)
+                    .items_center()
+                    .child(glyph_tile(
+                        if row_data.command_id.is_some() {
+                            Icon::WindowLayout
+                        } else {
+                            Icon::Windows
+                        },
+                        48.0,
+                        *t,
+                        false,
+                    ))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text(row_data.app.clone())
+                                    .font(sans(14.0, 550.0))
+                                    .color(t.text)
+                                    .truncate(),
+                            )
+                            .child(
+                                text(if row_data.state.is_empty() {
+                                    "Window command"
+                                } else {
+                                    row_data.state
+                                })
+                                .font(mono(11.0, 450.0))
+                                .color(t.faint),
+                            ),
+                    ),
+            );
+        }
+        let mut info = col().w_full().gap(1.0);
+        info = info.child(preview_meta_row(
+            "Type",
+            if row_data.command_id.is_some() {
+                if layout.is_some() {
+                    "Saved layout"
+                } else {
+                    "Window command"
+                }
+            } else {
+                "Application window"
+            }
+            .to_owned(),
+            t,
+        ));
+        if let Some(layout) = layout.as_ref() {
+            info = info.child(preview_meta_row(
+                "Windows",
+                layout.windows.len().to_string(),
+                t,
+            ));
+        }
+        if !row_data.state.is_empty() {
+            info = info.child(preview_meta_row("State", row_data.state.to_owned(), t));
+        }
+        info = info.child(preview_meta_row("Display", row_data.display.clone(), t));
+        if !row_data.shortcut.is_empty() {
+            info = info.child(preview_meta_row("Shortcut", row_data.shortcut.clone(), t));
+        }
+        pane = pane.child(
+            col()
+                .w_full()
+                .padding(16.0)
+                .gap(2.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(info),
+        );
+    } else {
+        pane = pane.child(empty_state(
+            "Select a window or layout",
+            "Use the list to preview a window or arrangement.",
+            t,
+        ));
+    }
+    split_layout(left, pane, t)
+}
+
+fn form_view(s: &Launcher, t: &Theme) -> El {
+    let Some(form) = s.local.form.as_ref() else {
+        return el();
+    };
+    let mut pane = col()
+        .key("form")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(20.0)
+        .gap(12.0);
+    pane = pane.child(
+        row()
+            .w_full()
+            .items_center()
+            .gap(10.0)
+            .child(text(form.title()).font(sans(18.0, 600.0)).color(t.text))
+            .child(spacer())
+            .child(
+                text(if form.is_snippet() {
+                    "Snippets"
+                } else {
+                    "Scripts"
+                })
+                .font(mono(10.5, 500.0))
+                .color(t.faint),
+            ),
+    );
+    if let Some(error) = &form.error {
+        pane = pane.child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(8.0)
+                .radius(CHIP_RADIUS)
+                .fill(t.danger.alpha(0.12))
+                .border(1.0, t.danger.alpha(0.4))
+                .child(
+                    text(error.clone())
+                        .font(sans(12.0, 500.0))
+                        .color(t.danger)
+                        .wrap(),
+                ),
+        );
+    }
+    let labels = form.field_labels();
+    let placeholders = form.placeholders();
+    let mut fields = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .gap(10.0);
+    for index in 0..form.field_count() {
+        let label = labels.get(index).copied().unwrap_or("");
+        let placeholder = placeholders.get(index).copied().unwrap_or("");
+        let multiline = form.visible_lines(index) > 1;
+        let focused = form.focus == index && form.field_count() > 0;
+        let field_key = format!("form-field-{index}");
+        let mut input = text_input(&form.fields[index], sans(13.0, 450.0).lh(19.0))
+            .key(field_key)
+            .label(label.to_owned())
+            .grow(1.0)
+            .min_h(if multiline {
+                19.0 * form.visible_lines(index) as f32 + 18.0
+            } else {
+                38.0
+            })
+            .px(10.0)
+            .py(9.0)
+            .radius(CONTROL_RADIUS)
+            .fill(t.field)
+            .border(1.0, t.border)
+            .color(t.text)
+            .placeholder(placeholder, t.muted_text)
+            .on_edit(move |s: &mut Launcher| {
+                &mut s.local.form.as_mut().expect("form mounted").fields[index]
+            })
+            .on_input_change(move |s: &mut Launcher, _tx: &mut Tx| {
+                if let Some(form) = s.local.form.as_mut() {
+                    form.focus = index;
+                    form.error = None;
+                    form.error_field = None;
+                }
+            });
+        if multiline {
+            input = input.return_inserts_newline(index == 3 && form.is_snippet());
+        } else {
+            input = input.single_line();
+        }
+        let field = row()
+            .key(format!("form-row-{index}"))
+            .w_full()
+            .h_fit()
+            .items_start()
+            .gap(12.0)
+            .child(
+                text(label.to_owned())
+                    .font(sans(11.5, 500.0))
+                    .color(if focused { t.text } else { t.muted_text })
+                    .pt(10.0)
+                    .w(118.0),
+            )
+            .child(col().grow(1.0).min_w(0.0).child(input));
+        fields = fields.child(field);
+        if index == 3 && form.is_snippet() {
+            let mut picker = row().w_full().gap(5.0).flex_wrap().pl(130.0);
+            for token in ["{date}", "{time}", "{datetime}", "{clipboard}", "{uuid}"] {
+                picker = picker.child(chip_button("form-placeholder", token, *t, move |s, _tx| {
+                    if let Some(form) = s.local.form.as_mut()
+                        && let Some(body) = form.fields.get_mut(3)
+                    {
+                        body.insert(token);
+                    }
+                }));
+            }
+            fields = fields.child(picker);
+        }
+    }
+    pane = pane.child(fields);
+    pane = pane.child(
+        row()
+            .w_full()
+            .h(theme::FORM_FOOTER_HEIGHT)
+            .items_center()
+            .gap(8.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+            .border_layout()
+            .child(
+                text("Ctrl S saves · Esc cancels")
+                    .font(mono(10.5, 450.0))
+                    .color(t.faint)
+                    .grow(1.0),
+            )
+            .child(ghost_button("form-cancel", "Cancel", *t, |s, tx| {
+                s.close_form();
+                tx.focus("search", false);
+            }))
+            .child(action_button("form-save", "Save", *t, true, |s, tx| {
+                if s.save_form() {
+                    tx.focus("feature-search", false);
+                }
+            })),
+    );
+    pane
+}
+
+fn action_icon(action: ansa_core::action_panel::ActionId) -> Icon {
+    use ansa_core::action_panel::ActionId as Id;
+    match action {
+        Id::Primary => Icon::Open,
+        Id::CopyTarget => Icon::Copy,
+        Id::ToggleFavorite => Icon::Pin,
+        Id::MoveFavoriteUp | Id::MoveFavoriteDown => Icon::WindowMove,
+        Id::AssignAlias | Id::AssignHotkey => Icon::Doc,
+        Id::EditScript => Icon::Code,
+        Id::ResetRanking => Icon::Refresh,
+        Id::CancelRun => Icon::WindowClose,
+        Id::ConfigureWindowCommand | Id::WindowManagementSettings => Icon::Settings,
+        Id::DuplicateWindowCommand => Icon::Copy,
+        Id::EditClipboard | Id::EditSnippet => Icon::Edit,
+        Id::ToggleClipboardPin => Icon::Pin,
+        Id::DeleteClipboard | Id::DeleteSnippet | Id::DeleteScript => Icon::Trash,
+        Id::DuplicateSnippet | Id::DuplicateScript => Icon::Copy,
+        Id::WindowAction(_) => Icon::WindowLayout,
+    }
+}
+
+fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &Theme) -> El {
+    let feature_title = s
+        .active_feature_kind()
+        .and_then(|_| match s.local.mode.as_ref() {
+            Some(FeatureMode::Clipboard(mode)) => mode.selected().map(|row| row.label.clone()),
+            Some(FeatureMode::Snippets(mode)) => {
+                mode.rows().get(mode.selected()).map(|row| row.name.clone())
+            }
+            Some(FeatureMode::Scripts(mode)) => mode.selected_row().map(|row| row.name.clone()),
+            Some(FeatureMode::Windows(mode)) => mode.selected().map(|row| row.title.clone()),
+            None => None,
+        });
+    let target_title = if let Some(title) = feature_title {
+        title
+    } else {
+        match panel.target() {
+            PanelTarget::Calculator { expression, .. } => expression.clone(),
+            PanelTarget::Command { id, .. } => s
+                .engine
+                .results()
+                .iter()
+                .find(|command| &command.id == id)
+                .map(|command| command.title.clone())
+                .unwrap_or_else(|| "Command unavailable".to_owned()),
+        }
+    };
+    let target_changed = s.active_feature_kind().is_none() && !panel.is_current(&s.engine);
+    let mut list = col().w_full().gap(2.0);
+    for (index, entry) in panel.visible_entries().iter().enumerate() {
+        let selected = panel.selected_index() == Some(index);
+        let action = entry.id;
+        let target = panel.target().clone();
+        list = list.child(
+            row()
+                .key(format!("action-{index}"))
+                .role("button")
+                .label(entry.title.clone())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(36.0)
+                .px(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(ROW_RADIUS)
+                .fill(selection_fill(*t, s.glass, selected))
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                    s.panel = None;
+                    execute_panel_entry(s, action, target.clone(), tx);
+                })
+                .child(icon(action_icon(entry.id).rune(), 15.0).color(t.muted_text))
+                .child(
+                    text(entry.title.clone())
+                        .font(sans(12.5, 500.0).lh(18.0))
+                        .color(t.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(
+                    text(entry.shortcut.clone().unwrap_or_default())
+                        .font(mono(10.0, 500.0).lh(18.0))
+                        .color(t.faint),
+                ),
+        );
+    }
+    if panel.visible_entries().is_empty() {
+        list = list.child(
+            row().w_full().px(10.0).py(12.0).child(
+                text("No matching actions")
+                    .font(sans(12.0, 450.0))
+                    .color(t.muted_text),
+            ),
+        );
+    }
+    let search = text_input(&s.action_edit, sans(12.5, 450.0).lh(18.0))
+        .key("action-search")
+        .label("Search actions")
+        .single_line()
+        .grow(1.0)
+        .h(32.0)
+        .py(6.0)
+        .color(t.text)
+        .placeholder("Search actions...", t.muted_text)
+        .on_edit(|s: &mut Launcher| &mut s.action_edit)
+        .on_input_change(|s: &mut Launcher, _tx: &mut Tx| s.on_action_query_changed());
+    let mut header = row()
+        .w_full()
+        .px(14.0)
+        .py(10.0)
+        .gap(8.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+        .border_layout()
+        .child(icon(Icon::Layers.rune(), 14.0).color(t.muted_text))
+        .child(
+            text(target_title)
+                .font(sans(13.0, 600.0).lh(18.0))
+                .color(t.text)
+                .truncate()
+                .grow(1.0),
+        );
+    if target_changed {
+        header = header.child(text("Changed").font(mono(10.0, 500.0)).color(t.danger));
+    }
+    let card = col()
+        .key("action-panel")
+        .pin(
+            None,
+            None,
+            Some(FLOATING_FOOTER_INSET),
+            Some(FLOATING_FOOTER_INSET + 40.0),
+        )
+        .w(340.0)
+        .gap(0.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        })
+        .on_press(|_: &mut Launcher, _: &mut Tx| {})
+        .child(header)
+        .child(
+            col()
+                .key("action-list")
+                .w_full()
+                .max_h(260.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .padding(8.0)
+                .child(list),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(10.0)
+                .py(8.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+                .border_layout()
+                .child(
+                    row()
+                        .w_full()
+                        .h(32.0)
+                        .px(9.0)
+                        .gap(7.0)
+                        .items_center()
+                        .radius(CONTROL_RADIUS)
+                        .fill(t.field)
+                        .border(1.0, t.border)
+                        .child(icon(Icon::Search.rune(), 14.0).color(t.faint))
+                        .child(search),
+                ),
+        );
+    el().key("action-panel-backdrop")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .hit()
+        .on_press(|s: &mut Launcher, tx: &mut Tx| {
+            s.panel = None;
+            tx.focus(
+                if s.active_feature_kind().is_some() {
+                    "feature-search"
+                } else {
+                    "search"
+                },
+                false,
+            );
+        })
+        .child(card)
+}
+
+fn execute_panel_entry(
+    s: &mut Launcher,
+    action: ansa_core::action_panel::ActionId,
+    target: PanelTarget,
+    tx: &mut Tx,
+) {
+    crate::input::execute_action_id_pub(s, Some(action), target, tx);
+}
+
+fn clipboard_editor(s: &Launcher, t: &Theme) -> El {
+    let Some(edit) = s.local.clipboard_edit.as_ref() else {
+        return el();
+    };
+    let mut card = col()
+        .key("clipboard-editor")
+        .w(520.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        });
+    card = card.child(
+        text("Edit Clipboard Text")
+            .font(sans(15.0, 600.0))
+            .color(t.text),
+    );
+    if let Some(error) = &edit.error {
+        card = card.child(text(error.clone()).font(sans(11.5, 500.0)).color(t.danger));
+    }
+    card = card
+        .child(
+            text_input(&edit.edit, sans(13.0, 450.0).lh(19.0))
+                .key("clipboard-edit")
+                .label("Clipboard text")
+                .min_h(180.0)
+                .padding(10.0)
+                .radius(CONTROL_RADIUS)
+                .fill(t.field)
+                .border(1.0, t.border)
+                .color(t.text)
+                .return_inserts_newline(true)
+                .on_edit(|s: &mut Launcher| {
+                    &mut s
+                        .local
+                        .clipboard_edit
+                        .as_mut()
+                        .expect("editor mounted")
+                        .edit
+                }),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .justify_end()
+                .child(ghost_button("clip-edit-cancel", "Cancel", *t, |s, tx| {
+                    s.local.clipboard_edit = None;
+                    tx.focus("feature-search", false);
+                }))
+                .child(action_button(
+                    "clip-edit-save",
+                    "Save",
+                    *t,
+                    true,
+                    |s, _tx| {
+                        s.save_clipboard_editor();
+                    },
+                )),
+        );
+    modal_overlay(card)
+}
+
+fn clipboard_confirm(s: &Launcher, t: &Theme) -> El {
+    let Some(action) = s.local.clipboard_confirm else {
+        return el();
+    };
+    let (title, body) = match action {
+        crate::features::ClipboardConfirm::ClearHistory => (
+            "Clear clipboard history?",
+            "This removes stored clipboard items from this device. Pinned items are cleared too.",
+        ),
+        crate::features::ClipboardConfirm::DeleteAll => (
+            "Delete all clipboard items?",
+            "This permanently removes every clipboard entry from this profile.",
+        ),
+    };
+    let card = col()
+        .key("clipboard-confirm")
+        .w(400.0)
+        .padding(18.0)
+        .gap(10.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        })
+        .child(text(title).font(sans(15.0, 600.0)).color(t.text))
+        .child(
+            text(body)
+                .font(sans(12.5, 450.0))
+                .color(t.muted_text)
+                .wrap(),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .justify_end()
+                .child(ghost_button("confirm-cancel", "Cancel", *t, |s, tx| {
+                    s.local.clipboard_confirm = None;
+                    tx.focus("feature-search", false);
+                }))
+                .child(action_button(
+                    "confirm-clear",
+                    "Clear",
+                    *t,
+                    true,
+                    |s, _tx| {
+                        s.confirm_clipboard_action(true);
+                    },
+                )),
+        );
+    modal_overlay(card)
+}
+
+fn alias_editor(s: &Launcher, t: &Theme) -> El {
+    let Some(target) = &s.home.alias_target else {
+        return el();
+    };
+    let card = col()
+        .key("alias-editor")
+        .w(360.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        })
+        .child(
+            text(format!("Alias for {}", target.as_str()))
+                .font(sans(14.0, 600.0))
+                .color(t.text),
+        )
+        .child(
+            text_input(&s.alias_edit, sans(13.0, 450.0))
+                .key("alias-input")
+                .label("Alias")
+                .single_line()
+                .w_full()
+                .h(36.0)
+                .px(10.0)
+                .py(8.0)
+                .radius(CONTROL_RADIUS)
+                .fill(t.field)
+                .border(1.0, t.border)
+                .color(t.text)
+                .placeholder("Type an alias…", t.muted_text)
+                .on_edit(|s: &mut Launcher| &mut s.alias_edit),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .justify_end()
+                .child(ghost_button("alias-cancel", "Cancel", *t, |s, _tx| {
+                    s.home.alias_target = None;
+                    s.alias_edit = rune::TextEdit::new("");
+                }))
+                .child(action_button("alias-save", "Save", *t, true, |s, _tx| {
+                    s.save_alias()
+                })),
+        );
+    modal_overlay(card)
+}
+
+fn modal_overlay(content: El) -> El {
+    el().key("modal")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
+        .fill(Color::BLACK.alpha(0.34))
+        .child(content)
+}
+
+fn detail_panel(detail: &str, t: &Theme) -> El {
+    col()
+        .key("detail")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(20.0)
+        .gap(12.0)
+        .child(text("About ansa").font(sans(18.0, 600.0)).color(t.text))
+        .child(
+            el().w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .padding(14.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(
+                    text(detail.to_owned())
+                        .font(mono(11.5, 450.0).lh(18.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                ),
+        )
+        .child(row().w_full().justify_end().gap(8.0).child(action_button(
+            "detail-close",
+            "Close",
+            *t,
+            true,
+            |s, _tx| s.detail = None,
+        )))
+}
+
+fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme) -> El {
+    let registered = s.hotkeys.primary_registered();
+    let view = setup.session.view(registered);
+    let controls = setup.session.controls();
+    let focused = setup.session.focused();
+    let step = view.step;
+    let mut card = col()
+        .key("setup")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(28.0)
+        .gap(14.0);
+    card = card
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(8.0)
+                .child(text("ansa").font(sans(12.0, 600.0)).color(t.muted_text))
+                .child(spacer())
+                .child(row().gap(5.0).children((0..4).map(|index| {
+                    el().w(22.0)
+                        .h(4.0)
+                        .radius(2.0)
+                        .fill(if index <= step.index().min(3) {
+                            t.accent
+                        } else {
+                            t.surface_raised
+                        })
+                }))),
+        )
+        .child(text(step_title(step)).font(sans(24.0, 650.0)).color(t.text))
+        .child(
+            text(step_body(step))
+                .font(sans(13.0, 450.0).lh(19.0))
+                .color(t.muted_text)
+                .wrap(),
+        );
+    if step == ansa_onboarding::Step::Shortcut {
+        card = card.child(
+            col()
+                .w_full()
+                .padding(14.0)
+                .radius(12.0)
+                .fill(t.tile)
+                .border(1.0, t.border)
+                .gap(8.0)
+                .child(text("Try it").font(mono(10.5, 500.0)).color(t.faint))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .items_center()
+                        .child(
+                            row()
+                                .h(38.0)
+                                .px(14.0)
+                                .center()
+                                .radius(10.0)
+                                .fill(t.background.alpha(0.5))
+                                .border(1.0, t.text.alpha(0.2))
+                                .child(
+                                    text(if setup.session.recording {
+                                        "Press keys…".to_owned()
+                                    } else {
+                                        setup.session.candidate.display()
+                                    })
+                                    .font(mono(14.0, 600.0))
+                                    .color(t.text),
+                                ),
+                        )
+                        .child(
+                            text("or pick one:")
+                                .font(sans(12.0, 450.0))
+                                .color(t.muted_text),
+                        ),
+                ),
+        );
+    }
+    if let Some(message) = setup.session.message() {
+        card = card.child(
+            text(message.to_owned())
+                .font(sans(12.0, 500.0))
+                .color(t.muted_text)
+                .wrap(),
+        );
+    }
+    card = card.child(spacer());
+    let mut buttons = row().w_full().gap(8.0).flex_wrap();
+    for control in controls {
+        let active = focused == Some(control);
+        let label = control.label();
+        let key = control.id();
+        let pressed = if active {
+            t.accent
+        } else {
+            t.surface_raised.alpha(0.6)
+        };
+        let ink = if active { t.on_accent } else { t.text };
+        buttons = buttons.child(
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .focusable(true)
+                .hit()
+                .h(32.0)
+                .px(13.0)
+                .center()
+                .radius(9.0)
+                .fill(pressed)
+                .border(1.0, if active { CLEAR } else { t.border })
+                .hover(if active { t.accent_strong } else { t.hover })
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| s.setup_activate(control, tx))
+                .child(text(label).font(sans(12.0, 600.0)).color(ink)),
+        );
+    }
+    card.child(buttons)
+}
