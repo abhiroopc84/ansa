@@ -251,6 +251,26 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943",
+      "name": "ansa-extensions",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "sourceInfo": "path",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: reviewed; first-party workspace member; declared license: Apache-2.0; manifest declaration, not a legal review; Platform scope: declared-ci-target; Platforms: windows, macos, linux; Cargo source: path; License verbatim: Apache-2.0",
+      "comment": "Review status: reviewed; platform scope: declared-ci-target",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/ansa-extensions@0.1.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-ansa-onboarding-0.1.0-820a98a635",
       "name": "ansa-onboarding",
       "versionInfo": "0.1.0",
@@ -9914,6 +9934,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-ansa-onboarding-0.1.0-820a98a635"
     },
     {
@@ -12132,6 +12157,26 @@
       "relatedSpdxElement": "SPDXRef-Package-unicode-segmentation-1.13.3-9237bdaceb"
     },
     {
+      "spdxElementId": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-domain-0.1.0-ba91bfbffd"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-json-1.0.154-60c4594312"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-tempfile-3.27.0-fad2b121c1"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-ansa-onboarding-0.1.0-820a98a635",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-domain-0.1.0-ba91bfbffd"
@@ -12395,6 +12440,11 @@
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-domain-0.1.0-ba91bfbffd"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-extensions-0.1.0-ff33679943"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
@@ -17510,6 +17560,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-a7b39ed4d3a7423c599705897f61a1c46f330fb729fed20d8918a875dae817ca-12d98feee1dcff03c8ce9294e9bd36380c535c07ddf0228c122b19fc9aa49287",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): a7b39ed4d3a7423c599705897f61a1c46f330fb729fed20d8918a875dae817ca. SPDX content digest: 12d98feee1dcff03c8ce9294e9bd36380c535c07ddf0228c122b19fc9aa49287."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-8b26c6cd3d4c2df7647325f26cc8d1fd6aba68040a21ac4d534cf528f81e136b-47cbbf8509b7d3b9dd44c3e21dd60d5bdbcb53c9955cdda89c893b108bfe481f",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 8b26c6cd3d4c2df7647325f26cc8d1fd6aba68040a21ac4d534cf528f81e136b. SPDX content digest: 47cbbf8509b7d3b9dd44c3e21dd60d5bdbcb53c9955cdda89c893b108bfe481f."
 }

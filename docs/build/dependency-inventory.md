@@ -6,14 +6,14 @@ This file is generated from `Cargo.lock`, `cargo metadata --locked --offline`
 and `scripts/dependencies/review-status.toml`. It is a build/tooling artifact,
 not a legal review or a claim that every locked package is used on every OS.
 
-- Cargo.lock SHA-256 (LF-normalized): `a7b39ed4d3a7423c599705897f61a1c46f330fb729fed20d8918a875dae817ca`
+- Cargo.lock SHA-256 (LF-normalized): `8b26c6cd3d4c2df7647325f26cc8d1fd6aba68040a21ac4d534cf528f81e136b`
 - Lock identity normalizes CRLF pairs to LF only; lone CR, UTF-8 and all
   other bytes are preserved. Registry artifact checksums below are raw.
 - Lockfile format: v3
-- Packages: **394** (20 first-party workspace, 374 third-party)
-- License declared: **394**; license unknown: **0**
-- SPDX expression emitted: **383**; `NOASSERTION`: **11** (allowlist/legacy limitation, not an invalid-license judgment)
-- Review status: **20 reviewed, 374 unreviewed**
+- Packages: **395** (21 first-party workspace, 374 third-party)
+- License declared: **395**; license unknown: **0**
+- SPDX expression emitted: **384**; `NOASSERTION`: **11** (allowlist/legacy limitation, not an invalid-license judgment)
+- Review status: **21 reviewed, 374 unreviewed**
 - Review policy: first-party workspace members with a declared license are
   marked reviewed for that manifest declaration; this is not a legal review.
   Third-party packages remain unreviewed unless explicitly recorded in
@@ -32,9 +32,9 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 
 | Filter | Packages observed |
 |---|---:|
-| linux | 329 |
-| macos | 258 |
-| windows | 272 |
+| linux | 330 |
+| macos | 259 |
+| windows | 273 |
 
 ## License expressions
 
@@ -43,7 +43,7 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 | MIT OR Apache-2.0 | 178 |
 | MIT | 97 |
 | Apache-2.0 OR MIT | 33 |
-| Apache-2.0 | 22 |
+| Apache-2.0 | 23 |
 | Unicode-3.0 | 18 |
 | MIT/Apache-2.0 | 7 |
 | Zlib OR Apache-2.0 OR MIT | 5 |
@@ -85,6 +85,7 @@ legacy forms are not normalised into a different SPDX expression.
 | ansa-desktop | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-domain | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-emoji | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
+| ansa-extensions | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-onboarding | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-platform-api | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-platform-windows | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
