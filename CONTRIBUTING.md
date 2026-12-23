@@ -101,13 +101,13 @@ cargo run --locked -p ansa-desktop
   next line does.
 - Public items get doc comments. Error types are typed enums, not strings; user
   facing text is plain language, not `Debug` output.
-- Keep the renderer-independent core free of `gpui` and of platform crates. A
+- Keep the renderer-independent core free of `rune` and of platform crates. A
   `cfg(target_os)` in `crates/core` is a design smell.
 - Never construct a shell command from stored or discovered metadata.
 - Never silently downgrade security: no plaintext secret fallback, no
   "unverified" outcome reported as success.
 - Keep module size sane; the UI shell is already large. New surfaces get their
-  own file under `crates/ui-gpui/src/`.
+  own file under `crates/ui-rune/src/`.
 
 ## Testing expectations
 
