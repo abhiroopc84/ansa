@@ -1055,16 +1055,6 @@ impl Launcher {
 
     pub(crate) fn on_feature_query_changed(&mut self) {
         let query = self.feature_edit.text.clone();
-        #[cfg(target_os = "linux")]
-        if let Some(FeatureMode::Windows(mode)) = self.local.mode.as_ref() {
-            eprintln!(
-                "[ansa-debug] window query={:?} rows={} selected={:?}",
-                query,
-                mode.rows().len(),
-                mode.selected()
-                    .map(|row| (row.title.as_str(), row.command_id.as_deref()))
-            );
-        }
         let Some(mode) = self.local.mode.as_mut() else {
             return;
         };
@@ -2581,10 +2571,6 @@ impl Launcher {
                     Operation, X11WorkspaceSelection, apply_x11_with_preferences,
                     switch_x11_workspace,
                 };
-                eprintln!(
-                    "[ansa-debug] activate_window_row command_id={command_id} target={:?}",
-                    self.local.x11_workspace_target.is_some()
-                );
                 if let Some(index) = command_id
                     .strip_prefix("move-workspace:")
                     .and_then(|value| value.parse::<u32>().ok())
@@ -2601,7 +2587,6 @@ impl Launcher {
                         Operation::Workspace(index),
                         preferences,
                     );
-                    eprintln!("[ansa-debug] move-workspace result={result:?}");
                     self.status = match result {
                         Ok(outcome) => format!("Move to workspace: {outcome}"),
                         Err(error) => format!("Move to workspace failed: {error}"),
@@ -2719,16 +2704,11 @@ impl Launcher {
         let workspaces = match ansa_platform_api::window::management::x11_workspaces() {
             Ok(workspaces) => workspaces,
             Err(error) => {
-                eprintln!("[ansa-debug] workspace_picker err={error}");
                 self.status = error.to_string();
                 self.local.notice = Some(self.status.clone());
                 return;
             }
         };
-        eprintln!(
-            "[ansa-debug] workspace_picker moving={moving} names={:?} current={}",
-            workspaces.names, workspaces.current
-        );
         self.panel = None;
         self.detail = None;
         self.setup = None;
@@ -2757,8 +2737,6 @@ impl Launcher {
             self.enter_feature(FeatureKind::Windows, "", tx);
             return;
         }
-        #[cfg(target_os = "linux")]
-        eprintln!("[ansa-debug] unix_command id={id} window_target={window_target:?}");
         #[cfg(target_os = "linux")]
         {
             use ansa_platform_api::window::WindowOutcome;

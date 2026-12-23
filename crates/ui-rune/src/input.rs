@@ -14,6 +14,20 @@ pub(crate) fn on_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
     key_capture(s, ev, tx)
 }
 
+fn key_text_char(key: &Key) -> Option<char> {
+    match key {
+        Key::Text(text) => {
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(ch), None) => Some(ch),
+                _ => None,
+            }
+        }
+        Key::Command(ch) => Some(*ch),
+        _ => None,
+    }
+}
+
 pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // First-run setup card is modal over the launcher.
     if s.setup.is_some() {
@@ -77,7 +91,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         }
         let ctrl = ev.mods.ctrl || ev.mods.cmd;
         if ctrl
-            && (matches!(&ev.key, Key::Text(text) if text.eq_ignore_ascii_case("s"))
+            && (key_text_char(&ev.key).is_some_and(|ch| ch.eq_ignore_ascii_case(&'s'))
                 || ev.key == Key::Enter)
         {
             s.save_window_editor(tx);
@@ -107,7 +121,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
     // Collection form: text fields own typing; navigation/shortcuts stay here.
     if s.local.form.is_some() {
         let ctrl = ev.mods.ctrl || ev.mods.cmd;
-        if ctrl && matches!(&ev.key, Key::Text(text) if text.eq_ignore_ascii_case("s")) {
+        if ctrl && key_text_char(&ev.key).is_some_and(|ch| ch.eq_ignore_ascii_case(&'s')) {
             s.save_form();
             return true;
         }
@@ -140,31 +154,30 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
     // Global combos.
     let ctrl = ev.mods.ctrl || ev.mods.cmd;
     if ctrl {
-        if let Key::Text(text) = &ev.key {
-            let lower = text.to_ascii_lowercase();
-            if lower == "," && !ev.mods.shift {
+        if let Some(lower) = key_text_char(&ev.key).map(|ch| ch.to_ascii_lowercase()) {
+            if lower == ',' && !ev.mods.shift {
                 s.show_settings(tx);
                 return true;
             }
-            if lower == "q" && !ev.mods.shift {
+            if lower == 'q' && !ev.mods.shift {
                 tx.quit();
                 return true;
             }
-            if lower == "k" && !ev.mods.shift {
+            if lower == 'k' && !ev.mods.shift {
                 toggle_actions(s, tx);
                 return true;
             }
-            if lower == "t" && ev.mods.shift {
+            if lower == 't' && ev.mods.shift {
                 s.toggle_theme();
                 s.status = format!("Theme: {}", if s.light { "Light" } else { "Dark" });
                 return true;
             }
-            if lower == "g" && ev.mods.shift {
+            if lower == 'g' && ev.mods.shift {
                 s.toggle_glass();
                 s.status = format!("Backdrop: {}", if s.glass { "Glass" } else { "Solid" });
                 return true;
             }
-            if lower == "h" && ev.mods.shift {
+            if lower == 'h' && ev.mods.shift {
                 let next = if s.home.preferences.window_mode == ansa_storage::WindowMode::Expanded {
                     ansa_storage::WindowMode::Compact
                 } else {
@@ -175,15 +188,15 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 s.sync_window_height(tx);
                 return true;
             }
-            if lower == "n" && !ev.mods.shift {
+            if lower == 'n' && !ev.mods.shift {
                 navigate(s, 1, tx);
                 return true;
             }
-            if lower == "p" && !ev.mods.shift {
+            if lower == 'p' && !ev.mods.shift {
                 navigate(s, -1, tx);
                 return true;
             }
-            if lower == "c" && ev.mods.shift {
+            if lower == 'c' && ev.mods.shift {
                 copy_target(s);
                 return true;
             }
@@ -803,14 +816,6 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
         return;
     }
     if let Some((target, entries)) = feature_action_entries(s) {
-        #[cfg(target_os = "linux")]
-        eprintln!(
-            "[ansa-debug] open feature panel entries={:?}",
-            entries
-                .iter()
-                .map(|entry| entry.title.as_str())
-                .collect::<Vec<_>>()
-        );
         s.panel = Some(ActionPanel::open(target, entries));
         s.action_edit = rune::TextEdit::new("");
         s.action_edit.focused = true;
@@ -928,12 +933,6 @@ pub(crate) fn execute_panel_action(s: &mut Launcher, tx: &mut Tx) {
     let Some(panel) = s.panel.as_ref() else {
         return;
     };
-    #[cfg(target_os = "linux")]
-    eprintln!(
-        "[ansa-debug] execute_panel_action query={:?} selected={:?}",
-        panel.query(),
-        panel.selected().map(|e| (e.id, e.title.as_str()))
-    );
     let Some(action) = panel.validated_action(&s.engine) else {
         // For root/home selections the engine token may differ because no
         // engine query was issued; fall back to the selected action id.
@@ -1160,10 +1159,6 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                     }
                     _ => None,
                 };
-                #[cfg(target_os = "linux")]
-                eprintln!(
-                    "[ansa-debug] UnixWindowCommand index={index} command={command:?} selected={selected:?}"
-                );
                 if let Some(command) = command {
                     s.execute_unix_window_command(command, selected, tx);
                 }
