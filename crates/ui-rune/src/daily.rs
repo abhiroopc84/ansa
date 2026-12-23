@@ -904,6 +904,18 @@ impl SetupSession {
         );
     }
 
+    /// Starts listening for a replacement shortcut without clearing the
+    /// current candidate until a valid chord arrives.
+    pub fn begin_recording(&mut self) {
+        self.recording = true;
+        self.message = None;
+    }
+
+    /// Stops listening for a replacement shortcut.
+    pub fn stop_recording(&mut self) {
+        self.recording = false;
+    }
+
     /// Runs a real launch test through the supplied probe.
     ///
     /// The onboarding model records verification only for a positive observed

@@ -449,16 +449,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                             "First-run setup",
                             "Open setup",
                             t,
-                            |s, tx| {
-                                if let Some(driver) = s.driver.as_ref() {
-                                    s.setup =
-                                        Some(crate::setup::SetupState::new(driver.onboarding()));
-                                    s.settings_open = false;
-                                    s.handle.open();
-                                    s.close_settings_window();
-                                    let _ = tx;
-                                }
-                            },
+                            |s, tx| s.open_setup_from_settings(false, tx),
                         ),
                     ],
                     t,
@@ -825,15 +816,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                             "Reset setup",
                             "Open setup",
                             t,
-                            |s, _tx| {
-                                if let Some(driver) = s.driver.as_ref() {
-                                    s.setup =
-                                        Some(crate::setup::SetupState::new(driver.onboarding()));
-                                    s.settings_open = false;
-                                    s.handle.open();
-                                    s.close_settings_window();
-                                }
-                            },
+                            |s, tx| s.open_setup_from_settings(true, tx),
                         ),
                     ],
                     t,

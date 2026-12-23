@@ -2820,13 +2820,12 @@ impl Launcher {
                 }
                 let preferences = self.window.settings.placement_preferences();
                 let result = apply_x11_with_preferences(&target, operation, preferences);
-                self.status = match result {
+                let applied = matches!(&result, Ok(WindowOutcome::Applied));
+                self.status = match &result {
                     Ok(outcome) => format!("{}: {outcome}", id),
                     Err(error) => format!("{id}: {error}"),
                 };
-                if matches!(result, Ok(WindowOutcome::Applied))
-                    && let Ok(command_id) = CommandId::from_parts("window", id)
-                {
+                if applied && let Ok(command_id) = CommandId::from_parts("window", id) {
                     self.record_use(&command_id);
                 }
                 self.sync_window_height(tx);

@@ -3755,19 +3755,199 @@ fn detail_panel(detail: &str, t: &Theme) -> El {
         )))
 }
 
+fn setup_shortcut_label(shortcut: ansa_onboarding::Shortcut) -> String {
+    ansa_platform_api::hotkey::HotkeyBinding::parse(&shortcut.display())
+        .map(|binding| binding.display(ansa_platform_api::host_lifecycle::HostBackend::current()))
+        .unwrap_or_else(|_| shortcut.display())
+}
+
+fn setup_keycaps(label: &str, t: &Theme) -> El {
+    let mut keys = row().gap(4.0).items_center();
+    for token in label.split('+') {
+        keys = keys.child(keycap(token.trim(), *t));
+    }
+    keys
+}
+
+fn setup_control_row(
+    s: &Launcher,
+    setup: &crate::setup::SetupState,
+    index: usize,
+    control: crate::daily::SetupControl,
+    step: ansa_onboarding::Step,
+    focused: bool,
+    t: &Theme,
+) -> El {
+    use crate::daily::SetupControl as Control;
+    let candidate = setup.session.candidate;
+    let launch_verified = setup.session.launch_verified();
+    let launch_target =
+        crate::daily::find_launch_target(s.engine.catalog(), s.engine.selected_id())
+            .map(|(_, title)| title);
+    let launch_target = launch_target.as_deref();
+    let glass = s.glass;
+    let (title, subtitle, chord) = match control {
+        Control::Preset(shortcut) => {
+            let label = setup_shortcut_label(shortcut);
+            (label.clone(), "Use this shortcut".to_owned(), Some(label))
+        }
+        Control::Continue if step == ansa_onboarding::Step::Shortcut => {
+            let label = setup_shortcut_label(candidate);
+            (label.clone(), "Use this shortcut".to_owned(), Some(label))
+        }
+        Control::Continue if step == ansa_onboarding::Step::Welcome => (
+            "Start setup".to_owned(),
+            "Choose a shortcut, then try a launch".to_owned(),
+            None,
+        ),
+        Control::Continue | Control::Finish if step == ansa_onboarding::Step::TryLaunch => {
+            if launch_verified {
+                (
+                    "Finish setup".to_owned(),
+                    "Close setup and save your choices".to_owned(),
+                    None,
+                )
+            } else {
+                (
+                    "Finish without testing".to_owned(),
+                    "Record the skipped launch test and close setup".to_owned(),
+                    None,
+                )
+            }
+        }
+        Control::Continue => ("Continue".to_owned(), "Save and continue".to_owned(), None),
+        Control::Finish => ("Finish".to_owned(), "Save and close setup".to_owned(), None),
+        Control::RecordShortcut => (
+            "Record your own…".to_owned(),
+            "Press any key combination".to_owned(),
+            None,
+        ),
+        Control::TestLaunch => (
+            launch_target
+                .map(|title| format!("Open {title}"))
+                .unwrap_or_else(|| "Test launch".to_owned()),
+            "Runs a real application launch".to_owned(),
+            None,
+        ),
+        Control::Skip => (
+            "Skip".to_owned(),
+            "Continue with a recorded warning".to_owned(),
+            None,
+        ),
+        Control::Reset => (
+            "Reset setup".to_owned(),
+            "Clear saved setup progress".to_owned(),
+            None,
+        ),
+        Control::Close => ("Close".to_owned(), "Leave setup".to_owned(), None),
+    };
+    let mut line = row()
+        .key(format!("setup-row-{index}"))
+        .role("button")
+        .label(title.clone())
+        .focusable(true)
+        .hit()
+        .w_full()
+        .min_h(46.0)
+        .px(12.0)
+        .py(6.0)
+        .gap(12.0)
+        .items_center()
+        .radius(ROW_RADIUS)
+        .fill(if focused {
+            t.selected(glass)
+        } else {
+            t.tile.alpha(0.32)
+        })
+        .border(1.0, if focused { t.border_strong } else { t.border })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| s.setup_activate(control, tx))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .justify_center()
+                .child(
+                    text(title)
+                        .font(sans(13.5, if focused { 600.0 } else { 500.0 }))
+                        .color(t.text)
+                        .truncate(),
+                )
+                .child(
+                    text(subtitle)
+                        .font(sans(11.0, 450.0))
+                        .color(t.muted_text)
+                        .truncate(),
+                ),
+        );
+    if let Some(chord) = chord {
+        line = line.child(setup_keycaps(&chord, t));
+    }
+    line.child(
+        el().size(7.0, 7.0)
+            .radius(4.0)
+            .fill(if focused { t.accent } else { CLEAR }),
+    )
+}
+
+fn setup_footer_button<F>(
+    key: &'static str,
+    label: &'static str,
+    t: Theme,
+    glass: bool,
+    focused: bool,
+    f: F,
+) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hit()
+        .h(30.0)
+        .px(12.0)
+        .center()
+        .gap(5.0)
+        .radius(CONTROL_RADIUS)
+        .fill(if focused { t.selected(glass) } else { t.tile })
+        .border(1.0, if focused { t.border_strong } else { t.border })
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(
+            el().size(6.0, 6.0)
+                .radius(3.0)
+                .fill(if focused { t.accent } else { CLEAR }),
+        )
+        .child(
+            text(label)
+                .font(sans(12.0, if focused { 600.0 } else { 550.0 }))
+                .color(t.text),
+        )
+}
+
 fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme) -> El {
     let registered = s.hotkeys.primary_registered();
     let view = setup.session.view(registered);
     let controls = setup.session.controls();
     let focused = setup.session.focused();
     let step = view.step;
+    let recording = setup.session.recording;
+    let launch_target =
+        crate::daily::find_launch_target(s.engine.catalog(), s.engine.selected_id())
+            .map(|(_, title)| title);
     let mut card = col()
         .key("setup")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .padding(28.0)
-        .gap(14.0);
+        .padding(26.0)
+        .gap(12.0);
     card = card
         .child(
             row()
@@ -3794,85 +3974,172 @@ fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme) -> El {
                 .color(t.muted_text)
                 .wrap(),
         );
-    if step == ansa_onboarding::Step::Shortcut {
+
+    if recording {
         card = card.child(
             col()
                 .w_full()
-                .padding(14.0)
-                .radius(12.0)
+                .grow(1.0)
+                .center()
+                .gap(10.0)
+                .padding(24.0)
+                .radius(CARD_RADIUS)
+                .fill(t.tile)
+                .border(1.0, t.border_strong)
+                .child(
+                    text("Press a key combination")
+                        .font(sans(18.0, 600.0))
+                        .color(t.text),
+                )
+                .child(
+                    text("Hold at least one modifier and press a letter, number, function key or Space.")
+                        .font(sans(12.0, 450.0))
+                        .color(t.muted_text)
+                        .wrap()
+                        .align(rune::Align::Center),
+                )
+                .child(setup_keycaps(
+                    &setup_shortcut_label(setup.session.candidate),
+                    t,
+                ))
+                .child(
+                    text("Esc cancels and keeps the current shortcut.")
+                        .font(sans(11.0, 450.0))
+                        .color(t.faint),
+                ),
+        );
+        if let Some(message) = setup.session.message() {
+            card = card.child(
+                text(message.to_owned())
+                    .font(sans(12.0, 500.0))
+                    .color(t.danger)
+                    .wrap(),
+            );
+        }
+        return card.child(row().w_full().justify_end().child(ghost_button(
+            "setup-recording-cancel",
+            "Cancel recording",
+            *t,
+            |s, tx| s.setup_activate(crate::daily::SetupControl::Close, tx),
+        )));
+    }
+
+    let mut body = col()
+        .key("setup-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .gap(8.0);
+    if step == ansa_onboarding::Step::TryLaunch
+        && let Some(title) = launch_target.as_ref()
+    {
+        body = body.child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(10.0)
+                .padding(10.0)
+                .radius(CARD_RADIUS)
                 .fill(t.tile)
                 .border(1.0, t.border)
-                .gap(8.0)
-                .child(text("Try it").font(mono(10.5, 500.0)).color(t.faint))
+                .child(glyph_tile(Icon::App, 28.0, *t, false))
                 .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .items_center()
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
                         .child(
-                            row()
-                                .h(38.0)
-                                .px(14.0)
-                                .center()
-                                .radius(10.0)
-                                .fill(t.background.alpha(0.5))
-                                .border(1.0, t.text.alpha(0.2))
-                                .child(
-                                    text(if setup.session.recording {
-                                        "Press keys…".to_owned()
-                                    } else {
-                                        setup.session.candidate.display()
-                                    })
-                                    .font(mono(14.0, 600.0))
-                                    .color(t.text),
-                                ),
+                            text("Test application")
+                                .font(mono(10.5, 500.0))
+                                .color(t.faint),
                         )
                         .child(
-                            text("or pick one:")
-                                .font(sans(12.0, 450.0))
-                                .color(t.muted_text),
+                            text(title.clone())
+                                .font(sans(13.0, 550.0))
+                                .color(t.text)
+                                .truncate(),
                         ),
                 ),
         );
     }
+
     if let Some(message) = setup.session.message() {
-        card = card.child(
+        body = body.child(
             text(message.to_owned())
                 .font(sans(12.0, 500.0))
                 .color(t.muted_text)
                 .wrap(),
         );
     }
-    card = card.child(spacer());
-    let mut buttons = row().w_full().gap(8.0).flex_wrap();
-    for control in controls {
-        let active = focused == Some(control);
-        let label = control.label();
-        let key = control.id();
-        let pressed = if active {
-            t.accent
-        } else {
-            t.surface_raised.alpha(0.6)
-        };
-        let ink = if active { t.on_accent } else { t.text };
-        buttons = buttons.child(
-            row()
-                .key(key)
-                .role("button")
-                .label(label)
-                .focusable(true)
-                .hit()
-                .h(32.0)
-                .px(13.0)
-                .center()
-                .radius(9.0)
-                .fill(pressed)
-                .border(1.0, if active { CLEAR } else { t.border })
-                .hover(if active { t.accent_strong } else { t.hover })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut Launcher, tx: &mut Tx| s.setup_activate(control, tx))
-                .child(text(label).font(sans(12.0, 600.0)).color(ink)),
-        );
+
+    let mut rows = col().w_full().gap(6.0);
+    let mut index = 0usize;
+    for control in &controls {
+        if matches!(
+            *control,
+            crate::daily::SetupControl::Skip
+                | crate::daily::SetupControl::Reset
+                | crate::daily::SetupControl::Close
+        ) {
+            continue;
+        }
+        rows = rows.child(setup_control_row(
+            s,
+            setup,
+            index,
+            *control,
+            step,
+            focused == Some(*control),
+            t,
+        ));
+        index += 1;
     }
-    card.child(buttons)
+    body = body.child(rows);
+    card = card.child(body);
+
+    let mut footer = row().w_full().gap(8.0).items_center();
+    if controls.contains(&crate::daily::SetupControl::Close) {
+        let back_label = if step == ansa_onboarding::Step::Welcome {
+            "Set up later"
+        } else {
+            setup.session.back_label()
+        };
+        footer = footer.child(setup_footer_button(
+            "setup-footer-close",
+            back_label,
+            *t,
+            s.glass,
+            focused == Some(crate::daily::SetupControl::Close),
+            |s, tx| s.setup_activate(crate::daily::SetupControl::Close, tx),
+        ));
+    }
+    if controls.contains(&crate::daily::SetupControl::Skip) {
+        footer = footer.child(setup_footer_button(
+            "setup-footer-skip",
+            "Skip",
+            *t,
+            s.glass,
+            focused == Some(crate::daily::SetupControl::Skip),
+            |s, tx| s.setup_activate(crate::daily::SetupControl::Skip, tx),
+        ));
+    }
+    if controls.contains(&crate::daily::SetupControl::Reset) {
+        footer = footer.child(setup_footer_button(
+            "setup-footer-reset",
+            "Reset setup",
+            *t,
+            s.glass,
+            focused == Some(crate::daily::SetupControl::Reset),
+            |s, tx| s.setup_activate(crate::daily::SetupControl::Reset, tx),
+        ));
+    }
+    footer = footer.child(spacer()).child(
+        text("↑↓ navigate · Enter select · Esc back")
+            .font(mono(10.0, 450.0))
+            .color(t.faint),
+    );
+    card.child(footer)
 }

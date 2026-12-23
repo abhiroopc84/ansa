@@ -1,5 +1,7 @@
 //! Settings window state, hotkey recorder and preference actions.
 
+use std::time::Duration;
+
 use ansa_platform_api::host_lifecycle::HostBackend;
 use ansa_platform_api::hotkey::{HotkeyBinding, HotkeyStatus};
 use ansa_storage::{SettingKey, SettingValue};
@@ -88,11 +90,23 @@ pub(crate) fn settings_spec() -> SharedWindowSpec<Launcher> {
     .keep_running()
     .on_key(settings_on_key)
     .on_key_capture(settings_on_key_capture)
-    .poll(|s: &mut Launcher, _now: f64, _tx: &mut Tx| s.poll_hotkey_recorder())
+    .poll(|s: &mut Launcher, _now: f64, tx: &mut Tx| {
+        let changed = s.poll_hotkey_recorder();
+        if s.settings
+            .hotkey
+            .as_ref()
+            .is_some_and(|editor| editor.recording)
+        {
+            tx.wake_after(Duration::from_millis(16));
+        }
+        changed
+    })
     .on_close(settings_on_close)
 }
 
 fn settings_on_close(s: &mut Launcher, tx: &mut Tx) {
+    s.settings.hotkey = None;
+    crate::recorder::stop();
     s.on_settings_closed();
     if s.setup.is_none() && s.local.mode.is_none() && s.local.form.is_none() {
         s.query.focused = true;
@@ -224,20 +238,20 @@ impl Launcher {
                 self.local.clipboard_settings.sequential_shortcut.clone()
             }
         };
-        let _ = crate::recorder::start();
+        let start_error = crate::recorder::start().err();
         let mut editor = HotkeyEditor {
             target,
-            recording: true,
+            recording: start_error.is_none(),
             draft: draft.clone(),
             binding: None,
-            message: None,
+            message: start_error,
             valid: true,
             modifier_preview: 0,
             modifiers_captured: false,
         };
         let binding = HotkeyBinding::parse(&draft).ok();
         editor.binding = binding;
-        if binding.is_none() {
+        if editor.message.is_none() && binding.is_none() {
             editor.valid = false;
             editor.message = Some(format!("Stored shortcut {draft:?} is invalid"));
         }
@@ -352,7 +366,11 @@ impl Launcher {
                     ShortcutKind::ClipboardSequential => {
                         self.local.clipboard_settings.sequential_shortcut = canonical;
                     }
-                    ShortcutKind::Summon => {}
+                    ShortcutKind::Summon => {
+                        if let Some(settings) = self.persisted_settings.as_mut() {
+                            settings.hotkey = canonical.clone();
+                        }
+                    }
                 }
                 self.close_hotkey_editor();
                 true

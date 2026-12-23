@@ -286,6 +286,9 @@ impl Launcher {
             self.hotkeys
                 .install(Some(&saved_hotkey), move || handle.wake());
         }
+        if let Some(setup) = self.setup.as_mut() {
+            setup.sync_candidate(&self.hotkeys.label(ShortcutKind::Summon));
+        }
         self.refresh_catalog_sync();
         self.ensure_local_services();
         {
@@ -499,7 +502,7 @@ impl Launcher {
         self.presentation(false).height()
     }
 
-    fn sync_window_height_requested(&mut self) {
+    pub(crate) fn sync_window_height_requested(&mut self) {
         self.requested_height = 0.0;
     }
 
@@ -624,6 +627,36 @@ impl Launcher {
         if let Some(window) = &self.settings_window {
             window.close();
         }
+    }
+
+    pub(crate) fn open_setup_from_settings(&mut self, reset: bool, tx: &mut Tx) {
+        let Some(driver) = self.driver.as_ref() else {
+            return;
+        };
+        let mut onboarding = driver.onboarding();
+        if reset {
+            let _ = onboarding.reset();
+        } else if onboarding.status().is_completed() {
+            let _ = onboarding.restart_from_settings(ansa_onboarding::Step::Welcome);
+        }
+        let mut state = SetupState::new(onboarding);
+        state.sync_candidate(&self.hotkeys.label(ShortcutKind::Summon));
+        self.setup = Some(state);
+        self.settings_open = false;
+        self.suppress_focus_dismiss = false;
+        self.visible = true;
+        self.settings_closed_at = Some(Instant::now());
+        self.sync_main_window_size();
+        self.close_settings_window();
+        self.handle.open();
+        self.handle.focus();
+        self.activate_native_window();
+        self.query = TextEdit::new("");
+        self.feature_edit = TextEdit::new("");
+        self.query.focused = true;
+        self.engine.set_query("");
+        tx.focus("search", false);
+        self.sync_window_height(tx);
     }
 
     pub(crate) fn on_settings_closed(&mut self) {
@@ -945,7 +978,11 @@ impl Launcher {
             }
             match kind {
                 ShortcutKind::Summon => {
-                    if !self.setup_shortcut_recording() {
+                    if self.setup_shortcut_recording() {
+                        if self.setup_capture_active_shortcut() {
+                            changed = true;
+                        }
+                    } else {
                         self.summon_or_dismiss(tx);
                         changed = true;
                     }
@@ -959,6 +996,9 @@ impl Launcher {
                     changed = true;
                 }
             }
+        }
+        if cfg!(windows) && self.setup_shortcut_recording() && self.poll_setup_recorder() {
+            changed = true;
         }
         if self.poll_window_hotkeys() {
             changed = true;
@@ -1027,7 +1067,9 @@ impl Launcher {
             smoke::run(self, tx);
         }
         // Keep a lightweight poll timer for clipboard capture and shortcut queues.
-        let wake = if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
+        let wake = if cfg!(windows) && self.setup_shortcut_recording() {
+            Duration::from_millis(16)
+        } else if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
             Duration::from_millis(30)
         } else if self.local.active_run.is_some() {
             Duration::from_millis(120)
