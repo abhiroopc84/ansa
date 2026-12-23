@@ -35,15 +35,15 @@ GitHub Actions.
 
 | Asset | Source | License |
 |---|---|---|
-| Geist Sans / Geist Mono (v1.9.2) | <https://github.com/vercel/geist-font/releases/tag/v1.9.2> | SIL Open Font License 1.1 — `crates/ui-gpui/assets/fonts/OFL.txt` |
+| Geist Sans / Geist Mono (v1.9.2) | <https://github.com/vercel/geist-font/releases/tag/v1.9.2> | SIL Open Font License 1.1 — `crates/ui-rune/assets/fonts/OFL.txt` |
 | Micro 5 (v1.001) | <https://github.com/scfried/soft-type-micro> | SIL Open Font License 1.1 — same OFL text; used only for the `>>` wordmark |
 
 ## Bundled icons
 
 | Asset set | Source | License |
 |---|---|---|
-| Launcher interface icons | Lucide (<https://lucide.dev>) | ISC — `crates/ui-gpui/assets/icons/LICENSE` |
-| Additional interface icons | Rust/UI (<https://github.com/maxwllms/rust-ui>) | MIT — `crates/ui-gpui/assets/icons/RUST-UI-LICENSE` |
+| Launcher interface icons | Lucide (<https://lucide.dev>) | ISC — `crates/ui-rune/assets/icons/LICENSE` |
+| Additional interface icons | Rust/UI (<https://github.com/maxwllms/rust-ui>) | MIT — `crates/ui-rune/assets/icons/RUST-UI-LICENSE` |
 
 ## Embedded data
 
@@ -51,29 +51,12 @@ GitHub Actions.
 |---|---|---|
 | Emoji and symbol dataset (139 entries, Unicode 16.0) | Unicode Character Database | Unicode License v3 — `crates/emoji/data/LICENSE` (the dataset is pinned by version and checksum; see `crates/emoji/data/README.md`) |
 
-## UI component library
+## UI and rendering
 
-The launcher interface is built with **GPUI Kit 1.0.0** (`gpui-kit`,
-`gpui-component`, `gpui-base` and `gpui-kit-assets`) by Longbridge, licensed
-under Apache-2.0 (<https://github.com/longbridge/gpui-kit>, <https://gpui-kit.com>).
-GPUI Kit's bundled icon set is Lucide (ISC). Full package license metadata is
-recorded in the generated inventory above.
-
-## Patched dependency
-
-`gpui_platform_windows` 0.3.0 (Zed Industries, Apache-2.0) is vendored in
-[`vendor/gpui_platform_windows`](vendor/gpui_platform_windows) with a documented
-Windows backdrop patch: ordinary windows and the fallback use the legacy acrylic
-accent, while the launcher renders its own transparent GPUI window over its
-rounded Composition `HostBackdropBrush` companion. See
-[`vendor/gpui_platform_windows/README.md`](vendor/gpui_platform_windows/README.md).
-
-## Adapted code
-
-`crates/ui-components/src/text_input.rs` adapts the single-line editor from the
-GPUI `examples/input.rs` (Zed Industries, Apache-2.0). The exact scope,
-modifications and upstream version are recorded in
-[`crates/ui-components/THIRD_PARTY.md`](crates/ui-components/THIRD_PARTY.md).
+The launcher interface is built with **Rune** (<https://github.com/anomalyco/rune>)
+by Anomaly, licensed under the MIT License. Rune is pulled from its Git
+repository at a pinned revision recorded in `Cargo.lock` and the generated
+dependency inventory above.
 
 ## Application icon and brand assets
 
