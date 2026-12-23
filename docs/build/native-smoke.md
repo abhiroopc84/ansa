@@ -9,12 +9,12 @@ evidence that the macOS or Linux jobs have run.
 
 The helper [`scripts/build/native_smoke.py`](../../scripts/build/native_smoke.py)
 launches the actual `ansa-desktop` executable built in the preceding CI step.
-It passes `--smoke-test`, which starts the real GPUI application, opens the
+It passes `--smoke-test`, which starts the real Rune application, opens the
 launcher window, and exits after two frame callbacks. The application emits this
 line from the second frame callback:
 
 ```text
-Ansa native startup smoke: window opened and two GPUI frame callbacks reached, exiting with success.
+Ansa native startup smoke: window opened and two Rune frames reached, exiting with success.
 ```
 
 The helper requires **both** conditions:
@@ -23,24 +23,22 @@ The helper requires **both** conditions:
 2. the process exits with status `0` inside the bounded timeout.
 
 The marker is emitted by the application in
-[`crates/ui-gpui/src/lib.rs`](../../crates/ui-gpui/src/lib.rs); the helper never
+[`crates/ui-rune/src/smoke.rs`](../../crates/ui-rune/src/smoke.rs); the helper never
 prints it into the child's captured output. A build that silently exits, exits
 successfully without reaching the frame callbacks, crashes, or hangs therefore
 fails the gate. `scripts/build/tests/test_native_smoke.py` also checks that the
 helper constant and the application source stay identical.
 
-The application also writes three progress lines to stderr while the flag is
-active (`starting GPUI application`, `GPUI window created`, `first frame
-callback reached`). They exist so a hosted failure says how far startup got
-instead of producing an empty log. They are diagnostics only: the helper still
-requires the exact success line on stdout and does not treat any stderr text as
-a pass.
+Rune and the GPU stack may also write diagnostic lines to stderr while the flag
+is active. They exist so a hosted failure says how far startup got instead of
+producing an empty log. They are diagnostics only: the helper still requires the
+exact success line on stdout and does not treat any stderr text as a pass.
 
 This is a startup smoke, not an accessibility or input acceptance test. It does
 not exercise screen readers, physical keyboards, IME composition, focus
 restoration, clipboard behavior, screenshots, or visual correctness. The
 existing debug-only `--interaction-smoke-test` remains available through
-`scripts/validate.ps1 -NativeSmoke` for local 30-stage synthetic coverage; the
+`scripts/validate.ps1 -NativeSmoke` for local 13-stage synthetic coverage; the
 hosted startup gate deliberately does not depend on it.
 
 ## Timeout and failure behavior
@@ -84,54 +82,17 @@ screen. The Linux dependency step installs `xvfb`, `xauth`, `libvulkan1`,
 packages. The smoke step selects the installed `lvp_icd*.json` driver through
 `VK_ICD_FILENAMES` and `VK_DRIVER_FILES` when present, and sets
 `LIBGL_ALWAYS_SOFTWARE=1`; Mesa's normal device selection remains the fallback.
-No GPU is assumed. It also clears `WAYLAND_DISPLAY`, because GPUI prefers
+No GPU is assumed. It also clears `WAYLAND_DISPLAY`, because Rune prefers
 Wayland whenever that variable is non-empty and this job starts only an X11
 server.
 
 Windows and macOS use the hosted runner's native desktop session directly.
 
-## Linux X11 frame scheduling with the pinned GPUI
+## Linux X11 frame scheduling history
 
-[Run 44247153074](https://github.com/ansahq/ansa/actions/runs/44247153074)
-included the HWND guard correction, but its Linux job then timed out after
-120 seconds with empty stdout and stderr. Source inspection of the pinned
-`gpui 0.2.2` gives a diagnosis consistent with that silence:
-
-- GPUI's X11 backend starts a window's periodic frame loop only while handling
-  `MapNotify` or `VisibilityNotify`; without that loop it never calls the
-  request-frame callback that drives `Window::on_next_frame`.
-- The `calloop` event source watches the X11 socket, while x11rb keeps its own
-  internal event queue. GPUI synchronizes the map request immediately after
-  asking the server to map the window (`VoidCookie::check`), and while waiting
-  for that reply libxcb reads the freshly generated mapping events off the
-  socket and leaves them in that internal queue.
-- Once the socket is empty the event source does not wake, so the queued
-  `MapNotify` is never dispatched, the refresh loop never starts, and the
-  two-frame marker is never reached. On a desktop, later pointer or keyboard
-  traffic wakes the connection, which is why the same pinned GPUI usually
-  renders. Under `Xvfb` with no input devices and no window manager nothing
-  may do so, leaving the observed completely silent stall.
-
-GPUI fixed this class of defect after the 0.2.2 snapshot by draining buffered
-X11 events after foreground work ([upstream PR #62081](https://github.com/zed-industries/zed/pull/62081),
-merged 20 August 2026; independently checked by Sol on 18 November).
-This repository keeps the exact `=0.2.2`
-pin, so when the X11 backend is selected the smoke path in
-[`crates/ui-gpui/src/lib.rs`](../../crates/ui-gpui/src/lib.rs) asks the window
-to activate itself after registering its callbacks. On X11 that method issues
-`SetInputFocus`, the same platform call a real launcher summon already performs
-through `window.activate_window()`. The resulting `FocusIn` event makes the
-connection readable again, which drains the queued mapping events and starts
-frame delivery. It is a real platform request, not a simulated frame: the
-marker still comes only from the second genuine frame callback, and the helper
-still requires that line on stdout together with exit 0. Windows, macOS and
-the Wayland backend do not take this path. Hosted run 44250538706 subsequently
-passed this activated-startup check, as recorded below.
-
-This checks **activated startup** under Xvfb. It does not fix or certify
-unattended/inactive X11 first presentation, nor does it change normal startup's
-window-manager focus policy. The upstream event-queue fix is not backported here.
-Keep that GPUI limitation open for future framework/lifecycle work.
+Earlier GPUI 0.2.2 builds needed an activation workaround under Xvfb; that
+renderer has been removed. The current Rune smoke path asks Rune for a centered
+window and emits the marker only from a genuine Rune frame callback.
 
 ## Local usage
 
