@@ -114,7 +114,19 @@ Consequences you should know:
 - `lock()` hides and re-gates the vault in the UI. It is not cryptographic
   re-authentication.
 - Items that look like credentials are filtered heuristically. Heuristics are not
-  proof; do not rely on them.
+  proof; do not rely on them. Password managers and keychain apps are excluded by
+  default, and you can exclude any additional application in Clipboard settings.
+- Optional OCR runs entirely on-device: Windows uses the installed
+  `Windows.Media.Ocr` language pack and `Windows.Data.Pdf`; macOS/Linux use a
+  local `tesseract`/`pdftotext`/`pdftoppm` installation when present. Extracted
+  text is stored only inside the sealed clipboard item envelope, is never sent
+  anywhere, and can be copied with `Copy Text`. Turning OCR off stops and
+  cancels background OCR work.
+- Ansa suppresses its own copy/paste writes so they are not re-captured; the
+  replay marker is in-memory only. Automatic-paste outcomes without destination
+  evidence remain `Unverified` and are shown honestly.
+- Database backups omit device-local clipboard state: the OCR opt-in, capture
+  pause flag and private-mode flag are not included in backups.
 - Deleting `%LOCALAPPDATA%\Ansa\alpha` deletes the history permanently. There is
   no cross-machine or cross-user recovery.
 

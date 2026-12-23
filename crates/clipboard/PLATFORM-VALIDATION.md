@@ -601,3 +601,86 @@ cargo test -p ansa-clipboard --locked --offline --test native_desktop native_des
   selection, remote X11, drag-and-drop and mixed remote file lists are
   unsupported. The crate also does not wire polling or OS lock events; the host
   must do so.
+
+
+## Clipboard parity follow-up (2026-12-23)
+
+This follow-up supersedes the earlier "Windows host refuses file-list writes"
+and "macOS/Linux unsupported host" notes for the shell-facing flows below.
+
+### Implemented behavior
+
+- **OCR pipeline wired in `ui-rune`:** `ocr_worker` runs one job at a time on a
+  cancellable background thread using generation tokens. The UI calls
+  `prepare_ocr_job`, dispatches decrypted input, drains completions and calls
+  `complete_ocr`. Turning OCR off cancels the active job and suppresses late
+  results; turning it on resumes pending items. Per-item errors are kept for the
+  preview pane and surfaced as non-sensitive status text.
+- **Platform OCR engines:** Windows 10/11 images use `Windows.Media.Ocr` and
+  scanned PDFs render through `Windows.Data.Pdf` before OCR. Built-in PDF text
+  extraction still runs first. macOS and Linux keep the local
+  `tesseract`/`pdftotext`/`pdftoppm` backend when installed. Unavailable
+  engines report an explicit failure; OCR text remains inside the sealed
+  clipboard envelope.
+- **Copy Text:** image and file/PDF entries expose a Copy Text action that reads
+  the sealed OCR text and writes it as clipboard text. Missing text reports
+  "No text found" (with pending/failed/OCR-off context).
+- **Replay suppression:** `expect_replayed_content` fingerprints text,
+  file-list and image writes. Every shell copy/paste/edit/snippet write path
+  marks its write so native polling returns `Duplicate`/`Skipped` and never
+  creates a duplicate row or resets the sequential cursor.
+- **Paste correctness:** image paste injects Ctrl+V, with a terminal branch that
+  writes a temp PNG and pastes its path. File lists publish `CF_HDROP` for
+  normal apps and native path text for terminals; missing files surface
+  `missing_files_message`. "Paste as Plain Text" converts files/OCR to text
+  instead of replaying the original payload.
+- **Honest verification:** automatic paste is reported as `Unverified` when the
+  host has no destination evidence, and the launcher stays open with that
+  status instead of dismissing as though insertion were proven.
+- **Sequential paste:** timeout is measured from the most recent activation;
+  the cursor stops after the oldest entry instead of wrapping and reports
+  "Nothing left to paste"; own replays never reset the cursor.
+- **Shell actions/shortcuts:** Ctrl+K exposes Paste and Keep Window Open, Paste
+  as Plain Text, Copy as Plain Text, Copy Text, Copy Path, Open, Show in Folder,
+  Clear History, Delete All, Quick Look and pin reorder actions. Ctrl+1..9/0
+  paste visible pinned items, Ctrl+P cycles type filters, Alt+Up/Down reorder
+  pins, and Enter/Ctrl+Enter swap with the default activation setting.
+- **Quick Look and drag-out:** Space opens an overlay with large image/text
+  previews and Rune media playback for audio/video file entries. Rows support
+  OS drag-out with full text, file lists, or an image temp path prepared by
+  `ClipboardStore::image_drag_job`.
+- **History/settings:** Clear History and Delete All both preserve pinned
+  items. Excluded applications default to common password managers/keychain
+  apps, list every stored exclusion, and accept any application chosen through a
+  native file dialog. Storage backups omit `clipboard_ocr_enabled`,
+  `clipboard_paused` and `clipboard_private`.
+- **Cross-platform hosts:** terminal destination detection resolves process
+  image names on Windows, bundle IDs/executable names on macOS, and
+  `/proc/<pid>/exe`/cmdline names on Linux. `ansa_platform_api::open_path`
+  opens local files/folders on all three platforms.
+
+### Windows validation run (2026-12-23)
+
+All exited 0:
+
+```text
+cargo fmt --all
+cargo test -p ansa-clipboard -p ansa-storage -p ansa-core -p ansa-platform-api -p ansa-ui-rune --locked --no-fail-fast
+cargo clippy -p ansa-clipboard -p ansa-storage -p ansa-core -p ansa-platform-api -p ansa-platform-windows -p ansa-ui-rune --all-targets --locked -- -D warnings
+cargo build --locked -p ansa-desktop
+target/debug/ansa-desktop.exe --interaction-smoke-test   # 13/13 stages passed
+target/debug/ansa-desktop.exe --smoke-test
+```
+
+Results: clipboard lib 154 passed / 5 ignored and feature integration 10
+passed; storage tests 43 passed plus clipboard-settings tests including backup
+exclusion; core, platform-api and UI Rune suites passed (UI Rune 54 tests).
+
+### Not yet native-tested
+
+- Cross-target `cargo check` for Linux/macOS was attempted locally but the
+  Windows host lacks `x86_64-linux-gnu-gcc` needed by `ring`'s build script.
+  macOS and Linux host behavior (AppKit pasteboard, X11/Wayland, Keychain/Secret
+  Service, OS media playback) still needs the native acceptance pass above.
+- Windows `observe_insertion` still returns `Unavailable`; destination
+  verification is intentionally reported as `Unverified`.

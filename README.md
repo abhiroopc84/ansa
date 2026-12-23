@@ -52,7 +52,7 @@ Ansa ranks applications, commands, snippets, scripts, clipboard entries and wind
 
 ### Clipboard history, sealed at rest
 
-Text, images, files and links are searchable in one place, with type filters, pause and private mode. Captured items are sealed with Windows DPAPI before they touch disk. A copied link is previewed with one bounded request to that link's host — the only outbound request the launcher makes.
+Text, images, files and links are searchable in one place, with type filters, pause and private mode. Optional local OCR makes text inside images and PDFs searchable and copyable — using Windows' built-in OCR on Windows, or local Tesseract when installed on macOS/Linux. Press `Space` for Quick Look (including audio/video previews for copied files), drag rows into other apps, and use `Copy Text`, `Copy Path`, `Open` and `Show in Folder` from the action panel. Captured items are sealed with Windows DPAPI before they touch disk. A copied link is previewed with one bounded request to that link's host — the only outbound request the launcher makes.
 
 [Privacy and security →](#privacy-and-security)
 
@@ -138,7 +138,9 @@ Also in the box: declarative extensions modeled on Raycast — Color Picker (HEX
 | type | Search apps, commands, snippets, scripts, clipboard history and windows |
 | `Enter` | Run the selected result |
 | `Alt+1` … `Alt+5` | Clipboard, Calculator, Snippets, Scripts, Windows |
-| `Ctrl+K` | Action panel: favourite, alias, hotkey, reorder |
+| `Ctrl+Shift+V` | Open clipboard history (default shortcut) |
+| `Ctrl+Shift+Alt+V` | Paste the next clipboard entry sequentially (default shortcut) |
+| `Ctrl+K` | Action panel: favourite, alias, hotkey, reorder, clipboard actions |
 | `Ctrl+,` | Open Settings |
 | `Ctrl+Shift+T` | Light / dark theme |
 | `Ctrl+Shift+G` | Glass backdrop on / off |
@@ -146,7 +148,7 @@ Also in the box: declarative extensions modeled on Raycast — Color Picker (HEX
 | `Escape` | Close the current layer, then the launcher |
 | `Ctrl+Q` | Quit |
 
-Type `=2+2` for the calculator, `color #ff6600` for the Color Picker, or `clipboard`, `snippets`, `scripts`, `windows` or `extensions` to enter those surfaces. Extensions are documented in [docs/extensions.md](docs/extensions.md). Type `About Ansa` or `Settings` for those panels. With a result selected, `Ctrl+K` opens the action panel; arrows or `Ctrl+N` / `Ctrl+P` move, `Tab` reaches footer controls, and `Escape` leaves one layer at a time.
+Type `=2+2` for the calculator, `color #ff6600` for the Color Picker, or `clipboard`, `snippets`, `scripts`, `windows` or `extensions` to enter those surfaces. Extensions are documented in [docs/extensions.md](docs/extensions.md). In clipboard history, `Ctrl+P` cycles the type filter, `Ctrl+1`…`Ctrl+9` and `Ctrl+0` paste the first ten visible pinned items, `Space` opens Quick Look, `Ctrl+Enter` runs the secondary activation (swapped with `Enter` by the default-action setting), and `Alt+Up`/`Alt+Down` reorder a pinned entry. Type `About Ansa` or `Settings` for those panels. With a result selected, `Ctrl+K` opens the action panel; arrows or `Ctrl+N` / `Ctrl+P` move, `Tab` reaches footer controls, and `Escape` leaves one layer at a time.
 
 ## Privacy and security
 
@@ -184,7 +186,7 @@ No. Ansa has no account, sign-in, paid tier, analytics, telemetry or crash repor
 <summary>What happens to my clipboard history and secrets?</summary>
 <br />
 
-Clipboard history only records while Ansa is running, can be paused, and has a private mode. Captured items are sealed with the operating system's user-bound protection before they are written to disk. Any process running as you can ask the OS to unseal them, and credential filtering is heuristic — do not treat the clipboard as a vault for secrets. Deleting `%LOCALAPPDATA%\Ansa\alpha` removes the history permanently. [PRIVACY.md](PRIVACY.md) has the exact details.
+Clipboard history only records while Ansa is running, can be paused, and has a private mode. Captured items are sealed with the operating system's user-bound protection before they are written to disk. Optional OCR runs locally on your device (Windows OCR or a local Tesseract install); extracted text is stored encrypted with the item and never uploaded. Password managers are excluded by default and you can exclude any application. Any process running as you can ask the OS to unseal history, and credential filtering is heuristic — do not treat the clipboard as a vault for secrets. Deleting `%LOCALAPPDATA%\Ansa\alpha` removes the history permanently. [PRIVACY.md](PRIVACY.md) has the exact details.
 
 </details>
 
