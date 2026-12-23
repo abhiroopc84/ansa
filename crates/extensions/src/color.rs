@@ -590,8 +590,8 @@ fn preset_rows(saved: &[SavedColor]) -> Vec<ExtensionResult> {
             color_row(
                 format!("saved-{}", color.hex.trim_start_matches('#')),
                 color.hex.clone(),
-                format!("{name} · Saved color · Copy hex code"),
-                "SAVED",
+                name,
+                "Saved",
                 "Saved Colors",
                 color.hex.clone(),
                 rgb,
@@ -605,8 +605,8 @@ fn preset_rows(saved: &[SavedColor]) -> Vec<ExtensionResult> {
         rows.push(color_row(
             format!("preset-{}", name.to_ascii_lowercase()),
             *hex,
-            format!("{name} · Preset · Copy hex code"),
-            "PRESET",
+            (*name).to_owned(),
+            "Preset",
             "Presets",
             (*hex).to_owned(),
             rgb,
@@ -621,12 +621,12 @@ fn convert_rows(rgb: Rgb, saved: &[SavedColor]) -> Vec<ExtensionResult> {
     let hex = rgb.hex();
     let detail = detail_for(rgb);
     let mut rows = Vec::new();
-    let mut push_copy = |id: &str, title: String, subtitle: &str, badge: &str, text: String| {
+    let mut push_copy = |id: &str, title: String, subtitle: &str, text: String| {
         rows.push(color_row(
             id,
             title,
             subtitle,
-            badge,
+            "Copy",
             "Formats",
             text,
             rgb,
@@ -634,61 +634,19 @@ fn convert_rows(rgb: Rgb, saved: &[SavedColor]) -> Vec<ExtensionResult> {
             saved,
         ));
     };
-    push_copy(
-        "hex",
-        hex.clone(),
-        "HEX · Copy hex code",
-        "HEX",
-        hex.clone(),
-    );
+    push_copy("hex", hex.clone(), "HEX", hex.clone());
     let css_rgb = rgb.css_rgb();
-    push_copy(
-        "rgb",
-        css_rgb.clone(),
-        "RGB · Copy CSS rgb()",
-        "RGB",
-        css_rgb,
-    );
+    push_copy("rgb", css_rgb.clone(), "RGB", css_rgb);
     let css_hsl = rgb.css_hsl();
-    push_copy(
-        "hsl",
-        css_hsl.clone(),
-        "HSL · Copy CSS hsl()",
-        "HSL",
-        css_hsl,
-    );
+    push_copy("hsl", css_hsl.clone(), "HSL", css_hsl);
     let css_hsv = rgb.css_hsv();
-    push_copy(
-        "hsv",
-        css_hsv.clone(),
-        "HSV · Copy CSS hsv()",
-        "HSV",
-        css_hsv,
-    );
+    push_copy("hsv", css_hsv.clone(), "HSV", css_hsv);
     let css_hwb = rgb.css_hwb();
-    push_copy(
-        "hwb",
-        css_hwb.clone(),
-        "HWB · Copy CSS hwb()",
-        "HWB",
-        css_hwb,
-    );
+    push_copy("hwb", css_hwb.clone(), "HWB", css_hwb);
     let css_cmyk = rgb.css_cmyk();
-    push_copy(
-        "cmyk",
-        css_cmyk.clone(),
-        "CMYK · Copy CSS cmyk()",
-        "CMYK",
-        css_cmyk,
-    );
+    push_copy("cmyk", css_cmyk.clone(), "CMYK", css_cmyk);
     let css_oklch = rgb.css_oklch();
-    push_copy(
-        "oklch",
-        css_oklch.clone(),
-        "OKLCH · Copy CSS oklch()",
-        "OKLCH",
-        css_oklch,
-    );
+    push_copy("oklch", css_oklch.clone(), "OKLCH", css_oklch);
 
     let (name, distance) = nearest_name(rgb);
     let display_name = display_color_name(name);
@@ -696,11 +654,11 @@ fn convert_rows(rgb: Rgb, saved: &[SavedColor]) -> Vec<ExtensionResult> {
         "name",
         display_name.clone(),
         if distance < 1e-9 {
-            "CSS named color · Copy name"
+            "CSS named color"
         } else {
-            "Closest CSS color name · Copy name"
+            "Closest CSS color name"
         },
-        "NAME",
+        "Copy",
         "Name",
         display_name,
         rgb,
@@ -736,20 +694,10 @@ fn convert_rows(rgb: Rgb, saved: &[SavedColor]) -> Vec<ExtensionResult> {
         ("shade-30", "Darker 30%", -30.0),
     ] {
         let varied = hsl_to_rgb(base.h, base.s, (base.l + delta).clamp(0.0, 100.0));
-        push_variation(
-            id,
-            &format!("{label} · Copy hex code"),
-            if delta > 0.0 { "TINT" } else { "SHADE" },
-            varied,
-        );
+        push_variation(id, label, "Copy", varied);
     }
     let complement = hsl_to_rgb((base.h + 180.0).rem_euclid(360.0), base.s, base.l);
-    push_variation(
-        "complement",
-        "Complementary color · Copy hex code",
-        "COMP",
-        complement,
-    );
+    push_variation("complement", "Complementary color", "Copy", complement);
     rows
 }
 
@@ -896,7 +844,8 @@ mod tests {
         assert!(output.notice.is_none());
         let hex = &output.results[0];
         assert_eq!(hex.title, "#FF6600");
-        assert_eq!(hex.badge, "HEX");
+        assert_eq!(hex.subtitle, "HEX");
+        assert_eq!(hex.badge, "Copy");
         assert_eq!(hex.section.as_deref(), Some("Formats"));
         assert_eq!(hex.swatch, Some([255, 102, 0]));
         assert_eq!(
@@ -906,19 +855,24 @@ mod tests {
             }
         );
         assert_eq!(hex.secondary_actions[0].label, "Remove from Favorites");
-        assert!(output.results.iter().any(|row| row.badge == "OKLCH"));
-        assert!(output.results.iter().any(|row| row.badge == "CMYK"));
+        assert!(output.results.iter().any(|row| row.subtitle == "OKLCH"));
+        assert!(output.results.iter().any(|row| row.subtitle == "CMYK"));
         let expected_name = display_color_name(nearest_name(Rgb::new(255, 102, 0)).0);
+        assert!(output.results.iter().any(|row| row.title == expected_name));
+        let tomato = query("tomato", &[]);
+        assert!(tomato.results.iter().any(|row| row.title == "Tomato"));
         assert!(
             output
                 .results
                 .iter()
-                .any(|row| row.badge == "NAME" && row.title == expected_name)
+                .any(|row| row.subtitle == "Complementary color")
         );
-        let tomato = query("tomato", &[]);
-        assert!(tomato.results.iter().any(|row| row.title == "Tomato"));
-        assert!(output.results.iter().any(|row| row.badge == "COMP"));
-        assert!(output.results.iter().any(|row| row.badge == "TINT"));
+        assert!(
+            output
+                .results
+                .iter()
+                .any(|row| row.subtitle == "Lighter 10%")
+        );
         let not_saved = query("#123456", &[]);
         assert_eq!(
             not_saved.results[0].secondary_actions[0].label,

@@ -334,7 +334,7 @@ fn hub_output() -> ExtensionOutput {
             "Type to search tracks, albums, artists and playlists. Prefix with tracks, albums, artists or playlists to narrow results. Playback rows use OS media controls."
                 .to_owned()
         } else {
-            "Playback rows use OS media controls. Type a song, artist or album to open it in Spotify, or set ANSA_SPOTIFY_CLIENT_ID and ANSA_SPOTIFY_CLIENT_SECRET for in-launcher catalog search."
+            "Playback rows use OS media controls. Type to open in Spotify; set ANSA_SPOTIFY_CLIENT_ID and ANSA_SPOTIFY_CLIENT_SECRET to search the catalog here."
                 .to_owned()
         }),
     }

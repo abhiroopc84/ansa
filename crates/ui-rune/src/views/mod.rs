@@ -4,6 +4,7 @@ pub(crate) mod agents;
 pub(crate) mod ai;
 pub(crate) mod ai_settings;
 pub(crate) mod clipboard;
+pub(crate) mod extension_ui;
 pub(crate) mod files;
 pub(crate) mod launcher;
 pub(crate) mod mcp;

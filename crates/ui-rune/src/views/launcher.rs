@@ -451,7 +451,11 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     // Floating footer buttons over the fading content.
     if show_floating_actions {
         panel = panel.child(floating_search(s, &t));
-        panel = panel.child(floating_actions(s, &t));
+        if s.active_feature_kind() == Some(FeatureKind::Extensions) {
+            panel = panel.child(crate::views::extension_ui::floating_footer(s, &t));
+        } else {
+            panel = panel.child(floating_actions(s, &t));
+        }
     }
 
     // Overlays anchored inside the panel.
@@ -475,6 +479,11 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     }
     if s.ai.quick.open && s.ai.quick.menu.is_some() {
         panel = panel.child(crate::views::ai::quick_menu_overlay(s, &t));
+    }
+    if let Some(FeatureMode::Extensions(mode)) = s.local.mode.as_ref()
+        && mode.filter_open
+    {
+        panel = panel.child(crate::views::extension_ui::filter_menu(s, mode, &t));
     }
 
     let mut root = el()
@@ -654,6 +663,36 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
                     })
                     .font(sans(12.0, 500.0))
                     .color(t.muted_text),
+                )
+                .child(icon(Icon::ChevronDown.rune(), 12.0).color(t.faint)),
+        );
+    }
+    if let Some(FeatureMode::Extensions(mode)) = s.local.mode.as_ref()
+        && !mode.is_manager()
+    {
+        let filter_label = s.extension_filter_label();
+        let open = mode.filter_open;
+        bar = bar.child(
+            row()
+                .key("extension-filter")
+                .role("button")
+                .label(format!("Filter: {filter_label}"))
+                .focusable(true)
+                .hit()
+                .h(30.0)
+                .px(10.0)
+                .gap(6.0)
+                .center()
+                .radius(CONTROL_RADIUS)
+                .fill(if open { t.selected(s.glass) } else { CLEAR })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(|s: &mut Launcher, _tx: &mut Tx| s.toggle_extension_filter())
+                .child(icon(Icon::Layers.rune(), 13.0).color(t.faint))
+                .child(
+                    text(filter_label)
+                        .font(sans(12.0, 500.0))
+                        .color(t.muted_text),
                 )
                 .child(icon(Icon::ChevronDown.rune(), 12.0).color(t.faint)),
         );
@@ -1260,7 +1299,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
                     (Icon::Windows, "Search Windows".to_owned())
                 }
             }
-            FeatureKind::Extensions => (Icon::Layers, "Search Extensions".to_owned()),
+            FeatureKind::Extensions => crate::views::extension_ui::search_pill(s),
         }
     } else if s.emoji_query.is_some() {
         (Icon::Search, "Search emoji".to_owned())
@@ -1476,7 +1515,7 @@ fn extension_section_label(label: &str, t: &Theme) -> El {
 fn extensions_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
     match &mode.view {
         ExtensionView::Manager => extension_manager_surface(s, mode, t),
-        ExtensionView::Detail { .. } => extension_detail_surface(s, mode, t),
+        ExtensionView::Detail { .. } => crate::views::extension_ui::detail_surface(s, mode, t),
     }
 }
 
@@ -1680,21 +1719,7 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
                 .wrap(),
             ),
     );
-    if let Some(path) = extension.manifest_path() {
-        body = body.child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(extension_section_label("Manifest", t))
-                .child(
-                    text(path.to_string_lossy().into_owned())
-                        .font(mono(10.5, 450.0))
-                        .color(t.muted_text)
-                        .wrap(),
-                ),
-        );
-    }
-    let mut pane = col()
+    col()
         .key("extension-preview")
         .w_full()
         .h_full()
@@ -1770,17 +1795,10 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
                     stick_bottom: false,
                 })
                 .child(body),
-        );
-    if !extension.enabled {
-        pane = pane.child(
-            text("Disabled · press Enter or Ctrl K to enable".to_owned())
-                .font(mono(10.5, 500.0))
-                .color(t.muted_text),
-        );
-    }
-    pane
+        )
 }
 
+#[allow(dead_code)]
 fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
     let extension = mode
         .extension_id()
@@ -1930,6 +1948,7 @@ fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El
     split_layout(list_shell(rows), pane, t)
 }
 
+#[allow(dead_code)]
 fn extension_result_preview(
     extension: Option<&InstalledExtension>,
     result: &ExtensionResult,

@@ -77,6 +77,35 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
             if mode.selected_result().is_some_and(|result| result.title == "#FF6600")
     );
     check("color picker returns live conversions", color_ready);
+    let sections = s.extension_section_options();
+    check(
+        "color picker exposes section filters",
+        sections.iter().any(|section| section == "Formats")
+            && sections.iter().any(|section| section == "Variations"),
+    );
+    s.toggle_extension_filter();
+    let filter_opened = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode)) if mode.filter_open
+    );
+    check("extension filter menu opens", filter_opened);
+    s.set_extension_section_filter(Some("Variations".to_owned()));
+    let filtered = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode))
+            if !mode.results.is_empty()
+                && mode.results.iter().all(|result| result.section.as_deref() == Some("Variations"))
+                && !mode.filter_open
+    );
+    check("extension section filter narrows results", filtered);
+    s.set_extension_section_filter(None);
+    let restored = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode))
+            if mode.results.len() == mode.all_results.len()
+                && mode.results.iter().any(|result| result.title == "#FF6600")
+    );
+    check("extension filter clears to all results", restored);
     crate::input::toggle_actions(s, tx);
     let save_index = s.panel.as_ref().and_then(|panel| {
         panel

@@ -82,6 +82,9 @@ pub(crate) struct ExtensionMode {
     pub(crate) view: ExtensionView,
     pub(crate) query: String,
     pub(crate) results: Vec<ExtensionResult>,
+    pub(crate) all_results: Vec<ExtensionResult>,
+    pub(crate) section_filter: Option<String>,
+    pub(crate) filter_open: bool,
     pub(crate) selected: usize,
     pub(crate) row_count: usize,
     pub(crate) notice: Option<String>,
@@ -101,6 +104,9 @@ impl ExtensionMode {
             view: ExtensionView::Manager,
             query: filter,
             results: Vec::new(),
+            all_results: Vec::new(),
+            section_filter: None,
+            filter_open: false,
             selected: 0,
             row_count: 0,
             notice: None,
@@ -120,6 +126,9 @@ impl ExtensionMode {
             view: ExtensionView::Detail { id },
             query: String::new(),
             results: Vec::new(),
+            all_results: Vec::new(),
+            section_filter: None,
+            filter_open: false,
             selected: 0,
             row_count: 0,
             notice: None,
@@ -195,8 +204,25 @@ fn load_detail(host: &ExtensionHost, mode: &mut ExtensionMode) {
             notice: Some(error),
         },
     };
-    mode.results = output.results;
+    mode.all_results = output.results;
     mode.notice = output.notice;
+    mode.section_filter = None;
+    mode.filter_open = false;
+    mode.selected = 0;
+    apply_section_filter(mode);
+}
+
+/// Recomputes the visible result list from the current section filter.
+fn apply_section_filter(mode: &mut ExtensionMode) {
+    mode.results = match &mode.section_filter {
+        Some(section) => mode
+            .all_results
+            .iter()
+            .filter(|result| result.section.as_deref() == Some(section.as_str()))
+            .cloned()
+            .collect(),
+        None => mode.all_results.clone(),
+    };
     mode.row_count = mode.results.len();
     if mode.row_count == 0 {
         mode.selected = 0;
@@ -691,6 +717,62 @@ impl Launcher {
         }
     }
 
+    /// Sections available in the current extension result list, in order.
+    pub(crate) fn extension_section_options(&self) -> Vec<String> {
+        let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_ref() else {
+            return Vec::new();
+        };
+        let mut sections = Vec::new();
+        for result in &mode.all_results {
+            if let Some(section) = &result.section
+                && !sections.contains(section)
+            {
+                sections.push(section.clone());
+            }
+        }
+        sections
+    }
+
+    pub(crate) fn extension_filter_label(&self) -> String {
+        let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_ref() else {
+            return "All".to_owned();
+        };
+        if let Some(section) = &mode.section_filter {
+            return section.clone();
+        }
+        if mode.extension_id() == Some("github") && !mode.query.trim().is_empty() {
+            "All Repositories".to_owned()
+        } else {
+            "All".to_owned()
+        }
+    }
+
+    pub(crate) fn toggle_extension_filter(&mut self) {
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut()
+            && mode.extension_id().is_some()
+        {
+            mode.filter_open = !mode.filter_open;
+        }
+    }
+
+    pub(crate) fn close_extension_filter(&mut self) {
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.filter_open = false;
+        }
+    }
+
+    pub(crate) fn set_extension_section_filter(&mut self, section: Option<String>) {
+        let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() else {
+            return;
+        };
+        mode.section_filter = section;
+        mode.filter_open = false;
+        mode.selected = 0;
+        apply_section_filter(mode);
+        let count = mode.results.len();
+        self.status = format!("{count} result(s)");
+    }
+
     pub(crate) fn extension_running(&self) -> bool {
         matches!(
             self.local.mode.as_ref(),
@@ -770,9 +852,10 @@ impl Launcher {
                             None
                         };
                         if let Some((results, notice, status_line)) = parsed {
-                            mode.row_count = results.len();
-                            mode.results = results;
+                            mode.all_results = results;
+                            mode.section_filter = None;
                             mode.selected = 0;
+                            apply_section_filter(mode);
                             mode.console.clear();
                             mode.notice = Some(notice);
                             status_update = Some(status_line);
@@ -894,10 +977,11 @@ impl Launcher {
                     if mode.extension_id() != Some(load.extension_id()) {
                         return;
                     }
-                    let count = results.len();
-                    mode.results = results;
-                    mode.row_count = count;
+                    mode.all_results = results;
+                    mode.section_filter = None;
                     mode.selected = 0;
+                    apply_section_filter(mode);
+                    let count = mode.row_count;
                     mode.notice = notice;
                     mode.console.clear();
                     Some(format!(

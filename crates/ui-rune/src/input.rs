@@ -410,6 +410,13 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         }
         match &ev.key {
             Key::Escape => {
+                if matches!(
+                    s.local.mode.as_ref(),
+                    Some(crate::features::FeatureMode::Extensions(mode)) if mode.filter_open
+                ) {
+                    s.close_extension_filter();
+                    return true;
+                }
                 s.leave_feature(tx);
                 return true;
             }
