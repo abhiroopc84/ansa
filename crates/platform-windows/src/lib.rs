@@ -65,6 +65,8 @@ mod packaged;
 #[cfg(windows)]
 mod reveal;
 #[cfg(windows)]
+pub mod selection;
+#[cfg(windows)]
 mod shell_link;
 mod shortcut;
 #[cfg(windows)]

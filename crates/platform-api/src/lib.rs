@@ -27,6 +27,7 @@ pub mod foreground;
 pub mod host_lifecycle;
 pub mod hotkey;
 pub mod insertion;
+pub mod selection;
 pub mod window;
 
 mod opener;

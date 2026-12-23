@@ -834,7 +834,7 @@ fn token_integrity_level(token: *mut c_void) -> Option<u32> {
 /// is treated as active. A successful open still has to report the default
 /// desktop name; any other name (for example `Winlogon`) is treated as a
 /// secure-input boundary.
-fn secure_input_active() -> bool {
+pub(crate) fn secure_input_active() -> bool {
     // SAFETY: the call takes plain flags and returns a borrowed desktop handle
     // or null.
     let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS | DESKTOP_SWITCHDESKTOP) };
