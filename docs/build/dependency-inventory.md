@@ -6,14 +6,14 @@ This file is generated from `Cargo.lock`, `cargo metadata --locked --offline`
 and `scripts/dependencies/review-status.toml`. It is a build/tooling artifact,
 not a legal review or a claim that every locked package is used on every OS.
 
-- Cargo.lock SHA-256 (LF-normalized): `8b26c6cd3d4c2df7647325f26cc8d1fd6aba68040a21ac4d534cf528f81e136b`
+- Cargo.lock SHA-256 (LF-normalized): `0934f1dabcf1a222d7ecfdb35a0cb77a706f711577505396864948d20821bfd8`
 - Lock identity normalizes CRLF pairs to LF only; lone CR, UTF-8 and all
   other bytes are preserved. Registry artifact checksums below are raw.
 - Lockfile format: v3
-- Packages: **395** (21 first-party workspace, 374 third-party)
-- License declared: **395**; license unknown: **0**
-- SPDX expression emitted: **384**; `NOASSERTION`: **11** (allowlist/legacy limitation, not an invalid-license judgment)
-- Review status: **21 reviewed, 374 unreviewed**
+- Packages: **396** (22 first-party workspace, 374 third-party)
+- License declared: **396**; license unknown: **0**
+- SPDX expression emitted: **385**; `NOASSERTION`: **11** (allowlist/legacy limitation, not an invalid-license judgment)
+- Review status: **22 reviewed, 374 unreviewed**
 - Review policy: first-party workspace members with a declared license are
   marked reviewed for that manifest declaration; this is not a legal review.
   Third-party packages remain unreviewed unless explicitly recorded in
@@ -32,9 +32,9 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 
 | Filter | Packages observed |
 |---|---:|
-| linux | 330 |
-| macos | 259 |
-| windows | 273 |
+| linux | 331 |
+| macos | 260 |
+| windows | 274 |
 
 ## License expressions
 
@@ -43,7 +43,7 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 | MIT OR Apache-2.0 | 178 |
 | MIT | 97 |
 | Apache-2.0 OR MIT | 33 |
-| Apache-2.0 | 23 |
+| Apache-2.0 | 24 |
 | Unicode-3.0 | 18 |
 | MIT/Apache-2.0 | 7 |
 | Zlib OR Apache-2.0 OR MIT | 5 |
@@ -77,6 +77,7 @@ legacy forms are not normalised into a different SPDX expression.
 | adler2 | 2.0.1 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa | 0BSD OR MIT OR Apache-2.0 | unreviewed |
 | aead | 0.5.2 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | d122413f284cf2d62fb1b7db97e02edb8cda96d769b16e443a4f6195e35662b0 | MIT OR Apache-2.0 | unreviewed |
 | aes | 0.9.4 | linux | registry+https://github.com/rust-lang/crates.io-index | fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1 | MIT OR Apache-2.0 | unreviewed |
+| ansa-ai | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-alpha | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-cli | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-clipboard | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |

@@ -91,6 +91,26 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "name": "ansa-ai",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "sourceInfo": "path",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: reviewed; first-party workspace member; declared license: Apache-2.0; manifest declaration, not a legal review; Platform scope: declared-ci-target; Platforms: windows, macos, linux; Cargo source: path; License verbatim: Apache-2.0",
+      "comment": "Review status: reviewed; platform scope: declared-ci-target",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/ansa-ai@0.1.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76",
       "name": "ansa-alpha",
       "versionInfo": "0.1.0",
@@ -9894,6 +9914,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76"
     },
     {
@@ -11877,6 +11902,56 @@
       "relatedSpdxElement": "SPDXRef-Package-cpufeatures-0.3.1-195fefdb5d"
     },
     {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-vault-0.1.0-eb90cb3a05"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-base64-0.22.1-dabe318729"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-getrandom-0.4.3-98938cad7c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-image-0.25.10-4e9befc4d3"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-json-1.0.154-60c4594312"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-sha2-0.10.9-1bbfbe6ed8"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-tempfile-3.27.0-fad2b121c1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-url-2.5.8-2496a653a7"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-zed-reqwest-0.12.15-zed-608eca7820"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-clipboard-0.1.0-62bdb4df59"
@@ -12424,6 +12499,11 @@
     {
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-ai-0.1.0-8d8f1e1db2"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76"
     },
     {
@@ -12500,6 +12580,11 @@
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-rune-0.0.1-179d9490cd"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-serde-json-1.0.154-60c4594312"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
@@ -17560,6 +17645,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-8b26c6cd3d4c2df7647325f26cc8d1fd6aba68040a21ac4d534cf528f81e136b-47cbbf8509b7d3b9dd44c3e21dd60d5bdbcb53c9955cdda89c893b108bfe481f",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 8b26c6cd3d4c2df7647325f26cc8d1fd6aba68040a21ac4d534cf528f81e136b. SPDX content digest: 47cbbf8509b7d3b9dd44c3e21dd60d5bdbcb53c9955cdda89c893b108bfe481f."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-0934f1dabcf1a222d7ecfdb35a0cb77a706f711577505396864948d20821bfd8-8cdd6db043340d4091049b9c067daa1c150caee90f689f4194082e617111bb97",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 0934f1dabcf1a222d7ecfdb35a0cb77a706f711577505396864948d20821bfd8. SPDX content digest: 8cdd6db043340d4091049b9c067daa1c150caee90f689f4194082e617111bb97."
 }
