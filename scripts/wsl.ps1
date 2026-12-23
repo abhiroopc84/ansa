@@ -19,7 +19,7 @@
 param(
     [Parameter(Mandatory, Position = 0)]
     [ValidateSet('sync', 'build', 'fmt', 'clippy', 'test', 'workspace', 'x11-clipboard',
-        'x11-window-management', 'x11-launcher', 'wayland', 'gui', 'gpui-startup', 'scripts', 'probe', 'desktop', 'shell', 'exec')]
+        'x11-window-management', 'x11-launcher', 'wayland', 'gui', 'scripts', 'probe', 'desktop', 'shell', 'exec')]
     [string]$Command,
 
     [string]$Distro = 'Ubuntu-24.04',
@@ -104,7 +104,6 @@ switch ($Command) {
     'x11-launcher' { Invoke-LinuxScript 'test-x11-launcher.sh' $Rest }
     'wayland' { Invoke-LinuxScript 'test-wayland.sh' $Rest }
     'gui' { Invoke-LinuxScript 'test-gui.sh' $Rest }
-    'gpui-startup' { Invoke-LinuxScript 'test-gpui-startup.sh' $Rest }
     'scripts' { Invoke-LinuxScript 'test-scripts.sh' $Rest }
     'probe' { Invoke-LinuxScript 'probe.sh' $Rest }
     'desktop' {
