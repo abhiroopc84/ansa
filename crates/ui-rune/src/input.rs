@@ -699,6 +699,13 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                         display,
                     ));
                 }
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                for (index, (_, label)) in s.unix_window_action_entries().into_iter().enumerate() {
+                    entries.push(ActionEntry::new(
+                        ActionId::UnixWindowCommand(index as u8),
+                        label,
+                    ));
+                }
             } else if let Some(raw) = row.command_id.as_deref() {
                 let special = raw;
                 let is_special = matches!(
@@ -1124,6 +1131,27 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                 let id = row.id;
                 s.window_action_on(id, action);
             }
+        }
+        Some(ActionId::UnixWindowCommand(index)) => {
+            s.panel = None;
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            {
+                let command = s
+                    .unix_window_action_entries()
+                    .get(index as usize)
+                    .map(|(id, _)| *id);
+                let selected = match s.local.mode.as_ref() {
+                    Some(crate::features::FeatureMode::Windows(mode)) => {
+                        mode.selected().map(|row| (row.id, row.pid))
+                    }
+                    _ => None,
+                };
+                if let Some(command) = command {
+                    s.execute_unix_window_command(command, selected, tx);
+                }
+            }
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            let _ = index;
         }
         _ => {
             s.panel = None;

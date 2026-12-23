@@ -156,6 +156,62 @@ impl WindowMode {
         mode
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn workspace_picker(
+        workspaces: &ansa_platform_api::window::management::X11Workspaces,
+        moving: bool,
+    ) -> Self {
+        let prefix = if moving {
+            "move-workspace"
+        } else {
+            "switch-workspace"
+        };
+        let mut mode = Self {
+            all: Vec::new(),
+            rows: Vec::new(),
+            query: String::new(),
+            selected: 0,
+            status: if moving {
+                "Move Window to Workspace".to_owned()
+            } else {
+                "Switch to Workspace".to_owned()
+            },
+            catalog: false,
+            #[cfg(windows)]
+            targets: Default::default(),
+        };
+        mode.all = workspaces
+            .names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| WindowRow {
+                id: index as u64,
+                pid: 0,
+                title: format!(
+                    "{} · {}{}",
+                    index + 1,
+                    name,
+                    if index as u32 == workspaces.current {
+                        " · Current"
+                    } else {
+                        ""
+                    }
+                ),
+                app: String::new(),
+                state: "",
+                display: String::new(),
+                focused: false,
+                operation: None,
+                icon_source: None,
+                command_id: Some(format!("{prefix}:{index}")),
+                shortcut: String::new(),
+                frequent: false,
+            })
+            .collect();
+        mode.rebuild_rows();
+        mode
+    }
+
     #[cfg(windows)]
     pub(crate) fn configure_catalog(
         &mut self,

@@ -49,6 +49,7 @@ pub enum ActionId {
     DuplicateScript,
     DeleteScript,
     WindowAction(u8),
+    UnixWindowCommand(u8),
 }
 
 /// The engine state a panel was opened against.

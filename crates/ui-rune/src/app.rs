@@ -292,6 +292,8 @@ impl Launcher {
             let handle = self.handle.clone();
             self.load_window_settings(move || handle.wake());
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        self.load_unix_window_commands();
         if !self.demo && !self.fixture_run() {
             self.local.invocation = self.local.invocation.wrapping_add(1);
             self.local.insertion_target =
@@ -423,6 +425,8 @@ impl Launcher {
 
     pub(crate) fn resync_search(&mut self) {
         self.refresh_home();
+        let token = self.engine.query_token();
+        self.refresh_provider_results(token);
     }
 
     pub(crate) fn theme(&self) -> Theme {
@@ -663,6 +667,20 @@ impl Launcher {
         #[cfg(windows)]
         if !self.demo && !self.fixture_run() {
             self.local.window_target = ansa_platform_api::window::management::capture_foreground();
+        }
+        #[cfg(target_os = "linux")]
+        if !self.demo && !self.fixture_run() {
+            self.local.x11_placement_target =
+                ansa_platform_api::window::management::capture_x11_placement_target()
+                    .ok()
+                    .flatten();
+            let commands =
+                ansa_platform_api::window::management::x11_command_ids().unwrap_or_default();
+            if commands != self.local.unix_window_commands {
+                self.local.unix_window_commands = commands;
+                self.rebuild_feature_providers();
+                self.resync_search();
+            }
         }
         self.visible = true;
         self.handle.open();

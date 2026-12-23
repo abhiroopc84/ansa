@@ -3329,7 +3329,7 @@ fn action_icon(action: ansa_core::action_panel::ActionId) -> Icon {
         Id::ToggleClipboardPin => Icon::Pin,
         Id::DeleteClipboard | Id::DeleteSnippet | Id::DeleteScript => Icon::Trash,
         Id::DuplicateSnippet | Id::DuplicateScript => Icon::Copy,
-        Id::WindowAction(_) => Icon::WindowLayout,
+        Id::WindowAction(_) | Id::UnixWindowCommand(_) => Icon::WindowLayout,
     }
 }
 

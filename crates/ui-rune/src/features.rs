@@ -464,6 +464,14 @@ pub(crate) struct LocalFeatures {
     pub(crate) window_menu: Option<usize>,
     #[cfg(windows)]
     pub(crate) window_target: Option<ansa_platform_api::window::management::Target>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) unix_window_commands: Vec<&'static str>,
+    #[cfg(target_os = "linux")]
+    pub(crate) x11_placement_target:
+        Option<ansa_platform_api::window::management::X11PlacementTarget>,
+    #[cfg(target_os = "linux")]
+    pub(crate) x11_workspace_target:
+        Option<ansa_platform_api::window::management::X11PlacementTarget>,
     pub(crate) insertion_target: Option<InsertionTarget>,
     pub(crate) invocation: u64,
     pub(crate) warning: Option<String>,
@@ -501,6 +509,12 @@ impl Default for LocalFeatures {
             window_menu: None,
             #[cfg(windows)]
             window_target: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            unix_window_commands: Vec::new(),
+            #[cfg(target_os = "linux")]
+            x11_placement_target: None,
+            #[cfg(target_os = "linux")]
+            x11_workspace_target: None,
             insertion_target: None,
             invocation: 0,
             warning: None,
@@ -804,9 +818,64 @@ impl Launcher {
             self.registry
                 .register_provider(script_provider(&ScriptLibrary::new()));
         }
-        let windows = self.window_provider_entries();
-        self.registry
-            .register_provider(ansa_alpha::window_provider(&windows));
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let windows = self.window_provider_entries();
+            self.registry
+                .register_provider(ansa_alpha::unix_window_provider(
+                    &windows,
+                    &self.local.unix_window_commands,
+                    &self.window.settings,
+                ));
+        }
+        #[cfg(windows)]
+        {
+            let windows = self.window_provider_entries();
+            self.registry
+                .register_provider(ansa_alpha::window_provider(&windows));
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let windows = self.window_provider_entries();
+            self.registry
+                .register_provider(ansa_alpha::window_provider(&windows));
+        }
+    }
+
+    /// Applies the provider results for the current query token. The engine's
+    /// local ranker only sees the composed catalog, while feature providers
+    /// supply window commands, clipboard rows, snippets and scripts.
+    pub(crate) fn refresh_provider_results(&mut self, token: ansa_core::QueryToken) {
+        if self.engine.query().trim().is_empty() {
+            return;
+        }
+        let limit = self
+            .persisted_settings
+            .as_ref()
+            .and_then(|settings| settings.maximum_results.parse::<usize>().ok())
+            .filter(|limit| *limit > 0)
+            .unwrap_or(50);
+        let results = self
+            .registry
+            .search_with(self.engine.query(), self.engine.signals(), limit);
+        self.engine.apply_batch(
+            token,
+            results.into_iter().map(|result| result.command).collect(),
+        );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn load_unix_window_commands(&mut self) {
+        #[cfg(target_os = "linux")]
+        let commands = ansa_platform_api::window::management::x11_command_ids().unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        let commands =
+            ansa_platform_api::window::management::macos_command_ids().unwrap_or_default();
+        if commands != self.local.unix_window_commands {
+            self.local.unix_window_commands = commands;
+            self.rebuild_feature_providers();
+            self.resync_search();
+        }
     }
 
     fn window_provider_entries(&self) -> Vec<WindowInfo> {
@@ -850,7 +919,8 @@ impl Launcher {
             return;
         }
         let token = self.engine.set_query(&query);
-        let _ = token;
+        self.refresh_provider_results(token);
+        self.engine.clear_selection();
         let max_results = crate::views::launcher::MAX_SEARCH_RESULTS;
         if let Some(index) = self.engine.selected_index()
             && index >= max_results
@@ -2495,6 +2565,49 @@ impl Launcher {
             _ => return,
         };
         if let Some(command_id) = row.command_id.clone() {
+            #[cfg(target_os = "linux")]
+            {
+                use ansa_platform_api::window::management::{
+                    Operation, X11WorkspaceSelection, apply_x11_with_preferences,
+                    switch_x11_workspace,
+                };
+                if let Some(index) = command_id
+                    .strip_prefix("move-workspace:")
+                    .and_then(|value| value.parse::<u32>().ok())
+                {
+                    let target = self.local.x11_workspace_target.take();
+                    let Some(target) = target else {
+                        self.status = "Select a window before moving it to a workspace.".to_owned();
+                        return;
+                    };
+                    self.hide_for_x11();
+                    let preferences = self.window.settings.placement_preferences();
+                    let result = apply_x11_with_preferences(
+                        &target,
+                        Operation::Workspace(index),
+                        preferences,
+                    );
+                    self.status = match result {
+                        Ok(outcome) => format!("Move to workspace: {outcome}"),
+                        Err(error) => format!("Move to workspace failed: {error}"),
+                    };
+                    self.sync_window_height(tx);
+                    return;
+                }
+                if let Some(index) = command_id
+                    .strip_prefix("switch-workspace:")
+                    .and_then(|value| value.parse::<u32>().ok())
+                {
+                    self.hide_for_x11();
+                    let result = switch_x11_workspace(X11WorkspaceSelection::Index(index));
+                    self.status = match result {
+                        Ok(outcome) => format!("Switch workspace: {outcome}"),
+                        Err(error) => format!("Switch workspace failed: {error}"),
+                    };
+                    self.sync_window_height(tx);
+                    return;
+                }
+            }
             if matches!(
                 command_id.as_str(),
                 "presets" | "layouts" | "choose-display"
@@ -2545,7 +2658,204 @@ impl Launcher {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn unix_window_action_entries(&self) -> Vec<(&'static str, &'static str)> {
+        let mut entries = Vec::new();
+        let has = |id: &str| {
+            self.local
+                .unix_window_commands
+                .iter()
+                .any(|command| *command == id)
+        };
+        if has("move-to-workspace") {
+            entries.push(("move-to-workspace", "Move Window to Workspace"));
+        }
+        if has("switch-workspace") {
+            entries.push(("switch-workspace", "Switch to Workspace"));
+        }
+        if has("switch-next-workspace") {
+            entries.push(("switch-next-workspace", "Next Workspace"));
+        }
+        if has("switch-previous-workspace") {
+            entries.push(("switch-previous-workspace", "Previous Workspace"));
+        }
+        if has("left-half") {
+            entries.push(("settings", "Window Management Settings"));
+        }
+        for definition in ansa_platform_api::window::management::UNIX_COMMANDS {
+            if has(definition.id) {
+                entries.push((definition.id, definition.title));
+            }
+        }
+        entries
+    }
+
+    #[cfg(target_os = "linux")]
+    fn hide_for_x11(&mut self) {
+        self.leave_feature_mode();
+        self.feature_edit = TextEdit::new("");
+        self.query = TextEdit::new("");
+        self.query.focused = true;
+        self.engine.set_query("");
+        self.emoji_query = None;
+        self.panel = None;
+        self.detail = None;
+        self.sync_window_height_requested();
+        self.dismiss(false);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn open_x11_workspace_picker(&mut self, moving: bool, tx: &mut Tx) {
+        let workspaces = match ansa_platform_api::window::management::x11_workspaces() {
+            Ok(workspaces) => workspaces,
+            Err(error) => {
+                self.status = error.to_string();
+                self.local.notice = Some(self.status.clone());
+                return;
+            }
+        };
+        self.panel = None;
+        self.detail = None;
+        self.setup = None;
+        self.local.mode = Some(FeatureMode::Windows(WindowMode::workspace_picker(
+            &workspaces,
+            moving,
+        )));
+        self.feature_edit = TextEdit::new("");
+        self.feature_edit.focused = true;
+        self.query = TextEdit::new("");
+        self.query.focused = false;
+        self.engine.set_query("");
+        self.emoji_query = None;
+        tx.focus("feature-search", false);
+        self.sync_window_height(tx);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn execute_unix_window_command(
+        &mut self,
+        id: &str,
+        window_target: Option<(u64, u32)>,
+        tx: &mut Tx,
+    ) {
+        if id == "manage" {
+            self.enter_feature(FeatureKind::Windows, "", tx);
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use ansa_platform_api::window::WindowOutcome;
+            use ansa_platform_api::window::management::{
+                Operation, X11WorkspaceSelection, apply_x11_placement, apply_x11_with_preferences,
+                capture_x11_window, switch_x11_workspace,
+            };
+            let row_target =
+                window_target.and_then(|(id, pid)| capture_x11_window(id, pid).ok().flatten());
+            if self
+                .local
+                .unix_window_commands
+                .iter()
+                .any(|command| *command == id)
+            {
+                match id {
+                    "switch-workspace" => {
+                        self.open_x11_workspace_picker(false, tx);
+                        return;
+                    }
+                    "move-to-workspace" => {
+                        let target = row_target.or_else(|| self.local.x11_placement_target.clone());
+                        let Some(target) = target else {
+                            self.status =
+                                "Focus a window and summon ansa before moving it to a workspace."
+                                    .to_owned();
+                            self.local.notice = Some(self.status.clone());
+                            return;
+                        };
+                        self.local.x11_workspace_target = Some(target);
+                        self.open_x11_workspace_picker(true, tx);
+                        return;
+                    }
+                    "switch-next-workspace" | "switch-previous-workspace" => {
+                        let step = if id == "switch-next-workspace" { 1 } else { -1 };
+                        self.hide_for_x11();
+                        let result = switch_x11_workspace(X11WorkspaceSelection::Step(step));
+                        self.status = match result {
+                            Ok(outcome) => format!("Workspace switch: {outcome}"),
+                            Err(error) => format!("Workspace switch failed: {error}"),
+                        };
+                        self.sync_window_height(tx);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            if id == "settings" {
+                self.open_window_editor(crate::window_editor::EditorKind::Settings, tx);
+                return;
+            }
+            if self
+                .local
+                .unix_window_commands
+                .iter()
+                .any(|command| *command == id)
+                && let Some(operation) = self.window.settings.operation(id)
+            {
+                let target = row_target.or_else(|| self.local.x11_placement_target.clone());
+                let Some(target) = target else {
+                    self.status = "Focus an application and use the global ansa shortcut to capture a target.".to_owned();
+                    self.local.notice = Some(self.status.clone());
+                    return;
+                };
+                let restore = !matches!(
+                    operation,
+                    Operation::Minimize
+                        | Operation::Close
+                        | Operation::Focus
+                        | Operation::Workspace(_)
+                        | Operation::WorkspaceStep(_)
+                );
+                self.hide_for_x11();
+                if restore {
+                    let _ = apply_x11_placement(&target, Operation::Focus);
+                }
+                let preferences = self.window.settings.placement_preferences();
+                let result = apply_x11_with_preferences(&target, operation, preferences);
+                self.status = match result {
+                    Ok(outcome) => format!("{}: {outcome}", id),
+                    Err(error) => format!("{id}: {error}"),
+                };
+                if matches!(result, Ok(WindowOutcome::Applied))
+                    && let Ok(command_id) = CommandId::from_parts("window", id)
+                {
+                    self.record_use(&command_id);
+                }
+                self.sync_window_height(tx);
+                return;
+            }
+            self.status = "This window command is not available in this session.".to_owned();
+            self.local.notice = Some(self.status.clone());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = (id, window_target, tx);
+            self.status = "Window command is not available.".to_owned();
+        }
+    }
+
     pub(crate) fn execute_root_command(&mut self, command: &Command, tx: &mut Tx) {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if command.id.namespace() == "window" {
+            let id = command.id.local().to_owned();
+            self.query = TextEdit::new("");
+            self.query.focused = true;
+            self.feature_edit = TextEdit::new("");
+            self.engine.set_query("");
+            self.execute_unix_window_command(&id, None, tx);
+            self.record_use(&command.id);
+            self.sync_window_height(tx);
+            return;
+        }
+
         match &command.kind {
             CommandKind::Application { path } => {
                 #[cfg(not(windows))]

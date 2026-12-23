@@ -113,12 +113,13 @@ pub fn run() -> Result<(), String> {
                     s.dismiss(false);
                 }
             })
-            .on_close_request(|s: &mut Launcher, _tx: &mut rune::Tx| {
+            .on_close_request(|s: &mut Launcher, tx: &mut rune::Tx| {
                 if s.settings_open || s.demo || s.fixture_run() {
                     CloseResponse::Defer
                 } else {
                     s.dismiss(false);
-                    CloseResponse::Defer
+                    tx.quit();
+                    CloseResponse::Close
                 }
             });
         vec![
