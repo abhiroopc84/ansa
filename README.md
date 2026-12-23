@@ -232,7 +232,7 @@ What is **not** verified, and is therefore not claimed: screen-reader support, p
 
 There are no published builds yet; Ansa runs from source.
 
-**Prerequisites:** Windows 11 x64, Rust 1.100.1 (pinned by `rust-toolchain.toml`), the Visual Studio C++ Build Tools with the Windows SDK (linker and `rc.exe`), and Python 3.11+ for the repository tooling. The icons and fonts the binary embeds are already in `assets/` and `crates/ui-gpui/assets/`.
+**Prerequisites:** Windows 11 x64, Rust 1.100.1 (pinned by `rust-toolchain.toml`), the Visual Studio C++ Build Tools with the Windows SDK (linker and `rc.exe`), and Python 3.11+ for the repository tooling. The icons and fonts the binary embeds are already in `assets/` and `crates/ui-rune/assets/`.
 
 ```powershell
 rustup toolchain install 1.100.1 --component rustfmt clippy
@@ -276,7 +276,7 @@ There is no chat community yet. GitHub Issues is the support channel.
 
 ## License
 
-Ansa is released under the [Apache License 2.0](LICENSE). Bundled fonts, icons and the emoji dataset carry their own licenses, recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); upstream GPUI example attribution is in [`crates/ui-components/THIRD_PARTY.md`](crates/ui-components/THIRD_PARTY.md). No Raycast, Spotlight or Alfred code or assets are included.
+Ansa is released under the [Apache License 2.0](LICENSE). Bundled fonts, icons and the emoji dataset carry their own licenses, recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No Raycast, Spotlight or Alfred code or assets are included.
 
 <div align="center">
   <sub>Built in the open. Your shortcut to everything.</sub>
