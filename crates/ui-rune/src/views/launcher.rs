@@ -415,6 +415,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         && s.local.mode.is_none()
         && s.detail.is_none()
         && s.local.form.is_none()
+        && !s.ai.quick.open
         && s.home.preferences.quick_bar
         && s.emoji_query.is_none()
         && s.window.editor.is_none()
@@ -430,6 +431,8 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         window_editor_view(s, editor, &t)
     } else if s.local.form.is_some() {
         form_view(s, &t)
+    } else if s.ai.quick.open {
+        crate::views::ai::quick_ai_surface(s, &t)
     } else if let Some(mode) = s.local.mode.as_ref() {
         feature_surface(s, mode, &t)
     } else if s.emoji_query.is_some() {
@@ -470,18 +473,34 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     if s.local.clipboard_type_open && s.active_feature_kind() == Some(FeatureKind::Clipboard) {
         panel = panel.child(clipboard_type_menu(s, &t));
     }
+    if s.ai.quick.open && s.ai.quick.menu.is_some() {
+        panel = panel.child(crate::views::ai::quick_menu_overlay(s, &t));
+    }
 
-    el().key("root")
+    let mut root = el()
+        .key("root")
         .w_full()
         .h_full()
         .padding(margin)
         .justify_start()
         .items_start()
-        .child(panel)
+        .child(panel);
+    if s.ai.config.enabled {
+        root = root.on_drop_files(
+            |s: &mut Launcher, files: &[std::path::PathBuf], _tx: &mut Tx| {
+                if s.ai.quick.open {
+                    s.ai_attach_paths(files);
+                }
+            },
+        );
+    }
+    root
 }
 
 fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
-    let placeholder: String = if s.setup.is_some() {
+    let placeholder: String = if s.ai.quick.open {
+        "Ask AI… (Enter or Tab to send)".to_owned()
+    } else if s.setup.is_some() {
         "Setup".to_owned()
     } else if s.local.form.is_some() {
         "Editing".to_owned()
@@ -518,7 +537,11 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
     {
         input = input.read_only(true);
     }
-    let leading = if s.active_feature_kind().is_some() {
+    let leading = if s.ai.quick.open {
+        icon_button("ai-back", "Close Quick AI", Icon::Back, *t, |s, tx| {
+            s.close_quick_ai(tx);
+        })
+    } else if s.active_feature_kind().is_some() {
         icon_button("header-back", "Back", Icon::Back, *t, |s, tx| {
             if s.window.editor.is_some() {
                 s.close_window_editor(tx);
@@ -1306,7 +1329,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
 }
 
 fn floating_actions(s: &Launcher, t: &Theme) -> El {
-    let panel_open = s.panel.is_some();
+    let panel_open = s.panel.is_some() || (s.ai.quick.open && s.ai.quick.menu.is_some());
     let fill = if panel_open {
         t.surface_raised.alpha(if s.glass { 0.80 } else { 1.0 })
     } else {
@@ -1354,7 +1377,13 @@ fn floating_actions(s: &Launcher, t: &Theme) -> El {
         })
         .hover(t.hover)
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut Launcher, tx: &mut Tx| crate::input::toggle_actions(s, tx))
+        .on_press(|s: &mut Launcher, tx: &mut Tx| {
+            if s.ai.quick.open {
+                crate::ai::toggle_quick_menu(s, Some(crate::ai::QuickMenu::Actions));
+            } else {
+                crate::input::toggle_actions(s, tx);
+            }
+        })
         .child(
             text("Actions")
                 .font(sans(12.0, 500.0).lh(18.0))

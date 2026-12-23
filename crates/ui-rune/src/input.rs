@@ -169,6 +169,11 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         return true;
     }
 
+    // Quick AI message box.
+    if s.ai.quick.open && crate::ai::quick_ai_key(s, ev, tx) {
+        return true;
+    }
+
     // Global combos.
     let ctrl = ev.mods.ctrl || ev.mods.cmd;
     if ctrl {

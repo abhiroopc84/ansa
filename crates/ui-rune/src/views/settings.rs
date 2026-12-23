@@ -294,6 +294,7 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
                     s.settings.section = index;
                     s.settings.focus = 0;
+                    s.ai.editing = false;
                 })
                 .child(icon(section_icon(index).rune(), 15.0).color(if active {
                     t.text
@@ -354,7 +355,9 @@ fn section_icon(index: usize) -> Icon {
         4 => Icon::CheckList,
         5 => Icon::Calculator,
         6 => Icon::Layers,
-        7 => Icon::Refresh,
+        7 => Icon::Layers,
+        8 => Icon::CheckList,
+        9 => Icon::Refresh,
         _ => Icon::Settings,
     }
 }
@@ -833,6 +836,12 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                         .wrap(),
                 );
             }
+        }
+        7 => {
+            pane = pane.child(crate::views::ai_settings::ai_settings_view(s, t));
+        }
+        8 => {
+            pane = pane.child(crate::views::ai_settings::quick_actions_settings_view(s, t));
         }
         _ => {
             pane = pane

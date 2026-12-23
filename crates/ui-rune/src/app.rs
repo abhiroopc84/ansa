@@ -34,6 +34,7 @@ pub(crate) struct Launcher {
     pub(crate) home_selected: usize,
     pub(crate) local: LocalFeatures,
     pub(crate) extensions: ansa_extensions::ExtensionHost,
+    pub(crate) ai: crate::ai::AiState,
     pub(crate) driver: Option<ansa_alpha::DailyDriver>,
     pub(crate) data_dir: PathBuf,
     pub(crate) storage_error: Option<String>,
@@ -176,6 +177,7 @@ impl Launcher {
             home_selected: 0,
             local: LocalFeatures::default(),
             extensions,
+            ai: crate::ai::AiState::default(),
             driver: None,
             data_dir: args.data_dir.clone(),
             storage_error: None,
@@ -243,6 +245,7 @@ impl Launcher {
             }
         };
         self.driver = driver;
+        self.ai_load();
         if let Some(driver) = self.driver.as_ref() {
             self.persisted_settings = Some(daily::read_persisted_settings(driver));
             if let Ok(Some(snapshot)) = driver.get_setting(SettingKey::LauncherPreferences)
@@ -300,6 +303,7 @@ impl Launcher {
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         self.load_unix_window_commands();
+        self.refresh_ai_commands();
         if !self.demo && !self.fixture_run() {
             self.local.invocation = self.local.invocation.wrapping_add(1);
             self.local.insertion_target =
@@ -627,6 +631,8 @@ impl Launcher {
         }
         self.settings_open = true;
         self.suppress_focus_dismiss = true;
+        self.ai_prepare_fields();
+        self.ai_refresh_cli();
         self.settings.reset_open();
         self.handle.hide();
         self.visible = false;
@@ -977,6 +983,8 @@ impl Launcher {
 impl Launcher {
     pub(crate) fn poll(&mut self, _now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        let (ai_changed, ai_active) = crate::ai::poll_ai(self, tx);
+        changed |= ai_changed;
         if self.last_power_check.elapsed() >= Duration::from_secs(1) {
             self.last_power_check = Instant::now();
             let fallback = glass_fallback_active();
@@ -1098,7 +1106,16 @@ impl Launcher {
             Duration::from_millis(16)
         } else if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
             Duration::from_millis(30)
-        } else if self.quick_look_has_media() {
+        } else if self.quick_look_has_media()
+            || ai_active
+            || self.ai.quick.stream.streaming
+            || self.ai.chat.stream.streaming
+            || self
+                .ai
+                .qa_panel
+                .as_ref()
+                .is_some_and(|panel| panel.panel.streaming)
+        {
             Duration::from_millis(33)
         } else if self.local.active_run.is_some()
             || self.extension_running()

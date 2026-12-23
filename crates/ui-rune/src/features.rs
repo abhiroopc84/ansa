@@ -917,13 +917,21 @@ impl Launcher {
             .and_then(|settings| settings.maximum_results.parse::<usize>().ok())
             .filter(|limit| *limit > 0)
             .unwrap_or(50);
+        let query = self.engine.query().to_owned();
         let results = self
             .registry
-            .search_with(self.engine.query(), self.engine.signals(), limit);
-        self.engine.apply_batch(
-            token,
-            results.into_iter().map(|result| result.command).collect(),
-        );
+            .search_with(&query, self.engine.signals(), limit);
+        let mut commands: Vec<Command> = results.into_iter().map(|result| result.command).collect();
+        if self.ai.config.enabled {
+            let mut fallbacks = self.ai_fallback_commands(&query);
+            let remaining = limit.saturating_sub(commands.len());
+            fallbacks.truncate(remaining.min(4));
+            let insert_at = commands.len().min(8);
+            for (offset, command) in fallbacks.into_iter().enumerate() {
+                commands.insert(insert_at + offset, command);
+            }
+        }
+        self.engine.apply_batch(token, commands);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -976,6 +984,17 @@ impl Launcher {
         }
         if self.form_open() || self.setup.is_some() {
             return;
+        }
+        if self.ai.config.enabled && self.local.mode.is_none() && !self.ai.quick.open {
+            let trimmed_start = query.trim_start();
+            let lower = trimmed_start.to_ascii_lowercase();
+            for prefix in ["ai ", "ask "] {
+                if lower.starts_with(prefix) {
+                    let rest = trimmed_start[prefix.len()..].trim_start().to_owned();
+                    self.open_quick_ai(&rest, tx);
+                    return;
+                }
+            }
         }
         if self.update_feature_mode(tx) {
             return;
@@ -3682,6 +3701,29 @@ impl Launcher {
             self.sync_window_height(tx);
             return;
         }
+        let command_id = command.id.as_str();
+        if command_id == crate::ai::AI_ASK_COMMAND_ID {
+            self.open_quick_ai("", tx);
+            self.record_use(&command.id);
+            return;
+        }
+        if command_id == crate::ai::AI_CHAT_COMMAND_ID {
+            self.open_ai_chat(tx);
+            self.record_use(&command.id);
+            return;
+        }
+        if let Some(rest) = command_id.strip_prefix("ansa:ai-use:") {
+            let rest = rest.to_owned();
+            self.ai_execute_fallback(&rest, tx);
+            self.record_use(&command.id);
+            return;
+        }
+        if let Some(action_id) = command_id.strip_prefix(crate::ai::QUICK_ACTION_PREFIX) {
+            let action_id = action_id.to_owned();
+            self.ai_trigger_quick_action(&action_id, tx);
+            self.record_use(&command.id);
+            return;
+        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if command.id.namespace() == "window" {
             let id = command.id.local().to_owned();
@@ -3898,7 +3940,7 @@ impl Launcher {
     }
 }
 
-fn run_insertion_paste(
+pub(crate) fn run_insertion_paste(
     text: String,
     target: Option<InsertionTarget>,
     automatic: bool,

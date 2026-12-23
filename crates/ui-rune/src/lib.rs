@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use rune::CloseResponse;
 
+mod ai;
 mod app;
 mod daily;
 mod demo;

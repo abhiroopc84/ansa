@@ -12,7 +12,7 @@ use crate::home::PreferenceControl;
 use crate::hotkeys::ShortcutKind;
 use crate::views::settings::settings_view;
 
-pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 8] = [
+pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 10] = [
     ("General", "general"),
     ("Clipboard", "clipboard"),
     ("Appearance", "appearance"),
@@ -20,6 +20,8 @@ pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 8] = [
     ("Quick bar", "quick-bar"),
     ("Behavior", "behavior"),
     ("Integration", "integration"),
+    ("AI", "ai"),
+    ("Quick Actions", "quick-actions"),
     ("Maintenance", "maintenance"),
 ];
 
@@ -91,7 +93,12 @@ pub(crate) fn settings_spec() -> SharedWindowSpec<Launcher> {
     .on_key(settings_on_key)
     .on_key_capture(settings_on_key_capture)
     .poll(|s: &mut Launcher, _now: f64, tx: &mut Tx| {
-        let changed = s.poll_hotkey_recorder();
+        let mut changed = s.poll_hotkey_recorder();
+        let (ai_changed, ai_active) = crate::ai::poll_ai(s, tx);
+        changed |= ai_changed;
+        if ai_active {
+            tx.wake_after(Duration::from_millis(33));
+        }
         if s.settings
             .hotkey
             .as_ref()
@@ -106,6 +113,7 @@ pub(crate) fn settings_spec() -> SharedWindowSpec<Launcher> {
 
 fn settings_on_close(s: &mut Launcher, tx: &mut Tx) {
     s.settings.hotkey = None;
+    s.ai.editing = false;
     crate::recorder::stop();
     s.on_settings_closed();
     if s.setup.is_none() && s.local.mode.is_none() && s.local.form.is_none() {
@@ -127,16 +135,17 @@ fn settings_on_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             true
         }
-        Key::Down => {
+        Key::Down if !s.ai.editing => {
             let len = SETTINGS_SECTIONS.len();
             s.settings.section = (s.settings.section + 1) % len;
             true
         }
-        Key::Up => {
+        Key::Up if !s.ai.editing => {
             let len = SETTINGS_SECTIONS.len();
             s.settings.section = (s.settings.section + len - 1) % len;
             true
         }
+        Key::Down | Key::Up => false,
         _ => false,
     }
 }
@@ -522,7 +531,7 @@ pub(crate) fn section_controls(launcher: &Launcher) -> Vec<PreferenceControl> {
             QuickWindows,
         ],
         5 => vec![Usage, WindowsKey, Reset],
-        7 => vec![ClearUsage, RemoveMissing],
+        9 => vec![ClearUsage, RemoveMissing],
         _ => Vec::new(),
     }
 }

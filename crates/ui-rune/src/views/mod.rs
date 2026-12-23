@@ -1,6 +1,8 @@
 //! Feature surface models and render modules.
 
 pub(crate) mod agents;
+pub(crate) mod ai;
+pub(crate) mod ai_settings;
 pub(crate) mod clipboard;
 pub(crate) mod files;
 pub(crate) mod launcher;
