@@ -572,6 +572,15 @@ impl Launcher {
                 Ok(ansa_platform_windows::window::NativeWindowOutcome::Applied)
             );
         }
+        #[cfg(target_os = "linux")]
+        if ansa_platform_api::host_lifecycle::HostBackend::current()
+            == ansa_platform_api::host_lifecycle::HostBackend::X11
+        {
+            // A retained launcher keeps the workspace it was last mapped on.
+            // Move it to the current workspace before Rune maps and focuses it.
+            let _ = ansa_platform_api::host_lifecycle::HostLifecycle::current()
+                .x11_launcher_follow_workspace("dev.ansa.launcher");
+        }
         true
     }
 
