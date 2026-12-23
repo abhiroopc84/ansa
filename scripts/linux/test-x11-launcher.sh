@@ -86,6 +86,9 @@ closed() { ! kill -0 "$app" 2>/dev/null; }
 desktop_is() { xprop -root _NET_CURRENT_DESKTOP | grep -Eq " = $1$"; }
 target_desktop_is() { xprop -id "$target" _NET_WM_DESKTOP | grep -Eq " = $1$"; }
 search_command() {
+    # Rune's software-rendered launcher can still be finishing its remap after
+    # the WM reports it active; let input focus settle before synthetic keys.
+    sleep 0.8
     # Synthetic chords can leave a modifier latched on a loaded server; clear
     # it so the following text is not delivered as control characters.
     xdotool keyup ctrl shift alt super space
@@ -172,8 +175,7 @@ await 'toggle restores target focus' active_is "$target"
 
 xdotool key ctrl+space
 await 'launcher focused for window command' active_is "$launcher"
-xdotool type --delay 35 'Left Half'
-xdotool key Return
+search_command 'Left Half'
 await 'Left Half unmaps launcher' hidden "$launcher"
 await 'Left Half changes target geometry' left_half
 await 'target is foreground after placement' active_is "$target"
@@ -193,9 +195,7 @@ await 'target restored after leaving settings' active_is "$target"
 
 xdotool key ctrl+space
 await 'launcher reopened to minimize target' active_is "$launcher"
-xdotool key --repeat 40 BackSpace
-xdotool type --delay 35 'Minimize Window'
-xdotool key Return
+search_command 'Minimize Window'
 await 'launcher hidden for Minimize Window' hidden "$launcher"
 await 'target remains minimized' hidden "$target"
 
