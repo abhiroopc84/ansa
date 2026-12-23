@@ -134,6 +134,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ansa-extensions"
+version = "0.1.0"
+dependencies = [
+ "ansa-domain",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ansa-onboarding"
 version = "0.1.0"
 dependencies = [
@@ -250,6 +260,7 @@ dependencies = [
  "ansa-clipboard",
  "ansa-core",
  "ansa-domain",
+ "ansa-extensions",
  "ansa-onboarding",
  "ansa-platform-api",
  "ansa-platform-windows",
