@@ -37,19 +37,24 @@
 //!   clipboard content. [`store::MemorySealBackend`] is a hidden test double
 //!   that performs no encryption and is never selected by the production
 //!   constructor.
-//! * Image capture is not implemented. It is modelled and reported as
-//!   unsupported.
+//! * Image capture depends on the platform adapter; offers the active adapter
+//!   cannot decode are reported as unsupported with no pixels stored.
 //! * Capture is pull-only: a host must call [`ClipboardService::poll`] (or
 //!   [`ClipboardStore::capture_current`]) and forward OS lock events to the
-//!   store. There is no self-copy suppression and no background listener.
+//!   store. There is no background listener, but shell-owned writes can be
+//!   suppressed with [`ClipboardService::expect_replayed_content`].
 //! * Pause and private mode are session flags, not persisted settings. The
 //!   caller must restore them and the capture policy after reopening a store.
 //! * The checked transaction lives here. Native hosts live in
 //!   `ansa-platform-api`/`ansa-platform-windows`: the Windows host writes
-//!   `CF_UNICODETEXT`, observes the target and can inject `Ctrl+V`, but its
-//!   `observe_insertion` returns `Unavailable`, so automatic insertion is
-//!   reported as `Unverified`, never `Inserted`. Copy-only is the only outcome
-//!   that can be fully proven. macOS/Linux return an unsupported host.
+//!   `CF_UNICODETEXT` plus file lists (`CF_HDROP`) and images when an owned
+//!   launcher window is available, observes the target and can inject
+//!   `Ctrl+V`. macOS writes through the native pasteboard and sends Cmd+V via
+//!   System Events; Linux X11 writes through the clipboard owner and injects
+//!   Ctrl+V via XTest (Wayland reports a copy fallback). No host fabricates
+//!   destination evidence: `observe_insertion` returns `Unavailable`, so
+//!   automatic insertion is reported as `Unverified`, never `Inserted`.
+//!   Copy-only is the only outcome that can be fully proven.
 //! * DPAPI is user-bound, not passphrase-bound, and the macOS Keychain/Linux
 //!   Secret Service key is likewise available according to OS/provider policy.
 //!   [`store::ClipboardStore::lock`] is a session gate and a preview-cache wipe,

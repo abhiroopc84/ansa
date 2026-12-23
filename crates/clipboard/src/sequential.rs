@@ -2,8 +2,8 @@
 
 use crate::model::ClipboardItem;
 
-/// Sequence expires when this many seconds have elapsed since the sequence
-/// began (the first activation).
+/// Sequence expires when this many seconds have elapsed since the most recent
+/// activation. Each activation refreshes the idle timer.
 pub const SEQUENTIAL_TIMEOUT_SECS: u64 = 60;
 
 /// Maximum number of ids remembered in one sequence.
@@ -38,6 +38,8 @@ pub struct SequentialPaste {
     cursor: usize,
     /// When the current sequence began.
     started_at: Option<u64>,
+    /// When the sequence was most recently advanced.
+    last_activated_at: Option<u64>,
 }
 
 impl SequentialPaste {
@@ -52,6 +54,7 @@ impl SequentialPaste {
         self.order.clear();
         self.cursor = 0;
         self.started_at = None;
+        self.last_activated_at = None;
     }
 
     /// Whether a sequence is currently active.
@@ -76,14 +79,16 @@ impl SequentialPaste {
     ///
     /// - First activation starts a sequence at the newest entry.
     /// - A new clipboard id not present in the snapshot resets the sequence.
-    /// - Elapsed time of at least [`SEQUENTIAL_TIMEOUT_SECS`] resets it.
+    /// - Elapsed time of at least [`SEQUENTIAL_TIMEOUT_SECS`] since the last
+    ///   activation resets it.
     /// - Deleted ids are skipped; when no snapshotted id remains, the sequence
     ///   resets and returns `None`.
-    /// - After the oldest entry the cursor wraps to the newest.
+    /// - The cursor is non-wrapping: after the oldest entry the sequence stops
+    ///   and returns `None` (the next activation starts a fresh sequence).
     pub fn advance(&mut self, items: &[ClipboardItem], now: u64) -> Option<u64> {
         let expired = self
-            .started_at
-            .is_some_and(|start| now.saturating_sub(start) >= SEQUENTIAL_TIMEOUT_SECS);
+            .last_activated_at
+            .is_some_and(|last| now.saturating_sub(last) >= SEQUENTIAL_TIMEOUT_SECS);
         let live_ids: Vec<u64> = history_order(items);
         let new_item = live_ids.iter().any(|id| !self.order.contains(id));
         if self.started_at.is_none()
@@ -95,16 +100,17 @@ impl SequentialPaste {
             self.order = live_ids;
             self.cursor = 0;
             self.started_at = (!self.order.is_empty()).then_some(now);
+            self.last_activated_at = self.started_at;
         }
         if self.order.is_empty() {
             self.reset();
             return None;
         }
-        let len = self.order.len();
-        for _ in 0..len {
-            let id = self.order[self.cursor % len];
-            self.cursor = (self.cursor + 1) % len;
+        while self.cursor < self.order.len() {
+            let id = self.order[self.cursor];
+            self.cursor += 1;
             if items.iter().any(|item| item.id == id) {
+                self.last_activated_at = Some(now);
                 return Some(id);
             }
         }
@@ -146,14 +152,17 @@ mod tests {
     }
 
     #[test]
-    fn pastes_newest_to_oldest_and_wraps() {
+    fn pastes_newest_to_oldest_and_stops() {
         let items = history();
         let mut seq = SequentialPaste::new();
         assert_eq!(seq.advance(&items, 100), Some(4));
         assert_eq!(seq.advance(&items, 101), Some(3));
         assert_eq!(seq.advance(&items, 102), Some(2));
         assert_eq!(seq.advance(&items, 103), Some(1));
-        assert_eq!(seq.advance(&items, 104), Some(4));
+        assert_eq!(seq.advance(&items, 104), None);
+        assert!(!seq.is_active());
+        // A new activation after exhausting starts a fresh sequence.
+        assert_eq!(seq.advance(&items, 105), Some(4));
         // History order is untouched.
         assert_eq!(
             items.iter().map(|i| i.id).collect::<Vec<_>>(),
@@ -174,14 +183,16 @@ mod tests {
     }
 
     #[test]
-    fn one_minute_timeout_resets() {
+    fn one_minute_idle_timeout_resets() {
         let items = history();
         let mut seq = SequentialPaste::new();
         assert_eq!(seq.advance(&items, 100), Some(4));
         assert_eq!(seq.advance(&items, 159), Some(3));
-        // 160 - 100 == 60 seconds since sequence began -> reset.
-        assert_eq!(seq.advance(&items, 160), Some(4));
-        assert_eq!(seq.advance(&items, 161), Some(3));
+        // Still active: only 59 seconds have elapsed since the last activation.
+        assert_eq!(seq.advance(&items, 218), Some(2));
+        // 278 - 218 == 60 seconds idle -> reset to newest.
+        assert_eq!(seq.advance(&items, 278), Some(4));
+        assert_eq!(seq.advance(&items, 279), Some(3));
     }
 
     #[test]
@@ -202,11 +213,13 @@ mod tests {
         assert_eq!(seq.advance(&items, 100), Some(4));
         let without_b: Vec<ClipboardItem> = items.iter().filter(|i| i.id != 3).cloned().collect();
         assert_eq!(seq.advance(&without_b, 101), Some(2));
+        let mut single = SequentialPaste::new();
         let only_c: Vec<ClipboardItem> = items.iter().filter(|i| i.id == 2).cloned().collect();
-        assert_eq!(seq.advance(&only_c, 102), Some(2));
+        assert_eq!(single.advance(&only_c, 102), Some(2));
+        assert_eq!(single.advance(&only_c, 103), None);
         let empty: Vec<ClipboardItem> = items.iter().filter(|i| i.id == 99).cloned().collect();
-        assert_eq!(seq.advance(&empty, 103), None);
-        assert!(!seq.is_active());
+        assert_eq!(single.advance(&empty, 104), None);
+        assert!(!single.is_active());
     }
 
     #[test]

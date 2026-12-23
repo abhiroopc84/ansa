@@ -555,6 +555,12 @@ impl ClipboardService {
         self.store.expect_replayed_text(text);
     }
 
+    /// Mark any shell-owned clipboard write (text, file list or image) as a
+    /// replay so polling never re-captures Ansa's own copy or paste.
+    pub fn expect_replayed_content(&mut self, content: &ClipboardContent) {
+        self.store.expect_replayed_content(content);
+    }
+
     /// Pin or unpin with an explicit timestamp.
     pub fn pin_at(&mut self, id: u64, pinned: bool, now: u64) -> Result<bool, ClipboardError> {
         self.store.set_pinned_at(id, pinned, now)

@@ -683,7 +683,7 @@ pub struct ClipboardStore {
     metadata_present: bool,
     directory_lock: Option<StoreLock>,
     last_memory_sequence: u64,
-    expected_replay: Option<(u64, std::time::Instant)>,
+    expected_replay: Option<(ExpectedReplay, std::time::Instant)>,
     replay_sequence: u64,
     /// Attribution inferred from external state, used only for the next image.
     pending_source: Option<(SourceApp, u64)>,
@@ -1000,9 +1000,35 @@ impl ClipboardStore {
     /// Mark a shell-owned text write on platforms without a write-side marker.
     /// Suppress only the matching next native offer and its repeated polls.
     pub fn expect_replayed_text(&mut self, text: &str) {
+        self.expect_replayed_fingerprint(ExpectedReplay::Text(text_fingerprint(text)));
+    }
+
+    /// Mark any shell-owned clipboard write (text, file list or image) as an
+    /// own replay. The next matching observation and its repeated polls are
+    /// suppressed regardless of whether the platform writes an exclusion
+    /// marker.
+    pub fn expect_replayed_content(&mut self, content: &ClipboardContent) {
+        let expected = match content {
+            ClipboardContent::Text(text) => ExpectedReplay::Text(text_fingerprint(text)),
+            ClipboardContent::FileList(paths) => ExpectedReplay::FileList {
+                fingerprint: paths_fingerprint(paths),
+                len: paths.len(),
+            },
+            ClipboardContent::Image {
+                bytes, encoding, ..
+            } => ExpectedReplay::Image {
+                encoding: *encoding,
+                len: bytes.len(),
+                fingerprint: bytes_fingerprint(bytes),
+            },
+        };
+        self.expect_replayed_fingerprint(expected);
+    }
+
+    fn expect_replayed_fingerprint(&mut self, expected: ExpectedReplay) {
         self.expected_replay = Some((
-            text_fingerprint(text),
-            std::time::Instant::now() + std::time::Duration::from_secs(2),
+            expected,
+            std::time::Instant::now() + std::time::Duration::from_secs(3),
         ));
     }
 
@@ -1011,10 +1037,9 @@ impl ClipboardStore {
             return true;
         }
         self.replay_sequence = 0;
-        if let Some((fingerprint, expires)) = self.expected_replay.take()
+        if let Some((expected, expires)) = self.expected_replay.take()
             && std::time::Instant::now() <= expires
-            && matches!(&snapshot.content, crate::SnapshotContent::Text(text)
-                if text_fingerprint(text) == fingerprint)
+            && expected.matches(&snapshot.content)
         {
             self.replay_sequence = snapshot.sequence;
             return true;
@@ -1048,6 +1073,9 @@ impl ClipboardStore {
         now: u64,
     ) -> Result<CaptureReport, ClipboardError> {
         self.sync_lock();
+        if self.matches_replayed_text(&snapshot) {
+            return Ok(CaptureReport::Duplicate);
+        }
 
         let mut inferred_source = false;
         if snapshot.format() == crate::ClipboardFormat::Image {
@@ -2670,6 +2698,67 @@ fn text_fingerprint(text: &str) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+fn paths_fingerprint(paths: &[String]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    paths.len().hash(&mut hasher);
+    for path in paths {
+        path.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+fn bytes_fingerprint(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[derive(Debug, Clone)]
+enum ExpectedReplay {
+    Text(u64),
+    FileList {
+        fingerprint: u64,
+        len: usize,
+    },
+    Image {
+        encoding: crate::ImageEncoding,
+        len: usize,
+        fingerprint: u64,
+    },
+}
+
+impl ExpectedReplay {
+    fn matches(&self, content: &crate::SnapshotContent) -> bool {
+        match (self, content) {
+            (Self::Text(fingerprint), crate::SnapshotContent::Text(text)) => {
+                *fingerprint == text_fingerprint(text)
+            }
+            (Self::FileList { fingerprint, len }, crate::SnapshotContent::FileList(paths)) => {
+                *len == paths.len() && *fingerprint == paths_fingerprint(paths)
+            }
+            (
+                Self::Image {
+                    encoding,
+                    len,
+                    fingerprint,
+                },
+                crate::SnapshotContent::ImageData {
+                    bytes,
+                    encoding: observed,
+                    ..
+                },
+            ) => {
+                *encoding == *observed
+                    && *len == bytes.len()
+                    && *fingerprint == bytes_fingerprint(bytes)
+            }
+            _ => false,
+        }
+    }
 }
 
 fn open_content(

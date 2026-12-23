@@ -156,7 +156,7 @@ fn retention_policy_prunes_existing_but_not_pinned() {
 }
 
 #[test]
-fn sequential_paste_wraps_and_resets_on_capture() {
+fn sequential_paste_stops_and_resets_on_capture_and_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let mut service = service(dir.path(), CapturePolicy::default());
     let _a = capture_text(&mut service, 1, "A", 100);
@@ -167,15 +167,16 @@ fn sequential_paste_wraps_and_resets_on_capture() {
     assert_eq!(service.sequential_next(111), Some(b));
     let a = service.items()[2].id;
     assert_eq!(service.sequential_next(112), Some(a));
-    assert_eq!(service.sequential_next(113), Some(c)); // wrap
+    assert_eq!(service.sequential_next(113), None); // stop after oldest
     // New capture resets to newest.
     let d = capture_text(&mut service, 4, "D", 120);
     assert_eq!(service.sequential_next(121), Some(d));
-    // One-minute timeout resets.
+    // One-minute idle timeout resets to newest.
     assert_eq!(service.sequential_next(181), Some(d));
+    assert_eq!(service.sequential_next(182), Some(c));
     // Explicit reset.
     service.reset_sequential();
-    assert_eq!(service.sequential_next(182), Some(d));
+    assert_eq!(service.sequential_next(183), Some(d));
     // History order itself is unchanged by sequential activation.
     let ids: Vec<u64> = service.items().iter().map(|item| item.id).collect();
     assert_eq!(ids.len(), 4);
@@ -321,4 +322,52 @@ fn pdf_file_list_ocr_preserves_paths() {
         ClipboardContent::FileList(paths) => assert_eq!(paths, &vec![path_string]),
         _ => panic!("wrong content"),
     }
+}
+
+#[test]
+fn replay_suppression_covers_own_text_files_and_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = service(dir.path(), CapturePolicy::default());
+    let text = ClipboardContent::text("own copied text");
+    service.expect_replayed_content(&text);
+    let report = service
+        .capture_snapshot(ClipboardSnapshot::text(10, "own copied text"), 1)
+        .unwrap();
+    assert!(matches!(report, ansa_clipboard::CaptureReport::Duplicate));
+
+    let files = ClipboardContent::file_list(vec!["C:\\Temp\\a.txt".to_owned()]);
+    service.expect_replayed_content(&files);
+    let report = service
+        .capture_snapshot(
+            ClipboardSnapshot::file_list(11, vec!["C:\\Temp\\a.txt".to_owned()]),
+            2,
+        )
+        .unwrap();
+    assert!(matches!(report, ansa_clipboard::CaptureReport::Duplicate));
+
+    let bytes = vec![137, 80, 78, 71];
+    let image = ClipboardContent::image(bytes.clone(), 1, 1);
+    service.expect_replayed_content(&image);
+    let report = service
+        .capture_snapshot(ClipboardSnapshot::image_data(12, bytes, 1, 1), 3)
+        .unwrap();
+    assert!(matches!(report, ansa_clipboard::CaptureReport::Duplicate));
+}
+
+#[test]
+fn own_paste_replay_does_not_reset_the_sequential_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = service(dir.path(), CapturePolicy::default());
+    let first = capture_text(&mut service, 1, "one", 1);
+    let second = capture_text(&mut service, 2, "two", 2);
+    let third = capture_text(&mut service, 3, "three", 3);
+    assert_eq!(service.sequential_next(100), Some(third));
+    service.expect_replayed_content(&ClipboardContent::text("three"));
+    let report = service
+        .capture_snapshot(ClipboardSnapshot::text(4, "three"), 101)
+        .unwrap();
+    assert!(matches!(report, ansa_clipboard::CaptureReport::Duplicate));
+    assert_eq!(service.sequential_next(102), Some(second));
+    assert_eq!(service.sequential_next(103), Some(first));
+    assert_eq!(service.sequential_next(104), None);
 }
