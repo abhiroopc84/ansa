@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render Ansa's brand mark into the shipped PNG/ICO assets.
 
-The mark is the `>>` glyph of Micro 5 (`crates/ui-gpui/assets/fonts/Micro5-Regular.ttf`),
+The mark is the `>>` glyph of Micro 5 (`crates/ui-rune/assets/fonts/Micro5-Regular.ttf`),
 the same glyph the launcher paints via `visual::logo_mark`. Micro 5 is a pixel
 typeface, so the glyph is an exact 7x3 grid of unit blocks:
 
