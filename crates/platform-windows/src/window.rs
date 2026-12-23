@@ -241,6 +241,33 @@ pub fn displays() -> Result<Vec<NativeDisplay>, NativeWindowError> {
 /// Requests foreground activation and verifies the observed foreground window.
 pub fn focus_window(id: u64) -> Result<NativeWindowOutcome, NativeWindowError> {
     let hwnd = live_window(id)?;
+    request_foreground(hwnd, id)
+}
+
+/// Requests foreground activation for the current process's own top-level window
+/// (for example the launcher itself when it is first shown or summoned).
+pub fn focus_own_window(id: u64) -> Result<NativeWindowOutcome, NativeWindowError> {
+    if id == 0 {
+        return Err(NativeWindowError::Invalid {
+            reason: "window id must not be zero".to_owned(),
+        });
+    }
+    let raw = usize::try_from(id).map_err(|_| NativeWindowError::NotFound { id })?;
+    let hwnd = HWND(raw as *mut c_void);
+    // SAFETY: an arbitrary handle is validated with IsWindow first.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return Err(NativeWindowError::NotFound { id });
+    }
+    // SAFETY: live handle; GA_ROOT resolves the top-level window.
+    if unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd {
+        return Err(NativeWindowError::Invalid {
+            reason: "the target is not a top-level window".to_owned(),
+        });
+    }
+    request_foreground(hwnd, id)
+}
+
+fn request_foreground(hwnd: HWND, id: u64) -> Result<NativeWindowOutcome, NativeWindowError> {
     // SAFETY: the handle was just validated as a live top-level window.
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
         return Err(NativeWindowError::NotFound { id });
@@ -765,6 +792,43 @@ pub(crate) fn sanitize_label(value: &str, max_chars: usize) -> String {
         }
     }
     output.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Windows SYSTEM_POWER_STATUS layout (12 bytes).
+#[repr(C)]
+struct SystemPowerStatus {
+    ac_line_status: u8,
+    battery_flag: u8,
+    battery_life_percent: u8,
+    system_status_flag: u8,
+    battery_life_time: u32,
+    battery_full_life_time: u32,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
+}
+
+/// Whether Windows should use the opaque glass fallback because the OS disables
+/// host backdrop blur on battery or while battery/energy saver is active.
+pub fn host_backdrop_blur_unavailable() -> bool {
+    let mut status = SystemPowerStatus {
+        ac_line_status: 255,
+        battery_flag: 0,
+        battery_life_percent: 255,
+        system_status_flag: 0,
+        battery_life_time: u32::MAX,
+        battery_full_life_time: u32::MAX,
+    };
+    // SAFETY: status is a valid, fully initialized SYSTEM_POWER_STATUS out-parameter.
+    let queried = unsafe { GetSystemPowerStatus(&mut status) } != 0;
+    if !queried {
+        return false;
+    }
+    let on_battery = status.ac_line_status == 0;
+    let battery_saver = status.system_status_flag != 0;
+    on_battery || battery_saver
 }
 
 #[cfg(test)]
