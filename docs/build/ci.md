@@ -64,7 +64,7 @@ acceptance. Local `scripts/validate.ps1` also runs the helper's rejection tests.
 
 `windows-latest`-style runner images are moving targets; the pinned compiler is
 not. The Linux job installs the native X11/Wayland/fontconfig/freetype/Vulkan
-development packages required by GPUI before fetching or building. macOS uses
+development packages required by Rune before fetching or building. macOS uses
 the runner's Xcode command-line tools; Windows uses the runner's Visual Studio
 Build Tools and Windows SDK.
 
