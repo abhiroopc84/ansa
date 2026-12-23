@@ -24,7 +24,7 @@ Ansa is a keyboard launcher for Windows. Press `Ctrl+Space`, type, press `Enter`
 
 - **Everything is one shortcut away.** Launch apps, calculate, paste from clipboard history, expand snippets, run scripts, and move windows without leaving the keyboard.
 - **Native, not a wrapped web page.** A Rust core and a GPU-rendered Rune interface. Glass uses the native Windows 11 backdrop, and the same renderer-independent core drives the Windows, macOS and Linux adapters.
-- **Local by default.** No sign-up, analytics, telemetry or crash reporting. Clipboard history is sealed at rest, and search never sends a query anywhere.
+- **Local by default.** No sign-up, analytics, telemetry or crash reporting. Clipboard history is sealed at rest, and root search never sends a query anywhere. The built-in GitHub and Spotify extensions can query their public APIs only from inside those extensions when you use them; third-party manifests cannot make requests at all.
 - **Careful with real actions.** Launches, quicklinks and window actions go through a typed command/action registry with explicit confirmation and reconciliation when an outcome is uncertain. Discovered metadata never becomes a shell command.
 - **Open source, with honest docs.** Apache-2.0, no paid tier, no company behind it. What is unverified is written down as unverified.
 
@@ -127,7 +127,7 @@ Switch between light and dark, solid and glass, compact and expanded. Record a n
 </tr>
 </table>
 
-Also in the box: emoji search over a licensed Unicode 16.0 dataset, an isolated `--demo` profile that resets on every launch, and a compact mode for smaller screens.
+Also in the box: declarative extensions modeled on Raycast — Color Picker (HEX/RGB/HSL/HSV/HWB/CMYK/OKLCH, CSS names, saved favorites), Spotify (media controls, app/web search, catalog search with client credentials), GitHub (live repository/issue/PR/user/code search, your pull requests/issues/notifications/repositories via a token or GitHub CLI login) and Homebrew (search, installed/upgrades lists, install/uninstall/upgrade, doctor, cleanup) — plus your own JSON manifest commands with no third-party code running inside ansa; emoji search over a licensed Unicode 16.0 dataset; an isolated `--demo` profile that resets on every launch; and a compact mode for smaller screens.
 
 ## Quick start
 
@@ -146,14 +146,14 @@ Also in the box: emoji search over a licensed Unicode 16.0 dataset, an isolated 
 | `Escape` | Close the current layer, then the launcher |
 | `Ctrl+Q` | Quit |
 
-Type `=2+2` for the calculator, or `clipboard`, `snippets`, `scripts` or `windows` to enter those surfaces. Type `About Ansa` or `Settings` for those panels. With a result selected, `Ctrl+K` opens the action panel; arrows or `Ctrl+N` / `Ctrl+P` move, `Tab` reaches footer controls, and `Escape` leaves one layer at a time.
+Type `=2+2` for the calculator, `color #ff6600` for the Color Picker, or `clipboard`, `snippets`, `scripts`, `windows` or `extensions` to enter those surfaces. Extensions are documented in [docs/extensions.md](docs/extensions.md). Type `About Ansa` or `Settings` for those panels. With a result selected, `Ctrl+K` opens the action panel; arrows or `Ctrl+N` / `Ctrl+P` move, `Tab` reaches footer controls, and `Escape` leaves one layer at a time.
 
 ## Privacy and security
 
 - **No account, no telemetry, no analytics, no crash reporting.** Query text is not logged and never leaves the machine. There is no cloud sync, remote configuration or background update check.
-- **One outbound path: link previews.** When a copied or selected item is a public HTTP(S) link, Ansa fetches that URL once for its title, description and artwork. Private and loopback hosts are refused on the first request and on every redirect; timeouts and response sizes are bounded; the preview cache does not survive a restart.
+- **Outbound requests inside ansa.** Link previews fetch a copied or selected public HTTP(S) link once for title, description and artwork (private/loopback hosts refused on the first request and every redirect; bounded timeouts/sizes; session-only cache). The first-party GitHub extension sends extension search text to `api.github.com` and uses `ANSA_GITHUB_TOKEN` or `gh auth token` when available; the Spotify extension sends extension search text to `api.spotify.com` only when `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` are set. Tokens stay in memory and are never logged or persisted. The built-in Homebrew extension can run your installed `brew` CLI when you press Enter on a shown command; `brew` itself may use the network. See [docs/extensions.md](docs/extensions.md) for exact endpoints and data sent.
 - **Secrets have one store.** Clipboard items and vault payloads are sealed by the operating system: DPAPI on Windows, Keychain on macOS, and Secret Service on Linux. Keychain, Secret Service, passphrase and memory-only vault modes use XChaCha20-Poly1305. There is no plaintext fallback. Sealing is user-bound, not passphrase-bound: it protects against other user accounts, a stolen disk image or a file copy, not against malware already running as you.
-- **Metadata never becomes a shell command.** Applications launch from one validated path; quicklinks never invoke a shell; the calculator has no shell evaluation; scripts execute a program and argument vector directly.
+- **Metadata never becomes a shell command.** Applications launch from one validated path; quicklinks never invoke a shell; the calculator has no shell evaluation; scripts and Homebrew extension commands execute a program and argument vector directly. Third-party extensions are declarative JSON and can only open HTTPS URLs or copy text — no code runs inside ansa. [docs/extensions.md](docs/extensions.md) documents the manifest schema, permission display and limits.
 - **Scripts are trusted local code.** They run with your privileges and are not sandboxed. Snippets are stored as plain text in the local database, so do not put secrets in them.
 
 Read [PRIVACY.md](PRIVACY.md) for what is stored where and what leaves the device, and [SECURITY.md](SECURITY.md) for the threat model and private disclosure. Report vulnerabilities through [GitHub Security Advisories](https://github.com/abhiroopc84/ansa/security/advisories/new), never in a public issue.
@@ -192,7 +192,7 @@ Clipboard history only records while Ansa is running, can be paused, and has a p
 <summary>Does Ansa have extensions, AI, or MCP support?</summary>
 <br />
 
-Not yet. There is no extension runtime and no AI feature today. [ROADMAP.md](ROADMAP.md) lists extension or command plugins only alongside a sandbox model that survives review, and says the MCP/agent views are scaffolds with no execution path. Raycast extension compatibility is explicitly not planned.
+Ansa now has a declarative extension surface: built-in Color Picker, Spotify, GitHub and Homebrew extensions, plus user-installed JSON manifests that can only open HTTPS links or copy text. Third-party executable plugins, background network APIs and Raycast extension compatibility are still not supported, and there is no AI feature today. MCP/agent views remain scaffolds with no execution path. See [docs/extensions.md](docs/extensions.md).
 
 </details>
 

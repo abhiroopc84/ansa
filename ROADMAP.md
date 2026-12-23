@@ -50,9 +50,12 @@ tests in this repository show.
     becomes a claim rather than an adapter.
 12. **macOS and Linux native acceptance.** Lifecycle, focus, clipboard, vault and
     window paths on real hardware, one distribution format per platform.
-13. **Extension or command plugins.** Only with a sandbox model that survives
-    review. The current code has no extension runtime and the documentation says
-    so.
+13. **Extension or command plugins.** `0.1` ships a declarative extension host:
+    built-in Color Picker, Spotify, GitHub and Homebrew plus user-installed JSON
+    manifests limited to HTTPS-open and copy actions. Third-party executable
+    plugins, background refresh, OAuth and Raycast compatibility remain
+    unplanned until a separately reviewed sandbox model exists; see
+    [docs/extensions.md](docs/extensions.md).
 14. **MCP / agent surfaces.** The views are scaffolds; no execution path exists
     and none will ship before a permission model does.
 15. **Localisation.** Requires externalised strings first.

@@ -11,6 +11,16 @@ semver core (`scripts/release/version.py --check` enforces the pair).
 
 ## [Unreleased]
 
+### Added
+
+- **Declarative extensions modeled on Raycast.** New `ansa-extensions` crate plus an Extensions surface with Raycast-style grouped sections, badges, swatches, preview details, Actions popup secondary actions, manager enable/disable/reload and debounced background fetches. Scoped triggers: `color `, `spotify `, `github `, `brew ` and manager `extensions`. User manifests remain inert JSON limited to HTTPS-open and copy actions; invalid or oversized manifests are skipped with warnings. State lives in `<data_dir>/extensions/state.json` (enabled map plus saved Color Picker favorites).
+- **Color Picker.** HEX/RGB/HSL/HSV/HWB/CMYK/OKLCH conversions, all 148 CSS color names with closest-name lookup, tints/shades/complement, contrast details, presets and persistent saved favorites (Ctrl K Save Color / Remove from Favorites).
+- **Spotify.** Playback controls through OS media integration (Windows media keys, macOS Spotify AppleScript, Linux playerctl), app/web/Liked Songs/library rows, Spotify link normalization, and optional live catalog search (tracks, albums, artists, playlists) via Client Credentials from `ANSA_SPOTIFY_CLIENT_ID` / `ANSA_SPOTIFY_CLIENT_SECRET`.
+- **GitHub.** Command hub for My Pull Requests, My Issues, Notifications and My Repositories, live debounced repository/issue/PR/user/code search via `api.github.com`, direct owner/repo, `#123`, @user and URL quick-open, token resolution from `ANSA_GITHUB_TOKEN` or `gh auth token`, and secondary actions for clone URLs, repository issues and pull requests.
+- **Homebrew.** Hub plus `installed`, `upgrades`, `doctor`, `cleanup`, `update`, `upgrade all`; parses `brew list --versions`, `brew list --cask --versions`, `brew outdated` and `brew search` into interactive formula/cask rows with Upgrade, Uninstall, Install and Open Page actions; argv-only supervised execution with no shell.
+- **Allowlisted app links and media controls.** `ansa_platform_api::open_uri` opens `spotify:` links through native handlers on Windows, macOS and Linux while refusing web, file, script and settings schemes; `ansa_platform_api::media_control` sends the four fixed playback commands on all three platforms.
+- **Extension documentation.** `docs/extensions.md` covers usage, manifest schema, limits, trust model and tests.
+
 ## [0.1.0-alpha.1] — 2026-12-12
 
 First distributable Windows build: packaged, versioned and documented for
