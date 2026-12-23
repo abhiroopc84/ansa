@@ -803,6 +803,14 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
         return;
     }
     if let Some((target, entries)) = feature_action_entries(s) {
+        #[cfg(target_os = "linux")]
+        eprintln!(
+            "[ansa-debug] open feature panel entries={:?}",
+            entries
+                .iter()
+                .map(|entry| entry.title.as_str())
+                .collect::<Vec<_>>()
+        );
         s.panel = Some(ActionPanel::open(target, entries));
         s.action_edit = rune::TextEdit::new("");
         s.action_edit.focused = true;
@@ -920,6 +928,12 @@ pub(crate) fn execute_panel_action(s: &mut Launcher, tx: &mut Tx) {
     let Some(panel) = s.panel.as_ref() else {
         return;
     };
+    #[cfg(target_os = "linux")]
+    eprintln!(
+        "[ansa-debug] execute_panel_action query={:?} selected={:?}",
+        panel.query(),
+        panel.selected().map(|e| (e.id, e.title.as_str()))
+    );
     let Some(action) = panel.validated_action(&s.engine) else {
         // For root/home selections the engine token may differ because no
         // engine query was issued; fall back to the selected action id.
@@ -1146,6 +1160,10 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                     }
                     _ => None,
                 };
+                #[cfg(target_os = "linux")]
+                eprintln!(
+                    "[ansa-debug] UnixWindowCommand index={index} command={command:?} selected={selected:?}"
+                );
                 if let Some(command) = command {
                     s.execute_unix_window_command(command, selected, tx);
                 }
