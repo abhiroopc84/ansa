@@ -559,7 +559,7 @@ fn cycles_fractions_applies_gaps_and_undoes() {
     assert_eq!(
         apply(&target, command("undo").unwrap().operation),
         WindowOutcome::Denied {
-            reason: "no unchanged ANSA placement to undo".into()
+            reason: "no unchanged ansa placement to undo".into()
         }
     );
 }
