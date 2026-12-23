@@ -30,10 +30,6 @@ run_gui_checks() {
         if python3 scripts/build/native_smoke.py --timeout 30 \
             --artifact-dir "$LOG_DIR/host-wayland" >"$LOG_DIR/host-wayland.log" 2>&1; then
             echo "PASS: host native Wayland rendering startup"
-        elif grep -q '^ANSA cannot start the GPUI Wayland renderer: incompatible globals:' \
-            "$LOG_DIR/host-wayland/startup.stderr.log"; then
-            echo "UNSUPPORTED: host Wayland rejected by protocol preflight"
-            cat "$LOG_DIR/host-wayland/startup.stderr.log"
         else
             echo "FAIL: host native Wayland startup; see $LOG_DIR/host-wayland" >&2
             smoke_failed=1
