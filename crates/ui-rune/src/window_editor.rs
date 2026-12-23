@@ -1,5 +1,5 @@
 //! Window management catalog state, editor and durable preferences for the
-//! Rune launcher. This is the Rune-side equivalent of the GPUI window editor:
+//! Rune launcher. This is the Rune-side implementation of the window editor:
 //! it owns custom commands, saved layouts, per-command shortcuts and the
 //! transactional editor state, while geometry stays in platform-api.
 

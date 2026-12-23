@@ -1,7 +1,7 @@
 #![allow(dead_code)] // A0 integration: the shell renders and keys this model; wiring lands with A0.
 //! Window actions view model.
 //!
-//! A GPUI-free list model for the window picker: bounded rows, a query filter,
+//! A renderer-independent list model for the window picker: bounded rows, a query filter,
 //! a selected index, the action list, and a truthful status line. Native work
 //! stays in `ansa-platform-api::window`; this view never reaches into the
 //! launcher shell or a native handle.
@@ -96,7 +96,7 @@ impl WindowRow {
     }
 }
 
-/// The GPUI-free window picker state.
+/// The renderer-independent window picker state.
 #[derive(Clone, Debug)]
 pub(crate) struct WindowMode {
     all: Vec<WindowRow>,

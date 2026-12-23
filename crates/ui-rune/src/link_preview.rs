@@ -1,7 +1,7 @@
 //! Bounded, opt-in link metadata fetch.
 //!
 //! This is the only network path in the launcher. It runs on a dedicated
-//! worker thread, never on GPUI's render path, and is limited to public
+//! worker thread, never on Rune's render path, and is limited to public
 //! HTTP(S) hosts/ports, a short timeout, a bounded redirect count and a bounded
 //! body/image size. Private, loopback and link-local targets are refused to
 //! reduce SSRF exposure. DNS rebinding and a hostile origin are still residual
@@ -297,7 +297,7 @@ fn fetch_html(client: &Client, url: &Url) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
-/// Rounds the alpha corners of a decoded image so GPUI's square image paint
+/// Rounds the alpha corners of a decoded image so Rune's square image paint
 /// cannot cover the card's rounded corners.
 fn round_corners(image: &mut image::RgbaImage) {
     let (width, height) = image.dimensions();

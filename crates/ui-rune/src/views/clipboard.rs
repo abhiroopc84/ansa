@@ -1,4 +1,4 @@
-//! Clipboard history list model (GPUI-free).
+//! Clipboard history list model (renderer-independent).
 //!
 //! Owns the clipboard list surface only. Capture, sealing, search ranking and
 //! insertion stay in `ansa-clipboard`; paste must go through `PasteTarget` so a
@@ -460,7 +460,7 @@ pub(crate) enum ClipboardStatus {
     Message(String),
 }
 
-/// GPUI-free clipboard list state.
+/// Renderer-independent clipboard list state.
 pub(crate) struct ClipboardMode {
     rows: Vec<ClipboardRow>,
     visible: Vec<usize>,

@@ -1,5 +1,5 @@
 #![allow(dead_code)] // A0 integration: the shell/render wiring lands in integration; this file is model-only for now.
-//! Scripts view model (GPUI-free).
+//! Scripts view model (renderer-independent).
 //!
 //! Owns only presentation state for the scripts surface: rows, filtering,
 //! selection, a bounded console buffer and one active-run indicator. It does
@@ -210,7 +210,7 @@ pub(crate) struct RunState {
     pub(crate) error: Option<String>,
 }
 
-/// Bounded, GPUI-free state for the scripts surface.
+/// Bounded, renderer-independent state for the scripts surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScriptsMode {
     rows: Vec<ScriptRow>,

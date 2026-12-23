@@ -1,4 +1,4 @@
-//! Snippets view model — GPUI-free.
+//! Snippets view model — renderer-independent.
 //!
 //! A0 integration: this module is not yet rendered by the shell. The top-level
 //! `#![allow(dead_code)]` exists because `views/mod.rs` only reads [`VIEW`].
