@@ -56,8 +56,12 @@ tests in this repository show.
     plugins, background refresh, OAuth and Raycast compatibility remain
     unplanned until a separately reviewed sandbox model exists; see
     [docs/extensions.md](docs/extensions.md).
-14. **MCP / agent surfaces.** The views are scaffolds; no execution path exists
-    and none will ship before a permission model does.
+14. **MCP / agent surfaces — initial opt-in slice landed.** AI providers,
+    sealed chat history, Quick AI, AI Chat, web search, MCP servers with an
+    explicit trust model and Quick Actions are implemented behind off-by-default
+    switches. Still open: wider provider/platform acceptance, OAuth refresh and
+    remote MCP compatibility testing, and native accessibility acceptance on
+    macOS/Linux.
 15. **Localisation.** Requires externalised strings first.
 
 ## Explicitly not planned

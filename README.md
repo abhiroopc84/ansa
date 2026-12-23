@@ -26,6 +26,7 @@ Ansa is a keyboard launcher for Windows. Press `Ctrl+Space`, type, press `Enter`
 - **Native, not a wrapped web page.** A Rust core and a GPU-rendered Rune interface. Glass uses the native Windows 11 backdrop, and the same renderer-independent core drives the Windows, macOS and Linux adapters.
 - **Local by default.** No sign-up, analytics, telemetry or crash reporting. Clipboard history is sealed at rest, and root search never sends a query anywhere. The built-in GitHub and Spotify extensions can query their public APIs only from inside those extensions when you use them; third-party manifests cannot make requests at all.
 - **Careful with real actions.** Launches, quicklinks and window actions go through a typed command/action registry with explicit confirmation and reconciliation when an outcome is uncertain. Discovered metadata never becomes a shell command.
+- **AI, only when you turn it on.** Quick AI in the palette, a sealed AI Chat history window, opt-in web search, MCP tool servers with an explicit trust model, and Quick Actions for the current selection. Off by default; keys stay in the OS vault and never enter preferences, logs or backups.
 - **Open source, with honest docs.** Apache-2.0, no paid tier, no company behind it. What is unverified is written down as unverified.
 
 ## Features
@@ -52,8 +53,7 @@ Ansa ranks applications, commands, snippets, scripts, clipboard entries and wind
 
 ### Clipboard history, sealed at rest
 
-Text, images, files and links are searchable in one place, with type filters, pause and private mode. Optional local OCR makes text inside images and PDFs searchable and copyable — using Windows' built-in OCR on Windows, or local Tesseract when installed on macOS/Linux. Press `Space` for Quick Look (including audio/video previews for copied files), drag rows into other apps, and use `Copy Text`, `Copy Path`, `Open` and `Show in Folder` from the action panel. Captured items are sealed with Windows DPAPI before they touch disk. A copied link is previewed with one bounded request to that link's host — the only outbound request the launcher makes.
-
+Text, images, files and links are searchable in one place, with type filters, pause and private mode. Optional local OCR makes text inside images and PDFs searchable and copyable — using Windows' built-in OCR on Windows, or local Tesseract when installed on macOS/Linux. Press `Space` for Quick Look (including audio/video previews for copied files), drag rows into other apps, and use `Copy Text`, `Copy Path`, `Open` and `Show in Folder` from the action panel. Captured items are sealed with Windows DPAPI before they touch disk. A copied link is previewed with one bounded request to that link's host — the only outbound request the launcher makes while its optional AI, web search, MCP and extension features stay off (the default).
 [Privacy and security →](#privacy-and-security)
 
 </td>
@@ -178,7 +178,7 @@ Not as a supported build. Windows 11 x64 is the only tested platform today. macO
 <summary>Does Ansa need an account, a subscription, or an internet connection?</summary>
 <br />
 
-No. Ansa has no account, sign-in, paid tier, analytics, telemetry or crash reporting. It is free and open source under Apache-2.0, maintained by volunteers with no company behind it. Everything except optional link previews works offline.
+No. Ansa has no account, sign-in, paid tier, analytics, telemetry or crash reporting. It is free and open source under Apache-2.0, maintained by volunteers with no company behind it. Everything except optional link previews — and the AI providers, web search, MCP servers or CLI providers you explicitly configure and turn on — works offline.
 
 </details>
 
@@ -194,7 +194,11 @@ Clipboard history only records while Ansa is running, can be paused, and has a p
 <summary>Does Ansa have extensions, AI, or MCP support?</summary>
 <br />
 
-Ansa now has a declarative extension surface: built-in Color Picker, Spotify, GitHub and Homebrew extensions, plus user-installed JSON manifests that can only open HTTPS links or copy text. Third-party executable plugins, background network APIs and Raycast extension compatibility are still not supported, and there is no AI feature today. MCP/agent views remain scaffolds with no execution path. See [docs/extensions.md](docs/extensions.md).
+Ansa has both optional surfaces, and both are explicit about their boundaries.
+
+**AI** is built in and **off by default** (Settings → AI). When you enable it you can connect OpenAI, Anthropic, Gemini, OpenRouter, an OpenAI-compatible endpoint or local Ollama, or use a local CLI provider (Codex, Claude, Grok, OpenCode, Cursor). It adds Quick AI in the palette, a separate AI Chat history window, opt-in web search, and MCP tool servers with an explicit trust model (Ask Each Chat, Always Allow, Never Allow). Quick Actions (Settings → Quick Actions, also off by default) transform the current selection with global shortcuts. API keys and credentials live in the OS vault, and AI settings/chats are sealed and excluded from database backups.
+
+**Extensions** are declarative: built-in Color Picker, Spotify, GitHub and Homebrew extensions, plus user-installed JSON manifests that can only open HTTPS links or copy text. Third-party executable plugins, background network APIs and Raycast extension compatibility are still not supported. See [docs/extensions.md](docs/extensions.md) and [crates/ai/README.md](crates/ai/README.md).
 
 </details>
 

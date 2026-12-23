@@ -80,7 +80,14 @@ These are documented, deliberate states, not reports to file:
   make typed GitHub/Spotify API requests. A built-in, GitHub CLI, or the `brew`
   executable you installed is trusted code; third-party code is neither loaded
   nor executed.
-- **Packaged (MSIX) application switching is unsupported** and reported as such.
+- **AI, web search, MCP and CLI providers are opt-in network/process features.**
+  They are off by default. When enabled they send prompts, attachments and tool
+  data to the endpoints/servers/CLIs you configure. Prompts and MCP tool output
+  are untrusted input; HTTP MCP servers and CLI providers run with your
+  privileges subject to the restrictions in [PRIVACY.md](PRIVACY.md) and
+  [crates/ai/README.md](crates/ai/README.md). MCP OAuth tokens and API keys are
+  vault secrets, and MCP/Quick Actions settings are stored sealed outside the
+  database and excluded from backups.- **Packaged (MSIX) application switching is unsupported** and reported as such.
 - **Accessibility is unverified** (no screen-reader acceptance run).
 
 The full engineering list is maintained with the release records.
@@ -111,6 +118,15 @@ The full engineering list is maintained with the release records.
   refused on the first request and on every redirect.
 - **Logs carry no content.** No query text, clipboard body or file content is
   written to a log.
+- **AI is disabled until switched on.** No AI commands are registered and no
+  chat history is written while the master switch is off. Base URLs require
+  HTTPS except loopback, API keys are bound to their base URL, and CLI replies
+  run in ephemeral per-reply directories that are deleted afterwards. MCP
+  servers do not execute while MCP is off, and tools are offered only to
+  API/Codex/Claude-capable models under the configured trust policy.
+- **Selection capture respects secure fields.** Quick Actions exclude password
+  fields and secure input on Windows and macOS; Linux reports Wayland background
+  capture as unsupported. Captures are serialized one at a time.
 - **Dependency inventory is generated and checked.** `scripts/dependencies/inventory.py`
   emits and verifies an SPDX document from `Cargo.lock`; CI fails when it is
   stale.

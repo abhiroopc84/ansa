@@ -25,6 +25,7 @@ Windows, default location:
 | `onboarding.json` | first-run progress and the shortcut-conflict result (written once setup runs) |
 | `logs/` | runtime diagnostics once anything is logged: startup, provider failures, launch outcomes |
 | `extensions/` | user-supplied extension manifests (read only) and `state.json`, which stores the enabled/disabled map and saved Color Picker favorites (hex value and color name only) |
+| `ai/` (`config.sealed.json`, `chats/*.sealed.json`, `exports/*.md`) | vault-sealed AI configuration and chat history; created lazily while AI is enabled. Excluded from database backups |
 
 Set `ANSA_DATA_DIR` to use a different directory. `--data-dir` does the same for
 the CLI.
@@ -39,8 +40,10 @@ or copied.
 
 ## What leaves the device
 
-Three paths inside Ansa can make outbound requests: **link previews** and the
-first-party **GitHub** and **Spotify** extension APIs. Everything else is local.
+Four paths inside Ansa can make outbound requests: **link previews**,
+the first-party **GitHub** and **Spotify** extension APIs, and — only when you
+explicitly enable and configure them — **AI providers, web search, MCP servers
+and CLI providers**. Everything else is local.
 
 ### Link previews
 
@@ -94,6 +97,45 @@ the built-in Homebrew extension runs your installed `brew` executable when you
 press Enter on a shown command. `brew` can download package definitions and
 packages from the network. Third-party extension manifests are inert JSON and
 cannot make requests from inside Ansa.
+
+## AI, web search, MCP and CLI providers (all off by default)
+
+AI is off until you turn it on in **Settings → AI**. While it is off, no AI
+commands are registered, no chat history files are created and no AI network
+calls are made. When you enable it, the following paths can leave the device,
+each only because you configured and used it:
+
+- **API providers** (OpenAI, Anthropic, Gemini, OpenRouter, OpenAI-compatible,
+  Ollama): the prompt, conversation history, attached images/PDF/text you add,
+  and tool results are sent to the endpoint you configured. Endpoints must use
+  HTTPS; plain HTTP is only accepted for loopback hosts (`localhost`,
+  `127.0.0.0/8`, `::1`) such as a local Ollama server. API keys are stored as
+  vault secrets, bound to the base URL they were entered for (changing the URL
+  invalidates the key), and are never written to preferences, logs, chat files
+  or database backups.
+- **Web search** (off by default): when enabled, your message is sent to the
+  configured search engine (Brave, Tavily, SearXNG or a custom endpoint). Search
+  results are added to the prompt and cited in the reply.
+- **MCP servers** (off by default): the model may call tools exposed by the MCP
+  servers you configured. Tool arguments and results are exchanged with those
+  servers. Header and OAuth credentials live in the vault; MCP settings are
+  stored in the sealed AI config, not in the database, so they are excluded from
+  backups. Nothing executes while the MCP switch is off.
+- **CLI providers** (off by default): Codex, Claude, Grok, OpenCode or Cursor
+  run as child processes with built-in tools, shell, file writes and MCP denied
+  by default, in a per-reply temporary session directory that is deleted
+  afterwards.
+- **Quick Actions** (off by default): capture the current selection in the
+  foreground app and send it to the configured model (or local Ollama). On
+  Windows this uses UI Automation, falling back to a saved/restored Ctrl+C; on
+  macOS it uses Accessibility with a Cmd+C fallback and refuses Secure Event
+  Input; on Linux it reads the X11 PRIMARY selection with a clipboard fallback
+  (Wayland background capture is unsupported). Password fields and secure
+  input are excluded where the OS exposes them.
+
+Chat history and AI settings are sealed through the vault and stored under
+`ai/` in the profile directory; they are not part of the main database and are
+excluded from database backups. You can clear chat history in Settings → AI.
 
 ## Clipboard history
 

@@ -20,6 +20,49 @@ semver core (`scripts/release/version.py --check` enforces the pair).
 - **Homebrew.** Hub plus `installed`, `upgrades`, `doctor`, `cleanup`, `update`, `upgrade all`; parses `brew list --versions`, `brew list --cask --versions`, `brew outdated` and `brew search` into interactive formula/cask rows with Upgrade, Uninstall, Install and Open Page actions; argv-only supervised execution with no shell.
 - **Allowlisted app links and media controls.** `ansa_platform_api::open_uri` opens `spotify:` links through native handlers on Windows, macOS and Linux while refusing web, file, script and settings schemes; `ansa_platform_api::media_control` sends the four fixed playback commands on all three platforms.
 - **Extension documentation.** `docs/extensions.md` covers usage, manifest schema, limits, trust model and tests.
+- **AI subsystem (off by default).** New `ansa-ai` crate and Rune UI:
+  - Core chat: Settings → AI master switch (no AI commands or chat history
+    files while off); Quick AI palette screen with streaming Markdown + LaTeX
+    replies, Stop/Continue/Regenerate/New chat/Copy last/Remove attachments/Chat
+    History/Model switch (Ctrl+P)/Reasoning effort actions, Tab-to-send and "+"
+    menu; AI Chat window with day-grouped history, pin/rename/copy/export
+    Markdown/delete, per-chat model, reopen-recent sessions, save-on-close for
+    streaming replies, and context/token/cost meter; sealed chat persistence
+    with 7d/30d/3mo/Forever retention (pinned kept) and no empty chats; link
+    source list, suggested replies toggle, and system prompt with custom
+    instructions, location note, off switch and blurred preview.
+  - Providers: OpenAI, Anthropic, Gemini, OpenRouter, OpenAI-compatible and
+    local Ollama; HTTPS enforced except loopback; API keys vault-stored, bound
+    to the base URL, never in preferences/logs/backups; extra headers; model
+    listing per key; per-model reasoning levels; provider/model management pane
+    with default and per-action models; "Use … with …" fallback rows in search.
+  - CLI providers: Codex, Claude, Grok, OpenCode and Cursor detection/readiness/
+    sign-in state, custom command and env vars, tool/shell/file restrictions,
+    Cursor Ask mode, MCP deny policy and ephemeral per-reply session cleanup.
+  - Web search (opt-in) with Brave/Tavily/SearXNG/custom integrations, inline
+    traces and cited sources.
+  - Attachments: clipboard image/file-list paste, drag-drop and Attach Files…,
+    capability refusal up front, ≤1568 px image downscaling, text-file
+    injection, attachment pills with remove.
+  - MCP servers: HTTP or command transport, None/Header/OAuth (PKCE loopback)
+    auth, vault credentials, Start/Stop/Test Connection, Ask Each Chat/Always
+    Allow/Never Allow trust, per-chat tool selection, @handle mentions, inline
+    tool-call rows, round/size limits and timeouts.
+  - Quick Actions (separate off-by-default Settings section): Fix Grammar
+    (Replace), Rewrite (Preview), Translate (Preview), Summarize (Panel),
+    editable/restorable prompts, custom actions, shared/per-action models and
+    reasoning effort, Model or Local Ollama translation, floating streaming
+    preview panel with diff highlighting, Copy/Replace/Esc/cancel and
+    clipboard fallback on replace failure.
+  - Cross-platform selection capture: Windows UI Automation TextPattern with
+    Ctrl+C/clipboard-restore fallback and secure-field/secure-desktop exclusion;
+    macOS AXUIElement with AXSecureTextField/Secure Event Input exclusion and
+    Cmd+C fallback; Linux X11 PRIMARY selection with clipboard fallback
+    (Wayland reported unsupported); serialized one-at-a-time execution.
+- **Documentation.** Updated [PRIVACY.md](PRIVACY.md), FAQ/README,
+  [ROADMAP.md](ROADMAP.md), [SECURITY.md](SECURITY.md), added
+  [crates/ai/README.md](crates/ai/README.md), and regenerated the dependency
+  inventory.
 
 ## [0.1.0-alpha.1] — 2026-12-12
 
