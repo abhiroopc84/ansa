@@ -461,6 +461,9 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     if s.local.clipboard_confirm.is_some() {
         panel = panel.child(clipboard_confirm(s, &t));
     }
+    if s.local.quick_look.is_some() {
+        panel = panel.child(clipboard_quick_look(s, &t));
+    }
     if s.home.alias_target.is_some() {
         panel = panel.child(alias_editor(s, &t));
     }
@@ -2245,6 +2248,8 @@ fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
             last_group = group;
         }
         let id = row_data.id;
+        let drag_kind = row_data.kind;
+        let drag_fallback = row_data.preview.clone();
         let source = row_data
             .source
             .as_ref()
@@ -2266,6 +2271,7 @@ fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.select_feature_row(index))
             .on_secondary_press(move |s: &mut Launcher, _p, _tx| s.delete_clipboard_item(id))
+            .drag_out(move |s: &Launcher| clipboard_drag_item(s, id, drag_kind, &drag_fallback))
             .child(glyph_tile(
                 match row_data.kind {
                     ClipboardKind::Text => Icon::Clipboard,
@@ -2316,6 +2322,43 @@ fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
     }
     let preview = clipboard_preview_pane(s, mode, t);
     split_layout(list_shell(rows), preview, t)
+}
+
+fn clipboard_drag_item(
+    s: &Launcher,
+    id: u64,
+    kind: ClipboardKind,
+    fallback: &str,
+) -> Option<rune::DragItem> {
+    let mut item = rune::DragItem::new();
+    let mut has_payload = false;
+    if let Some(cache) = s.local.drag_cache.get(&id) {
+        for file in &cache.files {
+            item = item.file(file.clone());
+            has_payload = true;
+        }
+        if let Some(path) = &cache.image_path {
+            item = item.file(path.clone());
+            has_payload = true;
+        }
+        if let Some(text) = &cache.text
+            && matches!(
+                kind,
+                ClipboardKind::Text
+                    | ClipboardKind::Link
+                    | ClipboardKind::Email
+                    | ClipboardKind::Color
+            )
+        {
+            item = item.text(text.clone());
+            has_payload = true;
+        }
+    }
+    if !has_payload && kind != ClipboardKind::Files {
+        item = item.text(fallback.to_owned());
+        has_payload = true;
+    }
+    has_payload.then_some(item)
 }
 
 fn chip_button<F>(key: &'static str, label: &'static str, t: Theme, f: F) -> El
@@ -2571,6 +2614,46 @@ fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
             format!("truncated at {MAX_CLIPBOARD_PREVIEW_CHARS} characters"),
             t,
         ));
+    }
+    if matches!(preview.kind, ClipboardKind::Image | ClipboardKind::Files)
+        && (preview.kind == ClipboardKind::Image
+            || preview.ocr_status != ansa_clipboard::OcrStatus::NotApplicable
+            || preview.ocr_text.is_some()
+            || preview.ocr_error.is_some())
+    {
+        let ocr_enabled = s.local.clipboard_settings.ocr_enabled;
+        let status = match preview.ocr_status {
+            ansa_clipboard::OcrStatus::NotApplicable => {
+                if ocr_enabled {
+                    "Not eligible"
+                } else {
+                    "Off"
+                }
+            }
+            ansa_clipboard::OcrStatus::Pending if !ocr_enabled => "Paused",
+            ansa_clipboard::OcrStatus::Pending => "Extracting text…",
+            ansa_clipboard::OcrStatus::Ready => "Text ready",
+            ansa_clipboard::OcrStatus::Failed => "Failed",
+        };
+        info_rows = info_rows.child(preview_meta_row("OCR", status.to_owned(), t));
+        if let Some(error) = preview.ocr_error.as_ref() {
+            info_rows = info_rows.child(preview_meta_row("OCR error", error.clone(), t));
+        }
+        if let Some(text) = preview.ocr_text.as_ref() {
+            let mut line: String = text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(120)
+                .collect();
+            if text.chars().count() > 120 {
+                line.push('…');
+            }
+            if !line.is_empty() {
+                info_rows = info_rows.child(preview_meta_row("OCR text", line, t));
+            }
+        }
     }
 
     col()
@@ -4059,6 +4142,12 @@ fn action_icon(action: ansa_core::action_panel::ActionId) -> Icon {
         Id::ToggleClipboardPin => Icon::Pin,
         Id::DeleteClipboard | Id::DeleteSnippet | Id::DeleteScript => Icon::Trash,
         Id::DuplicateSnippet | Id::DuplicateScript => Icon::Copy,
+        Id::PasteClipboardKeepOpen | Id::PasteClipboardPlainText => Icon::Open,
+        Id::CopyClipboardPlainText | Id::CopyClipboardText | Id::CopyClipboardPath => Icon::Copy,
+        Id::OpenClipboardFile | Id::ShowClipboardFile => Icon::Open,
+        Id::ClearClipboardHistory | Id::DeleteAllClipboard => Icon::Trash,
+        Id::QuickLookClipboard => Icon::ClipboardImage,
+        Id::MoveClipboardPinUp | Id::MoveClipboardPinDown => Icon::Pin,
         Id::WindowAction(_) | Id::UnixWindowCommand(_) => Icon::WindowLayout,
         Id::ToggleExtension => Icon::CheckList,
         Id::ExtensionAction(_) => Icon::Right,
@@ -4338,6 +4427,145 @@ fn clipboard_editor(s: &Launcher, t: &Theme) -> El {
     modal_overlay(card)
 }
 
+fn clipboard_quick_look(s: &Launcher, t: &Theme) -> El {
+    let Some(state) = s.local.quick_look.as_ref() else {
+        return el();
+    };
+    let mut body = col()
+        .key("quick-look-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(10.0);
+    if let Some(media) = state.media.as_ref() {
+        if media.is_audio {
+            body = body.child(
+                col()
+                    .key("quick-look-audio")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .center()
+                    .gap(10.0)
+                    .radius(CARD_RADIUS)
+                    .fill(t.surface)
+                    .border(1.0, t.border)
+                    .child(glyph_tile(Icon::ClipboardFile, 44.0, *t, false))
+                    .child(
+                        text(media.path.clone())
+                            .font(mono(12.0, 450.0))
+                            .color(t.text)
+                            .truncate()
+                            .max_w(560.0),
+                    )
+                    .child(
+                        text(if media.player.is_playing() {
+                            "Playing — Space to pause"
+                        } else {
+                            "Paused — Space to play"
+                        })
+                        .font(sans(11.5, 500.0))
+                        .color(t.muted_text),
+                    ),
+            );
+        } else {
+            body = body.child(
+                el().key("quick-look-video")
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .radius(CARD_RADIUS)
+                    .clip_rounded(CARD_RADIUS)
+                    .fill(Color::BLACK)
+                    .border(1.0, t.border)
+                    .child(el().w_full().h_full().video(&media.player, SurfaceFit::Fit)),
+            );
+        }
+    }
+    if let Some(pixels) = state.image.as_ref() {
+        body = body.child(
+            el().key("quick-look-image")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .radius(CARD_RADIUS)
+                .clip_rounded(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit)),
+        );
+    }
+    let show_text = matches!(
+        (&state.text, &state.media, &state.image, state.kind),
+        (Some(_), _, _, ClipboardKind::Image) | (Some(_), None, None, _)
+    );
+    if show_text && let Some(value) = state.text.as_ref() {
+        let shown: String = value.chars().take(16_000).collect();
+        body = body.child(
+            col()
+                .key("quick-look-text")
+                .w_full()
+                .min_h(0.0)
+                .max_h(if state.image.is_some() { 120.0 } else { 320.0 })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .padding(12.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(
+                    text(shown)
+                        .font(mono(12.0, 450.0).lh(19.0))
+                        .color(t.text)
+                        .wrap(),
+                ),
+        );
+    }
+    if let Some(note) = state.note.as_ref() {
+        body = body.child(text(note.clone()).font(sans(12.0, 500.0)).color(t.danger));
+    }
+    let mut meta = format!("{} · Space ", state.kind.label());
+    if state.media.is_some() {
+        meta.push_str("play/pause · ");
+    }
+    meta.push_str("Esc close");
+    let header = row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(12.0)
+        .child(
+            text(state.title.clone())
+                .font(sans(14.0, 600.0))
+                .color(t.text)
+                .truncate()
+                .grow(1.0),
+        )
+        .child(text(meta).font(mono(10.5, 450.0)).color(t.muted_text));
+    let card = col()
+        .key("clipboard-quick-look")
+        .w(720.0)
+        .h(460.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        })
+        .child(header)
+        .child(body);
+    modal_overlay(card)
+}
+
 fn clipboard_confirm(s: &Launcher, t: &Theme) -> El {
     let Some(action) = s.local.clipboard_confirm else {
         return el();
@@ -4345,11 +4573,11 @@ fn clipboard_confirm(s: &Launcher, t: &Theme) -> El {
     let (title, body) = match action {
         crate::features::ClipboardConfirm::ClearHistory => (
             "Clear clipboard history?",
-            "This removes stored clipboard items from this device. Pinned items are cleared too.",
+            "This removes unpinned clipboard entries from this device. Pinned items are kept.",
         ),
         crate::features::ClipboardConfirm::DeleteAll => (
             "Delete all clipboard items?",
-            "This permanently removes every clipboard entry from this profile.",
+            "This permanently removes every unpinned clipboard entry from this profile. Pinned items are kept.",
         ),
     };
     let card = col()

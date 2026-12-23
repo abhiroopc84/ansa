@@ -250,6 +250,10 @@ pub(crate) struct ClipboardPreview {
     pub(crate) color: Option<ansa_clipboard::RgbaColor>,
     /// OCR processing state / searchable text presence.
     pub(crate) ocr_status: ansa_clipboard::OcrStatus,
+    /// Decrypted OCR text (bounded) when OCR completed.
+    pub(crate) ocr_text: Option<String>,
+    /// Last OCR failure reason for this item, if any.
+    pub(crate) ocr_error: Option<String>,
     /// Inspected file entries for file-list previews.
     pub(crate) files: Vec<FilePreviewEntry>,
 }

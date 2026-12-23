@@ -694,6 +694,7 @@ impl Launcher {
         if !self.visible {
             return;
         }
+        self.close_quick_look();
         self.visible = false;
         self.handle.hide();
         if restore && self.home.preferences.reset == ansa_storage::RootReset::Immediate {
@@ -1031,6 +1032,9 @@ impl Launcher {
                 changed = true;
             }
         }
+        if !self.demo && !self.fixture_run() && self.poll_ocr() {
+            changed = true;
+        }
         if self.poll_scripts() {
             changed = true;
         }
@@ -1089,17 +1093,22 @@ impl Launcher {
             self.smoke_frames = 1;
             smoke::run(self, tx);
         }
-        // Keep a lightweight poll timer for clipboard capture and shortcut queues.
+        // Keep a lightweight poll timer for clipboard capture, OCR and shortcut queues.
         let wake = if cfg!(windows) && self.setup_shortcut_recording() {
             Duration::from_millis(16)
         } else if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
             Duration::from_millis(30)
+        } else if self.quick_look_has_media() {
+            Duration::from_millis(33)
         } else if self.local.active_run.is_some()
             || self.extension_running()
             || self.extension_remote_busy()
         {
             Duration::from_millis(80)
-        } else if !self.demo && !self.fixture_run() && self.local.clipboard_settings.enabled {
+        } else if !self.demo
+            && !self.fixture_run()
+            && (self.local.clipboard_settings.enabled || self.ocr_work_pending())
+        {
             Duration::from_millis(250)
         } else {
             Duration::from_millis(1000)

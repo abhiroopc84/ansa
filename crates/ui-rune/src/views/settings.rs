@@ -509,6 +509,14 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                     out
                 })
                 .unwrap_or_default();
+            let ocr_detail = if clip.ocr_enabled {
+                format!(
+                    "Extract searchable text from captured images and PDFs locally. {}",
+                    ansa_clipboard::ocr_availability().summary()
+                )
+            } else {
+                "Extract searchable text from captured images and PDFs locally.".to_owned()
+            };
             let mut cards = vec![
                 toggle_row(
                     "clip-enabled",
@@ -569,8 +577,8 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                 ),
                 toggle_row(
                     "clip-ocr",
-                    "OCR images",
-                    "Extract searchable text from captured images and PDFs locally.",
+                    "OCR images and PDFs",
+                    &ocr_detail,
                     clip.ocr_enabled,
                     t,
                     |s, _tx| {
@@ -582,13 +590,64 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                         s.local.clipboard_settings.ocr_enabled = next;
                     },
                 ),
+                action_row(
+                    "clip-add-excluded",
+                    "Add application…",
+                    "Choose any application to exclude from clipboard capture",
+                    t,
+                    |_s, tx| {
+                        let options = rune::FileDialogOptions {
+                            title: "Exclude application from clipboard".to_owned(),
+                            add_to_recent: false,
+                            filters: vec![(
+                                "Applications".to_owned(),
+                                vec![
+                                    "exe".to_owned(),
+                                    "app".to_owned(),
+                                    "desktop".to_owned(),
+                                    "lnk".to_owned(),
+                                    "bat".to_owned(),
+                                    "cmd".to_owned(),
+                                ],
+                            )],
+                            ..Default::default()
+                        };
+                        tx.open_file(options, |s: &mut Launcher, result, _tx| match result {
+                            Ok(Some(path)) => {
+                                s.add_excluded_application_path(&path.to_string_lossy());
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                s.status = format!("Application picker failed: {error}");
+                            }
+                        });
+                    },
+                ),
             ];
-            for source in sources.into_iter().take(8) {
+            let mut app_entries: Vec<(String, String)> = clip
+                .excluded_apps
+                .iter()
+                .map(|app| (app.id.clone(), app.name.clone()))
+                .collect();
+            for source in &sources {
+                if !app_entries.iter().any(|(id, name)| {
+                    id.eq_ignore_ascii_case(source.name())
+                        || name.eq_ignore_ascii_case(source.name())
+                }) {
+                    app_entries.push((source.name().to_owned(), source.name().to_owned()));
+                }
+            }
+            for (id, name) in app_entries {
                 let excluded = clip
                     .excluded_apps
                     .iter()
-                    .any(|app| app.id.eq_ignore_ascii_case(source.name()));
-                let name = source.name().to_owned();
+                    .any(|app| app.id.eq_ignore_ascii_case(&id))
+                    || clip
+                        .excluded_apps
+                        .iter()
+                        .any(|app| app.id.eq_ignore_ascii_case(&name));
+                let toggle_id = id.clone();
+                let toggle_name = name.clone();
                 cards.push(toggle_row(
                     "clip-source",
                     &format!("Exclude {name}"),
@@ -597,15 +656,15 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                     t,
                     move |s, _tx| {
                         let mut apps = s.local.clipboard_settings.excluded_apps.clone();
-                        if let Some(index) = apps
-                            .iter()
-                            .position(|app| app.id.eq_ignore_ascii_case(source.name()))
-                        {
+                        if let Some(index) = apps.iter().position(|app| {
+                            app.id.eq_ignore_ascii_case(&toggle_id)
+                                || app.id.eq_ignore_ascii_case(&toggle_name)
+                        }) {
                             apps.remove(index);
                         } else {
                             apps.push(ansa_storage::ExcludedApplication {
-                                id: source.name().to_owned(),
-                                name: source.name().to_owned(),
+                                id: toggle_id.clone(),
+                                name: toggle_name.clone(),
                             });
                         }
                         let _ = s.set_clipboard_setting(

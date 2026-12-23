@@ -20,6 +20,7 @@ mod hotkeys;
 mod icons;
 mod input;
 mod link_preview;
+mod ocr_worker;
 mod recorder;
 mod result_groups;
 mod result_presentation;

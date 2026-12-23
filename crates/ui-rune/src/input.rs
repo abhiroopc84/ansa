@@ -151,6 +151,24 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         }
     }
 
+    // Quick Look overlay.
+    if s.local.quick_look.is_some() {
+        match &ev.key {
+            Key::Escape | Key::Enter => {
+                s.close_quick_look();
+            }
+            Key::Text(text) if text == " " => {
+                if !s.quick_look_toggle_playback() {
+                    s.close_quick_look();
+                }
+            }
+            _ => {
+                s.close_quick_look();
+            }
+        }
+        return true;
+    }
+
     // Global combos.
     let ctrl = ev.mods.ctrl || ev.mods.cmd;
     if ctrl {
@@ -193,7 +211,11 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 return true;
             }
             if lower == 'p' && !ev.mods.shift {
-                navigate(s, -1, tx);
+                if s.active_feature_kind() == Some(FeatureKind::Clipboard) {
+                    s.cycle_clipboard_type_filter();
+                } else {
+                    navigate(s, -1, tx);
+                }
                 return true;
             }
             if lower == 'c' && ev.mods.shift {
@@ -340,6 +362,47 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
 
     // Feature surfaces.
     if s.local.mode.is_some() {
+        if s.active_feature_kind() == Some(FeatureKind::Clipboard) {
+            let ctrl = ev.mods.ctrl || ev.mods.cmd;
+            if ctrl && !ev.mods.alt && !ev.mods.shift {
+                let digit = match &ev.key {
+                    Key::Text(text) if text.len() == 1 => text.as_bytes()[0]
+                        .is_ascii_digit()
+                        .then_some(text.as_bytes()[0]),
+                    Key::Command(ch) if (*ch as u32) >= 48 && (*ch as u32) <= 57 => Some(*ch as u8),
+                    _ => None,
+                };
+                if let Some(digit) = digit {
+                    let index = match digit {
+                        b'1'..=b'9' => usize::from(digit - b'1'),
+                        b'0' => 9,
+                        _ => 0,
+                    };
+                    s.quick_paste_pinned(index, tx);
+                    return true;
+                }
+            }
+            if ev.mods.alt && !ctrl && matches!(&ev.key, Key::Up | Key::Down) {
+                let pinned = matches!(
+                    s.local.mode.as_ref(),
+                    Some(crate::features::FeatureMode::Clipboard(mode))
+                        if mode.selected().is_some_and(|row| row.pinned)
+                );
+                if pinned && let Some(id) = s.selected_clipboard_id() {
+                    let delta = if ev.key == Key::Up { -1 } else { 1 };
+                    s.move_clipboard_pin(id, delta);
+                    return true;
+                }
+            }
+            if !ctrl
+                && !ev.mods.alt
+                && matches!(&ev.key, Key::Text(text) if text == " ")
+                && s.feature_edit.text.trim().is_empty()
+            {
+                s.open_quick_look();
+                return true;
+            }
+        }
         match &ev.key {
             Key::Escape => {
                 s.leave_feature(tx);
@@ -366,7 +429,9 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 return true;
             }
             Key::Enter => {
+                let alternate = ev.mods.ctrl || ev.mods.cmd;
                 match s.active_feature_kind() {
+                    Some(FeatureKind::Clipboard) if alternate => s.activate_clipboard_secondary(tx),
                     Some(FeatureKind::Clipboard) => s.activate_clipboard(tx),
                     Some(FeatureKind::Snippets) => s.activate_snippets(tx),
                     Some(FeatureKind::Scripts) => s.activate_scripts(tx),
@@ -655,22 +720,70 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                 crate::features::FeatureMode::Clipboard(mode) => mode,
                 _ => return None,
             };
-            let row = mode.selected()?.clone();
+            if let Some(row) = mode.selected().cloned() {
+                entries.push(ActionEntry::new(
+                    ActionId::Primary,
+                    match s.local.clipboard_settings.default_action {
+                        ansa_storage::ClipboardActivationAction::Paste => "Paste",
+                        ansa_storage::ClipboardActivationAction::Copy => "Copy",
+                        ansa_storage::ClipboardActivationAction::PlainText => "Paste as Plain Text",
+                    },
+                ));
+                entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy"));
+                entries.push(ActionEntry::new(
+                    ActionId::PasteClipboardKeepOpen,
+                    "Paste and Keep Window Open",
+                ));
+                entries.push(ActionEntry::new(
+                    ActionId::PasteClipboardPlainText,
+                    "Paste as Plain Text",
+                ));
+                entries.push(ActionEntry::new(
+                    ActionId::CopyClipboardPlainText,
+                    "Copy as Plain Text",
+                ));
+                if matches!(
+                    row.kind,
+                    crate::views::clipboard::ClipboardKind::Image
+                        | crate::views::clipboard::ClipboardKind::Files
+                ) {
+                    entries.push(ActionEntry::new(ActionId::CopyClipboardText, "Copy Text"));
+                }
+                if row.kind == crate::views::clipboard::ClipboardKind::Files {
+                    entries.push(ActionEntry::new(ActionId::CopyClipboardPath, "Copy Path"));
+                    entries.push(ActionEntry::new(ActionId::OpenClipboardFile, "Open"));
+                    entries.push(ActionEntry::new(
+                        ActionId::ShowClipboardFile,
+                        "Show in Folder",
+                    ));
+                } else if row.kind != crate::views::clipboard::ClipboardKind::Image {
+                    entries.push(ActionEntry::new(ActionId::EditClipboard, "Edit"));
+                }
+                entries.push(ActionEntry::new(
+                    ActionId::ToggleClipboardPin,
+                    if row.pinned { "Unpin" } else { "Pin" },
+                ));
+                if row.pinned {
+                    entries.push(
+                        ActionEntry::new(ActionId::MoveClipboardPinUp, "Move Pin Up")
+                            .with_shortcut("Alt+Up"),
+                    );
+                    entries.push(
+                        ActionEntry::new(ActionId::MoveClipboardPinDown, "Move Pin Down")
+                            .with_shortcut("Alt+Down"),
+                    );
+                }
+                entries.push(ActionEntry::new(ActionId::DeleteClipboard, "Delete"));
+                entries.push(
+                    ActionEntry::new(ActionId::QuickLookClipboard, "Quick Look")
+                        .with_shortcut("Space"),
+                );
+            }
             entries.push(ActionEntry::new(
-                ActionId::Primary,
-                match s.local.clipboard_settings.default_action {
-                    ansa_storage::ClipboardActivationAction::Paste => "Paste",
-                    ansa_storage::ClipboardActivationAction::Copy => "Copy",
-                    ansa_storage::ClipboardActivationAction::PlainText => "Copy as Plain Text",
-                },
+                ActionId::ClearClipboardHistory,
+                "Clear History",
             ));
-            entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy"));
-            entries.push(ActionEntry::new(ActionId::EditClipboard, "Edit"));
-            entries.push(ActionEntry::new(
-                ActionId::ToggleClipboardPin,
-                if row.pinned { "Unpin" } else { "Pin" },
-            ));
-            entries.push(ActionEntry::new(ActionId::DeleteClipboard, "Delete"));
+            entries.push(ActionEntry::new(ActionId::DeleteAllClipboard, "Delete All"));
         }
         FeatureKind::Snippets => {
             let mode = match s.local.mode.as_ref()? {
@@ -1207,6 +1320,72 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                 let query = s.feature_edit.text.clone();
                 s.refresh_clipboard_rows(&query);
                 s.rebuild_feature_providers();
+            }
+        }
+        Some(ActionId::PasteClipboardKeepOpen) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_paste_action(id, true, tx);
+            }
+        }
+        Some(ActionId::PasteClipboardPlainText) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_paste_plain_text_action(id, false, tx);
+            }
+        }
+        Some(ActionId::CopyClipboardPlainText) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_copy_plain_text_action(id, false, tx);
+            }
+        }
+        Some(ActionId::CopyClipboardText) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_copy_text_action(id, false, tx);
+            }
+        }
+        Some(ActionId::CopyClipboardPath) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_copy_path_action(id, tx);
+            }
+        }
+        Some(ActionId::OpenClipboardFile) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_open_file_action(id);
+            }
+        }
+        Some(ActionId::ShowClipboardFile) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.clipboard_show_file_action(id);
+            }
+        }
+        Some(ActionId::ClearClipboardHistory) => {
+            s.panel = None;
+            s.local.clipboard_confirm = Some(crate::features::ClipboardConfirm::ClearHistory);
+        }
+        Some(ActionId::DeleteAllClipboard) => {
+            s.panel = None;
+            s.local.clipboard_confirm = Some(crate::features::ClipboardConfirm::DeleteAll);
+        }
+        Some(ActionId::QuickLookClipboard) => {
+            s.panel = None;
+            s.open_quick_look();
+        }
+        Some(ActionId::MoveClipboardPinUp) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.move_clipboard_pin(id, -1);
+            }
+        }
+        Some(ActionId::MoveClipboardPinDown) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.move_clipboard_pin(id, 1);
             }
         }
         Some(ActionId::EditSnippet) => {
