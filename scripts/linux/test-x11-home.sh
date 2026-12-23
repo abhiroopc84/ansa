@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the real GPUI window with XTest input and independent X11 geometry.
+# Exercise the real Rune window with XTest input and independent X11 geometry.
 set -euo pipefail
 if [ "${1:-}" != "--session" ]; then
     . "$(dirname "$0")/common.sh"
