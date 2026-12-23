@@ -1,0 +1,1247 @@
+//! Keyboard routing for the launcher window.
+
+use ansa_core::action_panel::{ActionEntry, ActionId, ActionPanel, PanelTarget};
+use ansa_core::query::{QueryRoute, route_query};
+use ansa_domain::CommandId;
+use ansa_platform_api::window::WindowAction;
+use rune::{Key, KeyEvent, Tx};
+
+use crate::Launcher;
+use crate::features::FeatureKind;
+use crate::home::favoriteable;
+
+pub(crate) fn on_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    key_capture(s, ev, tx)
+}
+
+pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // First-run setup card is modal over the launcher.
+    if s.setup.is_some() {
+        if s.setup_shortcut_recording() {
+            if s.setup_record_key(ev) {
+                return true;
+            }
+        } else {
+            match &ev.key {
+                Key::Escape => {
+                    s.setup_back(tx);
+                }
+                Key::Down | Key::Tab => s.setup_focus_next(true),
+                Key::Up => s.setup_focus_next(false),
+                Key::Enter => s.setup_activated_focused(tx),
+                Key::Text(text) if text == " " => s.setup_activated_focused(tx),
+                Key::Backspace => {
+                    s.setup_back(tx);
+                }
+                _ => {}
+            }
+        }
+        return true;
+    }
+
+    // Inline clipboard text editor.
+    if s.local.clipboard_edit.is_some() {
+        match &ev.key {
+            Key::Escape => {
+                s.local.clipboard_edit = None;
+                return true;
+            }
+            Key::Enter if !ev.mods.shift => {
+                s.save_clipboard_editor();
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Alias editor overlay.
+    if s.home.alias_target.is_some() {
+        match &ev.key {
+            Key::Escape => {
+                s.home.alias_target = None;
+                s.alias_edit = rune::TextEdit::new("");
+                return true;
+            }
+            Key::Enter => {
+                s.save_alias();
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Window management editor overlay.
+    if s.window.editor.is_some() {
+        if s.window_record_key(ev, tx) {
+            return true;
+        }
+        let ctrl = ev.mods.ctrl || ev.mods.cmd;
+        if ctrl
+            && (matches!(&ev.key, Key::Text(text) if text.eq_ignore_ascii_case("s"))
+                || ev.key == Key::Enter)
+        {
+            s.save_window_editor(tx);
+            return true;
+        }
+        match &ev.key {
+            Key::Escape => {
+                s.close_window_editor(tx);
+                return true;
+            }
+            Key::Tab => {
+                s.window_editor_tab(!ev.mods.shift, tx);
+                return true;
+            }
+            Key::Down => {
+                s.window_editor_tab(true, tx);
+                return true;
+            }
+            Key::Up => {
+                s.window_editor_tab(false, tx);
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Collection form: text fields own typing; navigation/shortcuts stay here.
+    if s.local.form.is_some() {
+        let ctrl = ev.mods.ctrl || ev.mods.cmd;
+        if ctrl && matches!(&ev.key, Key::Text(text) if text.eq_ignore_ascii_case("s")) {
+            s.save_form();
+            return true;
+        }
+        if ev.key == Key::Enter && ctrl {
+            s.save_form();
+            return true;
+        }
+        match &ev.key {
+            Key::Escape => {
+                s.close_form();
+                tx.focus("search", false);
+                return true;
+            }
+            Key::Tab => {
+                s.form_move_focus(!ev.mods.shift, tx);
+                return true;
+            }
+            Key::Down => {
+                s.form_move_focus(true, tx);
+                return true;
+            }
+            Key::Up => {
+                s.form_move_focus(false, tx);
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Global combos.
+    let ctrl = ev.mods.ctrl || ev.mods.cmd;
+    if ctrl {
+        if let Key::Text(text) = &ev.key {
+            let lower = text.to_ascii_lowercase();
+            if lower == "," && !ev.mods.shift {
+                s.show_settings(tx);
+                return true;
+            }
+            if lower == "q" && !ev.mods.shift {
+                tx.quit();
+                return true;
+            }
+            if lower == "k" && !ev.mods.shift {
+                toggle_actions(s, tx);
+                return true;
+            }
+            if lower == "t" && ev.mods.shift {
+                s.toggle_theme();
+                s.status = format!("Theme: {}", if s.light { "Light" } else { "Dark" });
+                return true;
+            }
+            if lower == "g" && ev.mods.shift {
+                s.toggle_glass();
+                s.status = format!("Backdrop: {}", if s.glass { "Glass" } else { "Solid" });
+                return true;
+            }
+            if lower == "h" && ev.mods.shift {
+                let next = if s.home.preferences.window_mode == ansa_storage::WindowMode::Expanded {
+                    ansa_storage::WindowMode::Compact
+                } else {
+                    ansa_storage::WindowMode::Expanded
+                };
+                s.home.preferences.window_mode = next;
+                s.status = format!("Window: {next:?}");
+                s.sync_window_height(tx);
+                return true;
+            }
+            if lower == "n" && !ev.mods.shift {
+                navigate(s, 1, tx);
+                return true;
+            }
+            if lower == "p" && !ev.mods.shift {
+                navigate(s, -1, tx);
+                return true;
+            }
+            if lower == "c" && ev.mods.shift {
+                copy_target(s);
+                return true;
+            }
+        }
+        match &ev.key {
+            Key::Home => {
+                navigate_edge(s, true, tx);
+                return true;
+            }
+            Key::End => {
+                navigate_edge(s, false, tx);
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    // Quick scopes: Alt+1..5.
+    if ev.mods.alt && !ctrl && !ev.mods.logo {
+        let digit = match &ev.key {
+            Key::Text(text) if text.len() == 1 => text.as_bytes()[0],
+            Key::Command(ch) => *ch as u8,
+            _ => 0,
+        };
+        match digit {
+            b'1' => {
+                s.enter_feature(FeatureKind::Clipboard, "", tx);
+                return true;
+            }
+            b'2' => {
+                s.leave_feature(tx);
+                s.query = rune::TextEdit::new("= ");
+                s.query.focused = true;
+                s.on_query_changed(tx);
+                tx.focus("search", false);
+                return true;
+            }
+            b'3' => {
+                s.enter_feature(FeatureKind::Snippets, "", tx);
+                return true;
+            }
+            b'4' => {
+                s.enter_feature(FeatureKind::Scripts, "", tx);
+                return true;
+            }
+            b'5' => {
+                s.enter_feature(FeatureKind::Windows, "", tx);
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    // Action panel.
+    if s.panel.is_some() {
+        match &ev.key {
+            Key::Escape => {
+                s.panel = None;
+                tx.focus(
+                    if s.local.mode.is_some() {
+                        "feature-search"
+                    } else {
+                        "search"
+                    },
+                    false,
+                );
+                return true;
+            }
+            Key::Down => {
+                if let Some(panel) = s.panel.as_mut() {
+                    panel.move_selection(1);
+                }
+                return true;
+            }
+            Key::Up => {
+                if let Some(panel) = s.panel.as_mut() {
+                    panel.move_selection(-1);
+                }
+                return true;
+            }
+            Key::PageDown => {
+                if let Some(panel) = s.panel.as_mut() {
+                    panel.page_down();
+                }
+                return true;
+            }
+            Key::PageUp => {
+                if let Some(panel) = s.panel.as_mut() {
+                    panel.page_up();
+                }
+                return true;
+            }
+            Key::Enter => {
+                execute_panel_action(s, tx);
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    // Emoji browser.
+    if s.emoji_query.is_some() {
+        match &ev.key {
+            Key::Escape => {
+                s.query = rune::TextEdit::new("");
+                s.emoji_query = None;
+                s.emoji_results.clear();
+                s.engine.set_query("");
+                s.status = "Ready".to_owned();
+                tx.focus("search", false);
+                return true;
+            }
+            Key::Right | Key::Down => {
+                if !s.emoji_results.is_empty() {
+                    s.emoji_selected = (s.emoji_selected + 1) % s.emoji_results.len();
+                }
+                return true;
+            }
+            Key::Left | Key::Up => {
+                if !s.emoji_results.is_empty() {
+                    s.emoji_selected =
+                        (s.emoji_selected + s.emoji_results.len() - 1) % s.emoji_results.len();
+                }
+                return true;
+            }
+            Key::Enter => {
+                if let Some(hit) = s.emoji_results.get(s.emoji_selected).cloned() {
+                    match s.copy_text(&hit.grapheme) {
+                        Ok(()) => {
+                            s.status = format!("Copied {} {}", hit.grapheme, hit.name);
+                            s.dismiss(true);
+                        }
+                        Err(error) => s.status = format!("Copy failed: {error}"),
+                    }
+                }
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Feature surfaces.
+    if s.local.mode.is_some() {
+        match &ev.key {
+            Key::Escape => {
+                s.leave_feature(tx);
+                return true;
+            }
+            Key::Down => {
+                s.feature_navigate(1);
+                return true;
+            }
+            Key::Up => {
+                s.feature_navigate(-1);
+                return true;
+            }
+            Key::PageDown => {
+                for _ in 0..8 {
+                    s.feature_navigate(1);
+                }
+                return true;
+            }
+            Key::PageUp => {
+                for _ in 0..8 {
+                    s.feature_navigate(-1);
+                }
+                return true;
+            }
+            Key::Enter => {
+                match s.active_feature_kind() {
+                    Some(FeatureKind::Clipboard) => s.activate_clipboard(tx),
+                    Some(FeatureKind::Snippets) => s.activate_snippets(tx),
+                    Some(FeatureKind::Scripts) => s.activate_scripts(tx),
+                    Some(FeatureKind::Windows) => s.activate_window_row(tx),
+                    None => {}
+                }
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Detail overlay (About, etc).
+    if s.detail.is_some() {
+        match &ev.key {
+            Key::Escape | Key::Enter => {
+                s.detail = None;
+                return true;
+            }
+            _ => return false,
+        }
+    }
+
+    // Root navigation.
+    match &ev.key {
+        Key::Escape => {
+            if !s.query.text.is_empty() {
+                s.query = rune::TextEdit::new("");
+                s.query.focused = true;
+                s.on_query_changed(tx);
+                tx.focus("search", false);
+            } else {
+                s.dismiss(true);
+            }
+            true
+        }
+        Key::Down => {
+            navigate(s, 1, tx);
+            true
+        }
+        Key::Up => {
+            navigate(s, -1, tx);
+            true
+        }
+        Key::PageDown => {
+            if s.query.text.is_empty() {
+                for _ in 0..8 {
+                    navigate(s, 1, tx);
+                }
+            } else {
+                s.engine.page_down();
+                s.home_selected = 0;
+            }
+            true
+        }
+        Key::PageUp => {
+            if s.query.text.is_empty() {
+                for _ in 0..8 {
+                    navigate(s, -1, tx);
+                }
+            } else {
+                s.engine.page_up();
+            }
+            true
+        }
+        Key::Home if ev.mods.alt || ev.mods.ctrl || ev.mods.cmd => {
+            navigate_edge(s, true, tx);
+            true
+        }
+        Key::End if ev.mods.alt || ev.mods.ctrl || ev.mods.cmd => {
+            navigate_edge(s, false, tx);
+            true
+        }
+        Key::Enter => {
+            activate(s, tx);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn reveal_feature_selection(s: &Launcher, tx: &mut Tx) {
+    let key = match s.local.mode.as_ref() {
+        Some(crate::features::FeatureMode::Clipboard(mode)) => {
+            mode.selected().map(|row| format!("clip-row-{}", row.id))
+        }
+        Some(crate::features::FeatureMode::Snippets(mode)) => {
+            Some(format!("snippet-row-{}", mode.selected()))
+        }
+        Some(crate::features::FeatureMode::Scripts(mode)) => mode
+            .selected_index()
+            .map(|index| format!("script-row-{index}")),
+        Some(crate::features::FeatureMode::Windows(mode)) => mode
+            .selected()
+            .map(|row| format!("window-row-{}-{}", row.id, mode.selected_index())),
+        None => None,
+    };
+    if let Some(key) = key {
+        tx.scroll_into_view_in("list", key);
+    }
+}
+
+fn navigate(s: &mut Launcher, delta: i32, tx: &mut Tx) {
+    if let Some(panel) = s.panel.as_mut() {
+        panel.move_selection(delta);
+        if let Some(index) = panel.selected_index() {
+            tx.scroll_into_view_in("action-list", format!("action-{index}"));
+        }
+        return;
+    }
+    if s.active_feature_kind().is_some() {
+        s.feature_navigate(delta);
+        reveal_feature_selection(s, tx);
+        return;
+    }
+    if s.emoji_query.is_some() {
+        return;
+    }
+    if s.query.text.trim().is_empty() {
+        let len = s.home_model_len();
+        if len == 0 {
+            s.home_selected = 0;
+            return;
+        }
+        let current = s.home_selected.min(len - 1) as i64;
+        s.home_selected = (current + i64::from(delta)).rem_euclid(len as i64) as usize;
+        tx.scroll_into_view_in("list", format!("home-row-{}", s.home_selected));
+        return;
+    }
+    if matches!(route_query(&s.query.text), QueryRoute::Search) {
+        let count = s
+            .engine
+            .results()
+            .len()
+            .min(crate::views::launcher::MAX_SEARCH_RESULTS);
+        if count == 0 {
+            return;
+        }
+        let current = s.engine.selected_index().unwrap_or(0).min(count - 1) as i64;
+        let next = (current + i64::from(delta)).clamp(0, count as i64 - 1) as usize;
+        s.engine.select_index(next);
+        tx.scroll_into_view_in("list", format!("result-{next}"));
+    }
+}
+
+fn navigate_edge(s: &mut Launcher, first: bool, tx: &mut Tx) {
+    if let Some(panel) = s.panel.as_mut() {
+        let count = panel.visible_entries().len();
+        if count > 0 {
+            panel.select_index(if first { 0 } else { count - 1 });
+            if let Some(index) = panel.selected_index() {
+                tx.scroll_into_view_in("action-list", format!("action-{index}"));
+            }
+        }
+        return;
+    }
+    if let Some(mode) = s.local.mode.as_mut() {
+        let len = match mode {
+            crate::features::FeatureMode::Clipboard(mode) => mode.visible_len(),
+            crate::features::FeatureMode::Snippets(mode) => mode.rows().len(),
+            crate::features::FeatureMode::Scripts(mode) => mode.visible_indices().len(),
+            crate::features::FeatureMode::Windows(mode) => mode.rows().len(),
+        };
+        if len > 0 {
+            mode.select_index(if first { 0 } else { len - 1 });
+            if s.active_feature_kind() == Some(FeatureKind::Clipboard) {
+                s.load_clipboard_preview();
+            }
+            reveal_feature_selection(s, tx);
+        }
+        return;
+    }
+    if s.query.text.trim().is_empty() {
+        let len = s.home_model_len();
+        if len > 0 {
+            s.home_selected = if first { 0 } else { len - 1 };
+            tx.scroll_into_view_in("list", format!("home-row-{}", s.home_selected));
+        }
+        return;
+    }
+    let count = s
+        .engine
+        .results()
+        .len()
+        .min(crate::views::launcher::MAX_SEARCH_RESULTS);
+    if count > 0 {
+        let index = if first { 0 } else { count - 1 };
+        s.engine.select_index(index);
+        tx.scroll_into_view_in("list", format!("result-{index}"));
+    }
+}
+
+pub(crate) fn activate(s: &mut Launcher, tx: &mut Tx) {
+    if s.panel.is_some() {
+        execute_panel_action(s, tx);
+        return;
+    }
+    if s.detail.is_some() {
+        s.detail = None;
+        return;
+    }
+    if s.active_feature_kind().is_some() {
+        match s.active_feature_kind() {
+            Some(FeatureKind::Clipboard) => s.activate_clipboard(tx),
+            Some(FeatureKind::Snippets) => s.activate_snippets(tx),
+            Some(FeatureKind::Scripts) => s.activate_scripts(tx),
+            Some(FeatureKind::Windows) => s.activate_window_row(tx),
+            None => {}
+        }
+        return;
+    }
+    let query = s.query.text.clone();
+    if query.trim().is_empty() {
+        let command = s.home.model.rows.get(s.home_selected).cloned();
+        if let Some(command) = command {
+            s.execute_root_command(&command, tx);
+        }
+        return;
+    }
+    if let QueryRoute::Calculator(result) = route_query(&query) {
+        match result {
+            Ok(value) => {
+                let formatted = value.format();
+                match s.copy_text(&formatted) {
+                    Ok(()) => {
+                        s.status = format!("Copied {formatted}");
+                        if let Ok(id) = CommandId::new("calculator:result") {
+                            s.record_use(&id);
+                        }
+                    }
+                    Err(error) => s.status = format!("Copy failed: {error}"),
+                }
+            }
+            Err(error) => s.status = format!("Calculator: {error}"),
+        }
+        return;
+    }
+    if let Some(command) = s.engine.selected().cloned() {
+        s.execute_root_command(&command, tx);
+    }
+}
+
+fn copy_target(s: &mut Launcher) {
+    let query = s.query.text.clone();
+    if let QueryRoute::Calculator(Ok(value)) = route_query(&query) {
+        let formatted = value.format();
+        match s.copy_text(&formatted) {
+            Ok(()) => s.status = format!("Copied {formatted}"),
+            Err(error) => s.status = format!("Copy failed: {error}"),
+        }
+        return;
+    }
+    let command = if s.query.text.trim().is_empty() {
+        s.home.model.rows.get(s.home_selected).cloned()
+    } else {
+        s.engine.selected().cloned()
+    };
+    let Some(command) = command else {
+        return;
+    };
+    let text = match &command.kind {
+        ansa_domain::CommandKind::Application { path } => path.clone(),
+        ansa_domain::CommandKind::Quicklink { url } => url.clone(),
+        _ => command.title.clone(),
+    };
+    match s.copy_text(&text) {
+        Ok(()) => s.status = format!("Copied {}", command.title),
+        Err(error) => s.status = format!("Copy failed: {error}"),
+    }
+}
+
+fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>)> {
+    let kind = s.active_feature_kind()?;
+    let token = s.engine.query_token();
+    let synthetic = CommandId::new("ansa:actions").expect("valid actions target");
+    let mut target_id = synthetic;
+    let mut entries = Vec::new();
+    match kind {
+        FeatureKind::Clipboard => {
+            let mode = match s.local.mode.as_ref()? {
+                crate::features::FeatureMode::Clipboard(mode) => mode,
+                _ => return None,
+            };
+            let row = mode.selected()?.clone();
+            entries.push(ActionEntry::new(
+                ActionId::Primary,
+                match s.local.clipboard_settings.default_action {
+                    ansa_storage::ClipboardActivationAction::Paste => "Paste",
+                    ansa_storage::ClipboardActivationAction::Copy => "Copy",
+                    ansa_storage::ClipboardActivationAction::PlainText => "Copy as Plain Text",
+                },
+            ));
+            entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy"));
+            entries.push(ActionEntry::new(ActionId::EditClipboard, "Edit"));
+            entries.push(ActionEntry::new(
+                ActionId::ToggleClipboardPin,
+                if row.pinned { "Unpin" } else { "Pin" },
+            ));
+            entries.push(ActionEntry::new(ActionId::DeleteClipboard, "Delete"));
+        }
+        FeatureKind::Snippets => {
+            let mode = match s.local.mode.as_ref()? {
+                crate::features::FeatureMode::Snippets(mode) => mode,
+                _ => return None,
+            };
+            mode.rows().get(mode.selected())?;
+            entries.push(ActionEntry::new(ActionId::Primary, "Insert"));
+            entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy"));
+            entries.push(ActionEntry::new(ActionId::EditSnippet, "Edit"));
+            entries.push(ActionEntry::new(ActionId::DuplicateSnippet, "Duplicate"));
+            entries.push(ActionEntry::new(ActionId::DeleteSnippet, "Delete"));
+        }
+        FeatureKind::Scripts => {
+            let mode = match s.local.mode.as_ref()? {
+                crate::features::FeatureMode::Scripts(mode) => mode,
+                _ => return None,
+            };
+            let row = mode.selected_row()?;
+            entries.push(ActionEntry::new(
+                ActionId::Primary,
+                if row.running { "Cancel" } else { "Run" },
+            ));
+            entries.push(ActionEntry::new(ActionId::EditScript, "Edit Script"));
+            entries.push(ActionEntry::new(ActionId::DuplicateScript, "Duplicate"));
+            entries.push(ActionEntry::new(ActionId::DeleteScript, "Delete"));
+        }
+        FeatureKind::Windows => {
+            let mode = match s.local.mode.as_ref()? {
+                crate::features::FeatureMode::Windows(mode) => mode,
+                _ => return None,
+            };
+            let row = mode.selected()?.clone();
+            if row.command_id.is_none() && row.operation.is_none() {
+                entries.push(ActionEntry::new(ActionId::Primary, "Focus Window"));
+                for (index, action) in WindowAction::ALL.iter().copied().enumerate() {
+                    let label = action.label();
+                    let mut chars = label.chars();
+                    let display = chars.next().map_or_else(String::new, |first| {
+                        first.to_uppercase().collect::<String>() + chars.as_str()
+                    });
+                    entries.push(ActionEntry::new(
+                        ActionId::WindowAction(index as u8),
+                        display,
+                    ));
+                }
+            } else if let Some(raw) = row.command_id.as_deref() {
+                let special = raw;
+                let is_special = matches!(
+                    special,
+                    "settings"
+                        | "new-preset"
+                        | "new-layout"
+                        | "capture-layout"
+                        | "presets"
+                        | "layouts"
+                        | "choose-display"
+                        | "move-exact"
+                        | "resize-exact"
+                        | "window-grid"
+                );
+                let primary_label = row
+                    .operation
+                    .map(|operation| operation.primary().to_owned())
+                    .unwrap_or_else(|| match special {
+                        "settings" => "Open Settings".to_owned(),
+                        "new-preset" => "Create Command".to_owned(),
+                        "new-layout" => "New Layout".to_owned(),
+                        "capture-layout" => "Capture Layout".to_owned(),
+                        "move-exact" => "Move Window".to_owned(),
+                        "resize-exact" => "Resize Window".to_owned(),
+                        "window-grid" => "Toggle Grid".to_owned(),
+                        _ if s.window.settings.layouts.contains_key(special) => {
+                            "Apply Layout".to_owned()
+                        }
+                        _ => "Run Command".to_owned(),
+                    });
+                entries.push(ActionEntry::new(ActionId::Primary, primary_label));
+                if let Ok(id) = CommandId::new(format!("window:{raw}")) {
+                    target_id = id;
+                    if !is_special {
+                        entries.push(ActionEntry::new(
+                            ActionId::ConfigureWindowCommand,
+                            "Configure…",
+                        ));
+                    }
+                    if !matches!(
+                        special,
+                        "settings" | "presets" | "layouts" | "choose-display"
+                    ) {
+                        entries.push(ActionEntry::new(
+                            ActionId::DuplicateWindowCommand,
+                            "Duplicate",
+                        ));
+                    }
+                }
+                let favorite_ok = row.operation.is_some()
+                    || s.window.settings.layouts.contains_key(special)
+                    || s.window.settings.presets.contains_key(special)
+                    || ansa_platform_api::window::management::command(special).is_some();
+                if favorite_ok {
+                    let favorite = s
+                        .window
+                        .settings
+                        .commands
+                        .get(special)
+                        .is_some_and(|prefs| prefs.favorite);
+                    entries.push(ActionEntry::new(
+                        ActionId::ToggleFavorite,
+                        if favorite { "Unfavorite" } else { "Favorite" },
+                    ));
+                }
+            } else {
+                entries.push(ActionEntry::new(ActionId::Primary, "Run Command"));
+            }
+        }
+    }
+    if entries.is_empty() {
+        return None;
+    }
+    Some((
+        PanelTarget::Command {
+            id: target_id,
+            token,
+        },
+        entries,
+    ))
+}
+
+pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
+    if s.panel.is_some() {
+        s.panel = None;
+        tx.focus(
+            if s.local.mode.is_some() {
+                "feature-search"
+            } else {
+                "search"
+            },
+            false,
+        );
+        return;
+    }
+    if let Some((target, entries)) = feature_action_entries(s) {
+        s.panel = Some(ActionPanel::open(target, entries));
+        s.action_edit = rune::TextEdit::new("");
+        s.action_edit.focused = true;
+        tx.focus("action-search", false);
+        return;
+    }
+    let query = s.query.text.clone();
+    let calculator = matches!(route_query(&query), QueryRoute::Calculator(_));
+    if calculator {
+        if !matches!(route_query(&query), QueryRoute::Calculator(Ok(_))) {
+            s.status = "No calculator result to act on".to_owned();
+            return;
+        }
+        let entries = vec![
+            ActionEntry::new(ActionId::Primary, "Copy Result"),
+            ActionEntry::new(ActionId::CopyTarget, "Copy Result"),
+        ];
+        let target = PanelTarget::Calculator {
+            expression: query,
+            token: s.engine.query_token(),
+        };
+        s.panel = Some(ActionPanel::open(target, entries));
+        s.action_edit = rune::TextEdit::new("");
+        s.action_edit.focused = true;
+        tx.focus("action-search", false);
+        return;
+    }
+    let command = if s.query.text.trim().is_empty() {
+        s.home.model.rows.get(s.home_selected).cloned()
+    } else {
+        s.engine.selected().cloned()
+    };
+    let Some(command) = command else {
+        s.status = "Nothing selected".to_owned();
+        return;
+    };
+    let mut entries = vec![
+        ActionEntry::new(
+            ActionId::Primary,
+            crate::result_presentation::command(&command)
+                .primary
+                .unwrap_or("Run"),
+        ),
+        ActionEntry::new(
+            ActionId::CopyTarget,
+            crate::result_presentation::copy_action(&command).unwrap_or("Copy"),
+        ),
+    ];
+    if favoriteable(&command) {
+        let favorite = s
+            .home
+            .history
+            .favorites
+            .iter()
+            .any(|id| id == command.id.as_str());
+        entries.push(
+            ActionEntry::new(
+                ActionId::ToggleFavorite,
+                if favorite {
+                    "Remove Favorite"
+                } else {
+                    "Add to Favorites"
+                },
+            )
+            .with_shortcut("Ctrl F"),
+        );
+        if favorite {
+            entries.push(ActionEntry::new(
+                ActionId::MoveFavoriteUp,
+                "Move Favorite Up",
+            ));
+            entries.push(ActionEntry::new(
+                ActionId::MoveFavoriteDown,
+                "Move Favorite Down",
+            ));
+        }
+        if command.id.namespace() != "snippet" && command.id.namespace() != "script" {
+            entries.push(ActionEntry::new(ActionId::AssignAlias, "Assign Alias…"));
+        }
+    }
+    if command.id.namespace() == "script" {
+        entries.push(ActionEntry::new(ActionId::EditScript, "Edit Script"));
+        if s.script_running() {
+            entries.push(ActionEntry::new(ActionId::CancelRun, "Cancel Run"));
+        }
+    }
+    if command.id.namespace() == "window" {
+        entries.push(ActionEntry::new(
+            ActionId::ConfigureWindowCommand,
+            "Configure Window Command…",
+        ));
+        entries.push(ActionEntry::new(
+            ActionId::DuplicateWindowCommand,
+            "Duplicate Window Command",
+        ));
+        entries.push(ActionEntry::new(
+            ActionId::WindowManagementSettings,
+            "Window Management Settings…",
+        ));
+    }
+    if !s.home.history.usage.is_empty() {
+        entries.push(ActionEntry::new(ActionId::ResetRanking, "Reset Ranking"));
+    }
+    let target = PanelTarget::Command {
+        id: command.id.clone(),
+        token: s.engine.query_token(),
+    };
+    s.panel = Some(ActionPanel::open(target, entries));
+    s.action_edit = rune::TextEdit::new("");
+    s.action_edit.focused = true;
+    tx.focus("action-search", false);
+}
+
+pub(crate) fn execute_panel_action(s: &mut Launcher, tx: &mut Tx) {
+    let Some(panel) = s.panel.as_ref() else {
+        return;
+    };
+    let Some(action) = panel.validated_action(&s.engine) else {
+        // For root/home selections the engine token may differ because no
+        // engine query was issued; fall back to the selected action id.
+        let Some(panel) = s.panel.take() else { return };
+        let selected = panel.selected().map(|entry| entry.id);
+        let target = panel.target().clone();
+        execute_action_id(s, selected, target, tx);
+        return;
+    };
+    let target = panel.target().clone();
+    execute_action_id(s, Some(action), target, tx);
+}
+
+pub(crate) fn execute_action_id_pub(
+    s: &mut Launcher,
+    action: Option<ActionId>,
+    target: PanelTarget,
+    tx: &mut Tx,
+) {
+    execute_action_id(s, action, target, tx);
+}
+
+fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTarget, tx: &mut Tx) {
+    match action {
+        Some(ActionId::Primary) => {
+            s.panel = None;
+            activate(s, tx);
+        }
+        Some(ActionId::CopyTarget) => {
+            s.panel = None;
+            match s.active_feature_kind() {
+                Some(FeatureKind::Clipboard) => {
+                    if let Some(id) = s.selected_clipboard_id() {
+                        s.clipboard_copy_action(id, false, tx);
+                    }
+                }
+                Some(FeatureKind::Snippets) => {
+                    let selected = match s.local.mode.as_ref() {
+                        Some(crate::features::FeatureMode::Snippets(mode)) => {
+                            mode.rows().get(mode.selected()).map(|row| row.id.clone())
+                        }
+                        _ => None,
+                    };
+                    if let Some(id) = selected {
+                        s.snippet_action(&id, false, tx);
+                    }
+                }
+                _ => copy_target(s),
+            }
+        }
+        Some(ActionId::ToggleFavorite) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                if s.active_feature_kind() == Some(FeatureKind::Windows) {
+                    s.toggle_window_favorite(id.local());
+                } else {
+                    s.toggle_favorite(&id);
+                    s.refresh_home();
+                }
+            }
+        }
+        Some(ActionId::MoveFavoriteUp) => {
+            s.panel = None;
+            move_favorite(s, &target, true);
+        }
+        Some(ActionId::MoveFavoriteDown) => {
+            s.panel = None;
+            move_favorite(s, &target, false);
+        }
+        Some(ActionId::AssignAlias) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                let existing = s
+                    .home
+                    .history
+                    .aliases
+                    .get(id.as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                s.alias_edit = rune::TextEdit::new(existing);
+                s.alias_edit.focused = true;
+                s.home.alias_target = Some(id);
+                s.status = "Type an alias and press Enter".to_owned();
+                tx.focus("alias-input", false);
+            }
+        }
+        Some(ActionId::ResetRanking) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                s.home.history.usage.remove(id.as_str());
+                if let Some(driver) = s.driver.as_ref() {
+                    let revision = driver
+                        .get_setting(ansa_storage::SettingKey::LauncherHistory)
+                        .ok()
+                        .flatten()
+                        .and_then(|snapshot| snapshot.revision);
+                    let _ = driver.set_setting(
+                        ansa_storage::SettingKey::LauncherHistory,
+                        &ansa_storage::SettingValue::LauncherHistory(s.home.history.clone()),
+                        revision,
+                    );
+                }
+                s.refresh_home();
+                s.status = format!("Reset ranking for {}", id.as_str());
+            }
+        }
+        Some(ActionId::EditScript) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target
+                && s.active_feature_kind() != Some(FeatureKind::Scripts)
+            {
+                s.enter_feature(FeatureKind::Scripts, "", tx);
+                if let Some(mode) = s.local.mode.as_mut() {
+                    mode.set_query(id.local());
+                }
+            }
+            s.form_begin_edit(false, false);
+            if s.local.form.is_some() {
+                let target = format!(
+                    "form-field-{}",
+                    s.local.form.as_ref().map_or(0, |form| form.focus)
+                );
+                tx.focus(target, false);
+            }
+        }
+        Some(ActionId::CancelRun) => {
+            s.panel = None;
+            s.cancel_active_script();
+        }
+        Some(ActionId::ConfigureWindowCommand) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                s.configure_window_command(id.local(), tx);
+            }
+        }
+        Some(ActionId::DuplicateWindowCommand) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                s.duplicate_window_command(id.local(), tx);
+            }
+        }
+        Some(ActionId::WindowManagementSettings) => {
+            s.panel = None;
+            s.open_window_editor(crate::window_editor::EditorKind::Settings, tx);
+        }
+        Some(ActionId::EditClipboard) => {
+            s.panel = None;
+            s.open_clipboard_editor();
+            if s.local.clipboard_edit.is_some() {
+                tx.focus("clipboard-edit", false);
+            }
+        }
+        Some(ActionId::ToggleClipboardPin) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                let pinned = s
+                    .local
+                    .mode
+                    .as_ref()
+                    .and_then(|mode| match mode {
+                        crate::features::FeatureMode::Clipboard(mode) => {
+                            mode.selected().map(|row| !row.pinned)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(false);
+                if let Some(service) = s.local.clipboard.as_mut() {
+                    let _ = service.pin_at(id, pinned, crate::features::unix_now());
+                }
+                let query = s.feature_edit.text.clone();
+                s.refresh_clipboard_rows(&query);
+                s.load_clipboard_preview();
+            }
+        }
+        Some(ActionId::DeleteClipboard) => {
+            s.panel = None;
+            if let Some(id) = s.selected_clipboard_id() {
+                s.delete_clipboard_item(id);
+                let query = s.feature_edit.text.clone();
+                s.refresh_clipboard_rows(&query);
+                s.rebuild_feature_providers();
+            }
+        }
+        Some(ActionId::EditSnippet) => {
+            s.panel = None;
+            s.form_begin_edit(true, false);
+            focus_form_field(s, tx);
+        }
+        Some(ActionId::DuplicateSnippet) => {
+            s.panel = None;
+            s.form_begin_edit(true, true);
+            focus_form_field(s, tx);
+        }
+        Some(ActionId::DeleteSnippet) | Some(ActionId::DeleteScript) => {
+            s.panel = None;
+            s.delete_selected_collection();
+        }
+        Some(ActionId::DuplicateScript) => {
+            s.panel = None;
+            s.form_begin_edit(false, true);
+            focus_form_field(s, tx);
+        }
+        Some(ActionId::WindowAction(index)) => {
+            s.panel = None;
+            if let Some(action) = WindowAction::ALL.get(index as usize).copied()
+                && let Some(crate::features::FeatureMode::Windows(mode)) = s.local.mode.as_ref()
+                && let Some(row) = mode.selected()
+            {
+                let id = row.id;
+                s.window_action_on(id, action);
+            }
+        }
+        _ => {
+            s.panel = None;
+        }
+    }
+}
+
+fn focus_form_field(s: &mut Launcher, tx: &mut Tx) {
+    if s.local.form.is_some() {
+        let focus = s.local.form.as_ref().map_or(0, |form| form.focus);
+        tx.focus(format!("form-field-{focus}"), false);
+    }
+}
+
+fn move_favorite(s: &mut Launcher, target: &PanelTarget, up: bool) {
+    let PanelTarget::Command { id, .. } = target else {
+        return;
+    };
+    let Some(index) = s
+        .home
+        .history
+        .favorites
+        .iter()
+        .position(|favorite| favorite == id.as_str())
+    else {
+        return;
+    };
+    let swap = if up {
+        index.checked_sub(1)
+    } else if index + 1 < s.home.history.favorites.len() {
+        Some(index + 1)
+    } else {
+        None
+    };
+    if let Some(swap) = swap {
+        s.home.history.favorites.swap(index, swap);
+        if let Some(driver) = s.driver.as_ref() {
+            let revision = driver
+                .get_setting(ansa_storage::SettingKey::LauncherHistory)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision);
+            let _ = driver.set_setting(
+                ansa_storage::SettingKey::LauncherHistory,
+                &ansa_storage::SettingValue::LauncherHistory(s.home.history.clone()),
+                revision,
+            );
+        }
+        s.refresh_home();
+    }
+}
+
+impl Launcher {
+    pub(crate) fn save_alias(&mut self) {
+        let Some(id) = self.home.alias_target.take() else {
+            return;
+        };
+        let alias = self.alias_edit.text.trim().to_owned();
+        if alias.is_empty() {
+            self.home.history.aliases.remove(id.as_str());
+        } else {
+            self.home
+                .history
+                .aliases
+                .insert(id.as_str().to_owned(), alias.clone());
+        }
+        if let Some(driver) = self.driver.as_ref() {
+            let revision = driver
+                .get_setting(ansa_storage::SettingKey::LauncherHistory)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision);
+            let _ = driver.set_setting(
+                ansa_storage::SettingKey::LauncherHistory,
+                &ansa_storage::SettingValue::LauncherHistory(self.home.history.clone()),
+                revision,
+            );
+        }
+        self.alias_edit = rune::TextEdit::new("");
+        self.status = if alias.is_empty() {
+            "Alias removed".to_owned()
+        } else {
+            format!("Alias set: {alias}")
+        };
+    }
+
+    pub(crate) fn form_move_focus(&mut self, forward: bool, tx: &mut Tx) {
+        let Some(form) = self.local.form.as_mut() else {
+            return;
+        };
+        let order = form.tab_order();
+        let current = order
+            .iter()
+            .position(|index| *index == form.focus)
+            .unwrap_or(0);
+        let next = if forward {
+            (current + 1) % order.len()
+        } else {
+            (current + order.len() - 1) % order.len()
+        };
+        form.focus = order[next];
+        let key = form.focus;
+        tx.focus(format!("form-field-{key}"), false);
+    }
+
+    pub(crate) fn on_action_query_changed(&mut self) {
+        let query = self.action_edit.text.clone();
+        if let Some(panel) = self.panel.as_mut() {
+            panel.set_query(&query);
+        }
+    }
+
+    pub(crate) fn cancel_active_script(&mut self) {
+        if let Some((run, _)) = self.local.active_run.take() {
+            let _ = self.local.runner.cancel(run);
+            self.local.active_script_id = None;
+            self.status = "Script cancelled".to_owned();
+            self.refresh_home();
+        }
+    }
+}
