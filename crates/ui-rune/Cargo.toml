@@ -8,12 +8,14 @@ license.workspace = true
 rune = { git = "https://github.com/anomalyco/rune", rev = "c3314099dc5e96f3fcc1f83e9163c0e3e932f14a", features = ["native-file-dialog", "windows-system-material"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 url = "2"
+serde_json = "1.0"
 zed-reqwest = { version = "0.12.15-zed", default-features = false, features = ["blocking", "rustls-tls", "gzip", "http2"] }
 ansa-core = { path = "../core" }
 ansa-domain = { path = "../domain" }
 ansa-extensions = { path = "../extensions" }
 ansa-search = { path = "../search" }
 ansa-platform-api = { path = "../platform-api" }
+ansa-ai = { path = "../ai" }
 ansa-alpha = { path = "../alpha" }
 ansa-clipboard = { path = "../clipboard" }
 ansa-onboarding = { path = "../onboarding" }

@@ -30,6 +30,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ansa-ai"
+version = "0.1.0"
+dependencies = [
+ "ansa-vault",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+ "zed-reqwest",
+]
+
+[[package]]
 name = "ansa-alpha"
 version = "0.1.0"
 dependencies = [
@@ -256,6 +272,7 @@ dependencies = [
 name = "ansa-ui-rune"
 version = "0.1.0"
 dependencies = [
+ "ansa-ai",
  "ansa-alpha",
  "ansa-clipboard",
  "ansa-core",
@@ -272,6 +289,7 @@ dependencies = [
  "ansa-vault",
  "image",
  "rune",
+ "serde_json",
  "tempfile",
  "url",
  "zed-reqwest",
