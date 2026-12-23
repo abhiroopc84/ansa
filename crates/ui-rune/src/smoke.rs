@@ -34,6 +34,7 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
         (crate::features::FeatureKind::Snippets, "snippets"),
         (crate::features::FeatureKind::Scripts, "scripts"),
         (crate::features::FeatureKind::Windows, "windows"),
+        (crate::features::FeatureKind::Extensions, "extensions"),
     ] {
         s.enter_feature(kind, "", tx);
         check(
@@ -61,6 +62,52 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
     check(
         "typed clipboard prefix enters mode",
         s.active_feature_kind() == Some(crate::features::FeatureKind::Clipboard),
+    );
+    s.leave_feature(tx);
+    s.query = rune::TextEdit::new("color #ff6600");
+    s.on_query_changed(tx);
+    check(
+        "typed extension scope enters detail",
+        s.active_feature_kind() == Some(crate::features::FeatureKind::Extensions)
+            && s.extension_placeholder().contains("color"),
+    );
+    let color_ready = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode))
+            if mode.selected_result().is_some_and(|result| result.title == "#FF6600")
+    );
+    check("color picker returns live conversions", color_ready);
+    crate::input::toggle_actions(s, tx);
+    let save_index = s.panel.as_ref().and_then(|panel| {
+        panel
+            .visible_entries()
+            .iter()
+            .position(|entry| entry.title == "Save Color")
+    });
+    check("color actions expose save color", save_index.is_some());
+    if let (Some(panel), Some(index)) = (s.panel.as_mut(), save_index) {
+        panel.select_index(index);
+    }
+    if save_index.is_some() {
+        crate::input::execute_panel_action(s, tx);
+    }
+    check(
+        "save color action updates favorites",
+        s.extensions
+            .saved_colors()
+            .iter()
+            .any(|color| color.hex == "#FF6600"),
+    );
+    s.leave_feature(tx);
+    s.query = rune::TextEdit::new("extensions");
+    s.on_query_changed(tx);
+    check(
+        "typed extensions prefix enters manager",
+        s.active_feature_kind() == Some(crate::features::FeatureKind::Extensions)
+            && matches!(
+                s.local.mode.as_ref(),
+                Some(crate::features::FeatureMode::Extensions(mode)) if mode.is_manager()
+            ),
     );
     s.leave_feature(tx);
     s.query = rune::TextEdit::new("");
