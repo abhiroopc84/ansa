@@ -4,6 +4,9 @@
 //! `ansa-clipboard`. It performs only documented Win32 operations:
 //!
 //! * write bounded Unicode `CF_UNICODETEXT`, retrying a busy clipboard;
+//! * write file lists as `CF_HDROP` and images as `PNG`/`CF_DIB`/`CF_DIBV5`
+//!   when an owned launcher HWND is configured (non-text writes without an
+//!   owned HWND are refused as `Unsupported` before touching the clipboard);
 //! * report the clipboard sequence and a best-effort owner;
 //! * observe the target window, process identity/creation time, integrity
 //!   permission, secure desktop, IME state and foreground state;
@@ -178,6 +181,12 @@ unsafe extern "system" {
     fn GlobalLock(memory: *mut c_void) -> *mut c_void;
     fn GlobalUnlock(memory: *mut c_void) -> i32;
     fn GlobalFree(memory: *mut c_void) -> *mut c_void;
+    fn QueryFullProcessImageNameW(
+        process: *mut c_void,
+        flags: u32,
+        name: *mut u16,
+        size: *mut u32,
+    ) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -304,6 +313,25 @@ pub fn system_insertion_host() -> Box<dyn InsertionHost> {
     Box::new(WindowsInsertionHost::new())
 }
 
+/// Resolve the executable path of a process id, if it can be opened for
+/// limited query access. Used to detect terminal destinations for path/image
+/// paste handling.
+#[must_use]
+pub fn process_image_name(process_id: u32) -> Option<String> {
+    let process = ProcessHandle::open(process_id)?;
+    let mut buffer = vec![0u16; 1024];
+    let mut size = buffer.len() as u32;
+    // SAFETY: the process handle is live and the buffer is writable for the
+    // passed UTF-16 capacity.
+    let queried =
+        unsafe { QueryFullProcessImageNameW(process.raw, 0, buffer.as_mut_ptr(), &mut size) } != 0;
+    if !queried || size == 0 {
+        return None;
+    }
+    buffer.truncate(size as usize);
+    Some(String::from_utf16_lossy(&buffer))
+}
+
 /// Convert a checked foreground capture into the insertion target identity.
 ///
 /// `generation` is the caller's invocation counter. Capture the focus target
@@ -355,10 +383,37 @@ impl Drop for ClipboardGuard {
 
 impl InsertionHost for WindowsInsertionHost {
     fn write_clipboard(&mut self, content: &ClipboardContent) -> Result<u64, HostFailure> {
+        if !matches!(content, ClipboardContent::Text(_)) {
+            // Non-text writes need an owned launcher HWND so the clipboard can
+            // be opened with a stable owner; without one keep the explicit
+            // unsupported fallback instead of writing anonymously.
+            let Some(hwnd) = self.clipboard_window else {
+                return Err(HostFailure::Unsupported);
+            };
+            let window = window_handle(hwnd);
+            let mut process_id = 0u32;
+            // SAFETY: User32 validates the HWND; process_id is a writable local.
+            unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+            if process_id != self.current_process_id {
+                return Err(HostFailure::ClipboardWrite);
+            }
+            let owner = std::num::NonZeroIsize::new(hwnd).ok_or(HostFailure::ClipboardWrite)?;
+            let result = match content {
+                ClipboardContent::Text(_) => unreachable!(),
+                ClipboardContent::FileList(paths) => {
+                    ansa_clipboard::write_clipboard_files(owner, paths)
+                }
+                ClipboardContent::Image {
+                    bytes, encoding, ..
+                } => ansa_clipboard::write_clipboard_image(owner, bytes, *encoding),
+            };
+            result.map_err(|_| HostFailure::ClipboardWrite)?;
+            let sequence = self.clipboard_sequence();
+            self.last_write_sequence = Some(sequence);
+            return Ok(sequence);
+        }
         let ClipboardContent::Text(text) = content else {
-            // File lists and images are not written by this host. Refuse before
-            // touching the shared clipboard.
-            return Err(HostFailure::Unsupported);
+            unreachable!();
         };
         let mut units = encode_text(text)?;
         let owner = if let Some(hwnd) = self.clipboard_window {

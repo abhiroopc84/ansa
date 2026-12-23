@@ -42,6 +42,23 @@ fn is_foreground(pid: u32) -> bool {
     })
 }
 
+/// Resolve a stable application identifier (bundle ID or executable name) for
+/// a process id so terminal destinations can be detected cross-platform.
+pub fn application_identifier(pid: u32) -> Option<String> {
+    use objc2::rc::autoreleasepool;
+    use objc2_app_kit::NSRunningApplication;
+    let pid = i32::try_from(pid).ok()?;
+    autoreleasepool(|pool| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        if let Some(bundle) = app.bundleIdentifier() {
+            return Some(unsafe { bundle.to_str(pool) }.to_owned());
+        }
+        let url = app.executableURL()?;
+        url.lastPathComponent()
+            .map(|name| unsafe { name.to_str(pool) }.to_owned())
+    })
+}
+
 pub fn capture_target(generation: u64) -> Option<InsertionTarget> {
     let app = foreground_application()?;
     let pid = app.process_id?;

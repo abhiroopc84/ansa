@@ -33,6 +33,27 @@ pub(crate) fn open_application(path: &str) -> Result<(), String> {
     shell_open(target.as_os_str())
 }
 
+/// Open any existing absolute local file or folder with its registered
+/// default application. Never constructs a command line.
+pub(crate) fn open_document(path: &str) -> Result<(), String> {
+    if path.is_empty() {
+        return Err("path must not be empty".to_owned());
+    }
+    if path.contains('\0') {
+        return Err("path must not contain NUL".to_owned());
+    }
+    let supplied = Path::new(path);
+    if !supplied.is_absolute() {
+        return Err("only absolute local paths can be opened".to_owned());
+    }
+    let metadata =
+        fs::metadata(supplied).map_err(|error| format!("path is no longer available: {error}"))?;
+    if !metadata.is_file() && !metadata.is_dir() {
+        return Err("path is not a regular file or folder".to_owned());
+    }
+    shell_open(supplied.as_os_str())
+}
+
 /// Opens a packaged application through `shell:AppsFolder\<AUMID>` after
 /// validating the AUMID. No metadata is interpolated into a command line.
 pub(crate) fn open_packaged(aumid: &str) -> Result<(), String> {

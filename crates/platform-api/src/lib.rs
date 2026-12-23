@@ -586,6 +586,24 @@ pub fn resolve_application_icon(icon_source: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Opens an existing absolute local file or folder with its registered
+/// default application.
+pub fn open_path(path: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        ansa_platform_windows::open_path(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let request = ansa_quicklinks::OpenRequest {
+            target: path.to_owned(),
+            opener: ansa_quicklinks::Opener::DefaultApp,
+        };
+        let policy = ansa_quicklinks::OpenPolicy::with_local_paths().with_unknown_file_types();
+        opener::execute(&request, policy)
+    }
+}
+
 /// Reveals an existing absolute path in the registered file manager.
 ///
 /// The Windows adapter uses `SHParseDisplayName` and

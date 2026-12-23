@@ -6,15 +6,19 @@
 //!
 //! # What each platform provides
 //!
-//! * **Windows:** a real `CF_UNICODETEXT` writer with bounded size and busy
-//!   retry, clipboard sequence/owner observation, target process/window
+//! * **Windows:** writes `CF_UNICODETEXT`, `CF_HDROP` file lists and images
+//!   (non-text writes require an owned launcher HWND), with bounded size and
+//!   busy retry, clipboard sequence/owner observation, target process/window
 //!   identity, best-effort integrity permission, secure-desktop and IME checks,
 //!   verified foreground requests and a checked `Ctrl+V` injection. It never
 //!   claims destination evidence, so automatic insertion is `Unverified`.
-//! * **macOS/Linux:** no reviewed clipboard-write or input-injection path is
-//!   wired here. [`system_insertion_host`] returns an explicit unsupported host:
-//!   `write_clipboard` and `send_paste` return `Unsupported`, and no insertion
-//!   outcome can claim success.
+//! * **macOS:** writes any supported content through the native pasteboard and
+//!   sends Cmd+V through System Events after verifying the target process and
+//!   pasteboard change count (Accessibility permission may be required).
+//! * **Linux:** writes through the clipboard owner service; X11 verifies the
+//!   active window and injects Ctrl+V with XTest, while Wayland without an
+//!   input protocol reports a copy fallback. No host claims destination
+//!   evidence, so automatic insertion is `Unverified`.
 //!
 //! # Integration
 //!
@@ -111,6 +115,29 @@ pub fn capture_insertion_target(
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = (excluded_window, generation);
+        None
+    }
+}
+
+/// Best-effort identifier (process image path or name) of an insertion
+/// target, used to detect terminal destinations for file and image paste.
+#[must_use]
+pub fn target_application_identifier(target: &InsertionTarget) -> Option<String> {
+    #[cfg(windows)]
+    {
+        ansa_platform_windows::process_image_name(target.process_id)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_host::application_identifier(target.process_id)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_host::application_identifier(target.process_id)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = target;
         None
     }
 }

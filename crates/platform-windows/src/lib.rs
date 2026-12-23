@@ -103,7 +103,9 @@ pub use icons::{
     extract_icon_to_ico, validate_ico, MAX_ICON_DIMENSION, MAX_ICON_INDEX, MAX_ICO_BYTES,
 };
 #[cfg(windows)]
-pub use insertion::{insertion_target_from_focus, system_insertion_host, WindowsInsertionHost};
+pub use insertion::{
+    insertion_target_from_focus, process_image_name, system_insertion_host, WindowsInsertionHost,
+};
 #[cfg(windows)]
 pub use reveal::reveal_in_file_manager;
 pub use shortcut::{
@@ -297,6 +299,20 @@ pub fn open_application(path: &str) -> Result<(), String> {
     {
         let _ = path;
         Err(unsupported("opening an application"))
+    }
+}
+
+/// Opens an existing absolute local file or folder with its registered
+/// default application.
+pub fn open_path(path: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        win32::open_document(path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err(unsupported("opening a local path"))
     }
 }
 

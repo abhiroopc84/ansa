@@ -21,6 +21,22 @@ impl LinuxInsertionHost {
     }
 }
 
+/// Resolve the executable name for a process id so terminal destinations can
+/// be detected on Linux (X11 and Wayland).
+pub fn application_identifier(pid: u32) -> Option<String> {
+    if let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) {
+        if let Some(name) = exe.file_name().and_then(|name| name.to_str()) {
+            return Some(name.to_owned());
+        }
+    }
+    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let first = cmdline.split(|byte| *byte == 0).next()?;
+    let text = String::from_utf8_lossy(first);
+    std::path::Path::new(text.as_ref())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
 fn wayland_session() -> bool {
     std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v.eq_ignore_ascii_case("wayland"))
         || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
