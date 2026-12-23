@@ -1,0 +1,229 @@
+//! Semantic colour tokens and Liquid Glass surface styling for ansa.
+
+use rune::{Color, Shadow};
+
+/// Horizontal launcher width (logical points), matching the reference panel.
+pub(crate) const WIDTH: f32 = 860.0;
+/// Search / breadcrumb header height.
+pub(crate) const HEADER_HEIGHT: f32 = 54.0;
+/// Scope bar height.
+pub(crate) const QUICKBAR_HEIGHT: f32 = 38.0;
+/// Results + preview region height.
+pub(crate) const CONTENT_HEIGHT: f32 = 440.0;
+/// Inset of the floating footer buttons from the launcher border.
+pub(crate) const FLOATING_FOOTER_INSET: f32 = 10.0;
+/// Height of the bottom fade where content dissolves under the floating buttons.
+pub(crate) const FLOATING_FOOTER_FADE: f32 = 56.0;
+/// Form header + body + footer height.
+pub(crate) const FORM_HEIGHT: f32 = 582.0;
+/// Form footer height.
+pub(crate) const FORM_FOOTER_HEIGHT: f32 = 48.0;
+/// Launcher silhouette radius. One clean curve shared by the panel and the
+/// window shadow; inner surfaces step down from it so corners stay related.
+pub(crate) const CORNER_RADIUS: f32 = 20.0;
+/// Compact radius used by the demo capture mode (shadow disabled).
+pub(crate) const CAPTURE_CORNER_RADIUS: f32 = 12.0;
+/// Transparent margin inside the native window so Rune's outer shadow is not
+/// clipped at the window edge.
+pub(crate) const SHELL_MARGIN: f32 = 16.0;
+/// Inner corner hierarchy: modal/overlay panels, cards, rows, controls, keycaps,
+/// and icon tiles. Keeping these in one place avoids the mixed radii that made
+/// the first Rune port look noisy.
+pub(crate) const MODAL_RADIUS: f32 = 16.0;
+pub(crate) const CARD_RADIUS: f32 = 14.0;
+pub(crate) const ROW_RADIUS: f32 = 10.0;
+pub(crate) const CONTROL_RADIUS: f32 = 9.0;
+pub(crate) const CHIP_RADIUS: f32 = 8.0;
+pub(crate) const KEYCAP_RADIUS: f32 = 6.0;
+/// Result row heights.
+pub(crate) const ROW_HEIGHT: f32 = 48.0;
+
+pub(crate) fn rgb(hex: u32) -> Color {
+    Color::srgb(hex)
+}
+
+pub(crate) const CLEAR: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.0,
+};
+
+/// The Oxocarbon IBM Carbon palette with Liquid Glass derived tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Theme {
+    /// Window/page background.
+    pub background: Color,
+    /// Raised panels, menus and result rows.
+    pub surface: Color,
+    /// Stronger raised surface for hover and selected rows.
+    pub surface_raised: Color,
+    /// Primary text.
+    pub text: Color,
+    /// Secondary labels, hints and placeholders.
+    pub muted_text: Color,
+    /// Tertiary labels, hints and placeholders.
+    pub faint: Color,
+    /// Monotone accent used for focus, the caret and active affordances.
+    pub accent: Color,
+    /// Stronger accent for filled affordances.
+    pub accent_strong: Color,
+    /// Text painted on top of accent fills.
+    pub on_accent: Color,
+    /// Translucent accent wash behind selections and keywords.
+    pub selection: Color,
+    /// Hairline borders and separators.
+    pub border: Color,
+    /// Stronger border for inputs, keycaps and focus affordances.
+    pub border_strong: Color,
+    /// Destructive actions and error states.
+    pub danger: Color,
+    /// Hover wash for inactive controls.
+    pub hover: Color,
+    /// Input field background.
+    pub field: Color,
+    /// Neutral icon tile background.
+    pub tile: Color,
+    /// Glass tint painted over the platform material.
+    pub glass_tint: Color,
+    /// Specular highlight along the glass rim.
+    pub glass_rim: Color,
+    /// Whether the palette is dark.
+    pub dark: bool,
+}
+
+impl Theme {
+    pub(crate) fn new(light: bool, glass: bool) -> Self {
+        if light {
+            Self {
+                background: rgb(0xffffff),
+                surface: rgb(0xf1f1f1),
+                surface_raised: rgb(0xe4e4e4),
+                text: rgb(0x171717),
+                muted_text: if glass { rgb(0x3f3f3f) } else { rgb(0x4b4b4b) },
+                faint: rgb(0x717171),
+                accent: rgb(0x171717),
+                accent_strong: rgb(0x2c2c2c),
+                on_accent: rgb(0xffffff),
+                selection: Color::BLACK.alpha(0.10),
+                border: if glass {
+                    Color::BLACK.alpha(0.10)
+                } else {
+                    rgb(0xe1e1e1)
+                },
+                border_strong: if glass {
+                    Color::BLACK.alpha(0.18)
+                } else {
+                    rgb(0xc6c6c6)
+                },
+                danger: rgb(0xd92d2d),
+                hover: if glass {
+                    Color::BLACK.alpha(0.055)
+                } else {
+                    rgb(0xededed)
+                },
+                field: if glass {
+                    Color::WHITE.alpha(0.55)
+                } else {
+                    rgb(0xf3f3f3)
+                },
+                tile: if glass {
+                    Color::BLACK.alpha(0.045)
+                } else {
+                    rgb(0xf2f2f2)
+                },
+                glass_tint: rgb(0xf8f8f8).alpha(0.64),
+                glass_rim: Color::WHITE.alpha(0.65),
+                dark: false,
+            }
+        } else {
+            Self {
+                background: rgb(0x121212),
+                surface: rgb(0x1c1c1c),
+                surface_raised: rgb(0x2b2b2b),
+                text: rgb(0xf5f5f5),
+                muted_text: if glass { rgb(0xc9c9c9) } else { rgb(0xbdbdbd) },
+                faint: if glass { rgb(0x9c9c9c) } else { rgb(0x8c8c8c) },
+                accent: rgb(0xf5f5f5),
+                accent_strong: rgb(0xe2e2e2),
+                on_accent: rgb(0x161616),
+                selection: Color::WHITE.alpha(0.14),
+                border: if glass {
+                    Color::WHITE.alpha(0.13)
+                } else {
+                    rgb(0x343434)
+                },
+                border_strong: if glass {
+                    Color::WHITE.alpha(0.24)
+                } else {
+                    rgb(0x4b4b4b)
+                },
+                danger: rgb(0xff6b6b),
+                hover: if glass {
+                    Color::WHITE.alpha(0.08)
+                } else {
+                    rgb(0x303030)
+                },
+                field: if glass {
+                    Color::WHITE.alpha(0.07)
+                } else {
+                    rgb(0x222222)
+                },
+                tile: if glass {
+                    Color::WHITE.alpha(0.07)
+                } else {
+                    rgb(0x242424)
+                },
+                glass_tint: rgb(0x121212).alpha(0.64),
+                glass_rim: Color::WHITE.alpha(0.20),
+                dark: true,
+            }
+        }
+    }
+
+    /// Panel fill: translucent tint over the live platform material when glass is on.
+    pub(crate) fn panel_fill(self, glass: bool) -> Color {
+        if glass {
+            self.glass_tint
+        } else {
+            self.background
+        }
+    }
+
+    /// Translucent selection wash used for the focused row.
+    pub(crate) fn selected(self, glass: bool) -> Color {
+        if glass {
+            if self.dark {
+                Color::WHITE.alpha(0.13)
+            } else {
+                Color::BLACK.alpha(0.075)
+            }
+        } else {
+            self.surface_raised
+        }
+    }
+
+    /// Layered elevation shadows: contact + ambient, like a floating glass panel.
+    pub(crate) fn panel_shadows(self) -> [Shadow; 2] {
+        let ambient_alpha = if self.dark { 0.40 } else { 0.18 };
+        let contact_alpha = if self.dark { 0.34 } else { 0.12 };
+        [
+            Shadow {
+                x: 0.0,
+                y: 2.0,
+                blur: 6.0,
+                spread: 0.0,
+                color: Color::BLACK.alpha(contact_alpha),
+                inset: false,
+            },
+            Shadow {
+                x: 0.0,
+                y: 16.0,
+                blur: 44.0,
+                spread: -6.0,
+                color: Color::BLACK.alpha(ambient_alpha),
+                inset: false,
+            },
+        ]
+    }
+}
