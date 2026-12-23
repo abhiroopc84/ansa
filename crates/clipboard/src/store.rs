@@ -4384,7 +4384,9 @@ mod tests {
     #[test]
     fn vault_backend_round_trip_never_writes_plaintext() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let vault = Vault::open(dir.path().join("vault")).expect("vault");
+        let vault_path = dir.path().join("vault");
+        let passphrase = b"clipboard vault backend fixture";
+        let vault = Vault::open_passphrase(&vault_path, passphrase).expect("vault");
         let mut store =
             ClipboardStore::open(dir.path().join("store"), CapturePolicy::default(), vault)
                 .expect("store");
@@ -4421,7 +4423,8 @@ mod tests {
         );
         assert_eq!(store.items().len(), 1);
 
-        let verifier = Vault::open(dir.path().join("vault")).expect("second vault handle");
+        let verifier =
+            Vault::open_existing_passphrase(&vault_path, passphrase).expect("second vault handle");
         assert_eq!(verifier.list_secrets().expect("list").len(), 1);
         assert_no_sentinel(dir.path(), secret);
         assert_no_sentinel(dir.path(), "marked fixture");
