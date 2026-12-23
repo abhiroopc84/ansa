@@ -144,8 +144,8 @@ class NativeSmokeHelperTests(unittest.TestCase):
 
 class NativeSmokeWorkflowContractTests(unittest.TestCase):
     APPLICATION_SOURCES = (
-        "crates/ui-gpui/src/lib.rs",
-        "crates/ui-gpui/src/shell.rs",
+        "crates/ui-rune/src/lib.rs",
+        "crates/ui-rune/src/smoke.rs",
     )
 
     def read(self, relative: str) -> str:
@@ -180,12 +180,10 @@ class NativeSmokeWorkflowContractTests(unittest.TestCase):
         self.assertIn(native_smoke.STARTUP_MARKER, application)
 
     def test_hwnd_lookup_is_windows_only(self) -> None:
-        application = self.application_source()
-        self.assertIn(
-            '#[cfg(target_os = "windows")]\npub(crate) fn native_handle(window:',
-            application,
-        )
-        self.assertIn('#[cfg(not(target_os = "windows"))]\nfn native_handle(_window:', application)
+        application = self.read("crates/ui-rune/src/app.rs")
+        self.assertIn("with_raw_handle", application)
+        self.assertIn("pub(crate) fn native_hwnd(&self) -> Option<isize>", application)
+        self.assertIn('#[cfg(not(windows))]', application)
 
 
 if __name__ == "__main__":
