@@ -34,10 +34,10 @@ Name: "desktopicon"; Description: "Desktop icon"; GroupDescription: "Icons:"; Fl
 Name: "startup"; Description: "Start at sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-Source: "..\..\crates\ui-gpui\assets\fonts\Geist-Regular.ttf"; Flags: dontcopy
-Source: "..\..\crates\ui-gpui\assets\fonts\Geist-SemiBold.ttf"; Flags: dontcopy
-Source: "..\..\crates\ui-gpui\assets\fonts\GeistMono-Regular.ttf"; Flags: dontcopy
-Source: "..\..\crates\ui-gpui\assets\fonts\Micro5-Regular.ttf"; Flags: dontcopy
+Source: "..\..\crates\ui-rune\assets\fonts\Geist-Regular.ttf"; Flags: dontcopy
+Source: "..\..\crates\ui-rune\assets\fonts\Geist-SemiBold.ttf"; Flags: dontcopy
+Source: "..\..\crates\ui-rune\assets\fonts\GeistMono-Regular.ttf"; Flags: dontcopy
+Source: "..\..\crates\ui-rune\assets\fonts\Micro5-Regular.ttf"; Flags: dontcopy
 Source: "..\..\LICENSE"; Flags: dontcopy
 Source: "..\..\installer\README-FIRST.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}\docs"; Flags: ignoreversion
