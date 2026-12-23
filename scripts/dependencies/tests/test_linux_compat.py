@@ -115,48 +115,28 @@ class LinuxCompatibilityLockTests(unittest.TestCase):
             "confirm no xattr 0.2 chain needs ENOATTR. " + REMEDIATION,
         )
 
-    def test_enoattr_chain_is_gone_under_gpui_0_3(self) -> None:
-        gpui = find_package(self.packages, "gpui")
-        http_client = find_package(self.packages, "gpui_http_client")
-        async_tar = find_package(self.packages, "zed-async-tar")
-        xattr = find_package(self.packages, "xattr")
-
-        self.assertEqual(len(gpui), 1, "expected one locked gpui package")
-        self.assertEqual(gpui[0].get("version"), GPUI_VERSION)
+    def test_gpui_and_enoattr_chain_are_gone(self) -> None:
+        self.assertEqual(len(find_package(self.packages, "gpui")), 0, "GPUI must not return to Cargo.lock")
         self.assertEqual(
-            len(async_tar),
+            len(find_package(self.packages, "zed-async-tar")),
             0,
             "zed-async-tar re-entered Cargo.lock; " + REMEDIATION,
         )
         self.assertEqual(
-            len(xattr),
+            len(find_package(self.packages, "xattr")),
             0,
             "xattr re-entered Cargo.lock; " + REMEDIATION,
         )
-        self.assertEqual(len(http_client), 1, "expected one locked gpui_http_client package")
-        self.assertEqual(http_client[0].get("version"), GPUI_VERSION)
-        self.assertNotIn(
-            "zed-async-tar",
-            dependency_names(http_client[0]),
-            "gpui_http_client depends on zed-async-tar again; " + REMEDIATION,
-        )
 
-    def test_only_documented_windows_platform_patch_is_allowed(self) -> None:
+    def test_no_dependency_patches_or_source_overrides(self) -> None:
         manifest = CARGO_TOML.read_text(encoding="utf-8")
         parsed = tomllib.loads(manifest)
         patches = parsed.get("patch", {})
         self.assertIsInstance(patches, dict)
         self.assertEqual(
-            set(patches),
-            {"crates-io"},
-            "a [patch] source other than crates-io bypasses the reviewed resolution",
-        )
-        crates_io = patches.get("crates-io", {})
-        self.assertEqual(
-            crates_io,
-            {"gpui_platform_windows": {"path": "vendor/gpui_platform_windows"}},
-            "the only allowed [patch.crates-io] entry is the reviewed "
-            "gpui_platform_windows Windows 11 backdrop patch",
+            patches,
+            {},
+            "GPUI and its Windows platform patch were removed with the Rune migration",
         )
         self.assertNotIn(
             "paths =",
