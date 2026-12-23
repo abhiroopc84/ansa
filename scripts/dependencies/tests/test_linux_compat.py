@@ -48,9 +48,9 @@ REMEDIATION = (
 )
 
 REQUIRED_DOC_FRAGMENTS = (
-    "GPUI 0.3",
+    "renderer 0.3",
     "0.3.0",
-    "gpui_http_client",
+    "Rune",
     "zed-async-tar",
     "xattr",
     "ENOATTR",
@@ -136,7 +136,7 @@ class LinuxCompatibilityLockTests(unittest.TestCase):
         self.assertEqual(
             patches,
             {},
-            "GPUI and its Windows platform patch were removed with the Rune migration",
+            "The earlier renderer and its Windows platform patch were removed with the Rune migration",
         )
         self.assertNotIn(
             "paths =",
