@@ -1,10 +1,12 @@
 # Linux compatibility pin: libc 0.2.189 / xattr 0.2.3
 
-> **Superseded 2026-12-12:** the GPUI 0.3 migration retired this pin.
-> `zed-async-tar` and `xattr` left `Cargo.lock` entirely; see
-> [Retired: GPUI 0.3 migration](#retired-gpui-03-migration-2026-12-12)
-> at the end of this record. The sections below are the historical
-> evidence for the original bounded fix.
+> **Superseded 2026-12-12:** the UI renderer migration retired this pin, and
+> the desktop UI now uses Rune (`crates/ui-rune`). `zed-async-tar` and `xattr`
+> left `Cargo.lock` entirely; see
+> [Retired: renderer 0.3 migration](#retired-renderer-03-migration-2026-12-12)
+> at the end of this record. The sections below are the historical evidence for
+> the original bounded fix and the earlier renderer dependency chain; Rune does
+> not depend on the earlier renderer or the old `xattr` 0.2 chain.
 
 This record explains the bounded, lockfile-only change addressing the observed
 Linux Clippy compilation failure. It is a compatibility constraint, not a license or security review,
@@ -53,17 +55,17 @@ failure is Linux-specific in practice, not a general build break.
 ```text
 xattr v0.2.3
 └── zed-async-tar v0.5.0-zed
-    └── gpui_http_client v0.2.2
-        └── gpui v0.2.2
-            ├── ansa-ui-components v0.1.0 (crates/ui-components)
-            │   └── ansa-ui-gpui v0.1.0 (crates/ui-gpui)
-            │       └── ansa-desktop v0.1.0 (apps/desktop)
-            └── ansa-ui-gpui v0.1.0 (crates/ui-gpui) (*)
+    └── earlier-renderer HTTP client v0.2.2
+        └── earlier renderer v0.2.2
+            ├── retired UI components crate (crates/ui-components)
+            ├── retired UI crate (replaced by crates/ui-rune)
+            └── ansa-desktop v0.1.0
 ```
 
-- `gpui = "=0.2.2"` is the workspace pin; `gpui_http_client 0.2.2` is its
-  dependency, and `zed-async-tar 0.5.0-zed` is the only version of that fork on
-  crates.io.
+- The earlier renderer `=0.2.2` was the workspace pin; its HTTP client
+  `0.2.2` was the dependency, and `zed-async-tar 0.5.0-zed` is the only version
+  of that fork on crates.io. Both left the workspace when the Rune UI replaced
+  that renderer.
 - `zed-async-tar 0.5.0-zed` declares `[target."cfg(unix)".dependencies] xattr =
   "0.2"`, has `default = ["xattr"]`, and has no newer release; the optional
   dependency is active in this lock (it appears under the Linux filter).
@@ -109,10 +111,10 @@ The preferred fix — a semver-compatible `xattr` patch — does not exist:
   `libc::ENOATTR`.
 - `zed-async-tar 0.5.0-zed` requires `xattr = "0.2"`, and there is no newer
   `zed-async-tar` release.
-- Moving to `xattr 1.x` would require changing `gpui`/`gpui_http_client` (the
-  workspace pins `gpui = "=0.2.2"`), i.e. a manifest/source change outside this
-  bounded lockfile fix. That needs an explicit decision on the GPUI dependency,
-  not a silent patch.
+- Moving to `xattr 1.x` would require changing the earlier renderer and its
+  HTTP client (the workspace pinned that renderer to `=0.2.2`), i.e. a
+  manifest/source change outside this bounded lockfile fix. That needed an
+  explicit decision on the renderer dependency, not a silent patch.
 
 Vendoring `xattr`, patching it in-tree, or adding a `[patch.crates-io]` override
 was rejected for this bounded fix: each adds source provenance, license and
@@ -192,9 +194,9 @@ dependencies) locks the constraint to the checked-in evidence:
 - exactly one `libc` package, pinned to `0.2.189`, below the first incompatible
   release `0.2.190`, from `registry+https://github.com/rust-lang/crates.io-index`,
   with the reviewed crates.io SHA-256;
-- the `gpui 0.2.2 → gpui_http_client 0.2.2 → zed-async-tar 0.5.0-zed →
-  xattr 0.2.3 → libc` edges still exist in `Cargo.lock`, so the guard cannot
-  silently become irrelevant;
+- the earlier renderer `0.2.2` → its HTTP client `0.2.2` →
+  `zed-async-tar 0.5.0-zed → xattr 0.2.3 → libc` edges still existed in
+  `Cargo.lock` at the time, so the guard could not silently become irrelevant;
 - no `[patch]`, path replacement or Cargo source override masks the resolution
   (no vendoring);
 - this record still contains the pinned version, removal release, failure run,
@@ -219,10 +221,10 @@ The pin is intentionally unattractive to keep once a maintained path exists.
 Reopen it when **any** of these is true:
 
 1. `xattr` publishes a `0.2.x` patch that stops referencing `libc::ENOATTR`; or
-2. `zed-async-tar` (or `gpui_http_client`) is updated to depend on `xattr 1.x`;
-   or
-3. the GPUI dependency is upgraded or replaced and the old `xattr 0.2` chain
-   leaves the graph; or
+2. `zed-async-tar` (or the earlier renderer's HTTP client) is updated to depend
+   on `xattr 1.x`; or
+3. the renderer dependency is upgraded or replaced and the old `xattr 0.2`
+   chain leaves the graph; or
 4. upstream evidence shows `ENOATTR` restored (not expected — it was deprecated
    since 0.2.55 and already wrong for Linux).
 
@@ -250,14 +252,15 @@ Do not silently add `[patch.crates-io]`, a vendored `xattr`, a forked `libc`, or
 edit `target/` to bypass this guard. A different resolution needs explicit
 review, corresponding source/notice inventory and updated regression tests.
 
-## Retired: GPUI 0.3 migration (2026-12-12)
+## Retired: renderer 0.3 migration (2026-12-12)
 
-Reopen condition 3 above has been met deliberately: the workspace GPUI pin
-moved from `0.2.2` to `0.3.0` (`gpui = "=0.3.0"` in `Cargo.toml`).
+Reopen condition 3 above was met deliberately: the earlier renderer workspace
+pin moved from `0.2.2` to `0.3.0` (`=0.3.0` in `Cargo.toml`). Rune
+(`crates/ui-rune`) later replaced that renderer entirely.
 In the resulting `Cargo.lock`:
 
-- `gpui_http_client 0.3.0` remains in the graph but no longer depends on
-  `zed-async-tar`;
+- The earlier renderer's HTTP client `0.3.0` remained in the graph but no
+  longer depended on `zed-async-tar`;
 - `zed-async-tar` and `xattr` are absent from `Cargo.lock` entirely
   (no package entries or dependency edges), so nothing references
   `::libc::ENOATTR` any more;
@@ -274,8 +277,8 @@ regenerated (`649` packages) with
 with `--check`. `test_linux_compat.py` was updated in the same change to
 guard the new invariant (chain absent, single crates.io `libc`) instead of
 the retired pin. The migration also required the Rust pin bump to
-`1.100.1` (see `docs/build/toolchain.md`): `gpui-macros 0.3.0` uses
-`str::trim_prefix`, unstable on `1.99.1`.
+`1.100.1` (see `docs/build/toolchain.md`): the earlier renderer's macro
+crate `0.3.0` used `str::trim_prefix`, unstable on `1.99.1`.
 
 Linux proof remains the remote `ubuntu-latest` Clippy job; it was not
 executed locally on this Windows host. The hazard is removed by

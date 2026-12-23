@@ -1,4 +1,7 @@
-# GPUI 0.3 / Rust 1.100.1 migration validation — 2026-12-12
+# Historical UI renderer / Rust 1.100.1 migration validation — 2026-12-12
+
+> **Historical record:** the desktop UI is now Rune (`crates/ui-rune`). This
+> record documents the earlier renderer migration that preceded the Rune UI.
 
 **Automated gates: GREEN on Windows locally and in hosted CI at
 `ca94fe8` (windows-latest, macos-latest, ubuntu-latest — including the
@@ -9,7 +12,7 @@ were fixed in this change and re-verified.
 
 ## Environment and worktree
 
-- Worktree: `E:\work\ansa`, branch `gpui-0.3-migration` from `main`
+- Worktree: `E:\work\ansa`, historical migration branch from `main`
   (`0933e11`). Windows x86_64 host. Python for tooling checks was the
   official embeddable CPython 3.14.11 from `python.org`, run from a temp
   directory; no system Python was installed.
@@ -17,7 +20,7 @@ were fixed in this change and re-verified.
   following `docs/build/toolchain.md` (`rust-toolchain.toml`,
   `RUST_VERSION` in `.github/workflows/ci.yml`, this record family, and
   workspace `rust-version = "1.100"`). The bump is required, not cosmetic:
-  `gpui-macros 0.3.0` uses `str::trim_prefix`, unstable on `1.99.1`
+  `the earlier renderer macro crate` uses `str::trim_prefix`, unstable on `1.99.1`
   (`error[E0658]`), stable on `1.100.1`.
 
 ```text
@@ -27,14 +30,14 @@ cargo 1.100.1 (3acc79c0c 2026-11-05)
 
 ## Changes validated
 
-- Workspace GPUI pin `=0.2.2` -> `=0.3.0`, plus `gpui_platform = "=0.3.0"`;
-  `ansa-ui-gpui` depends on `gpui_platform` and `run()` now starts via
-  `gpui_platform::application()`.
-- `upstream-candidate` feature (already written for a pinned newer-GPUI
-  experiment) is now the default in `ansa-ui-gpui`/`ansa-ui-components`;
+- Workspace renderer pin `=0.2.2` -> `=0.3.0`, plus the renderer platform crate `=0.3.0`;
+  `ansa-ui-rune` depends on the renderer platform crate and `run()` now starts via
+  `rune_platform::application()`.
+- `upstream-candidate` feature (already written for a pinned newer-the earlier renderer
+  experiment) is now the default in `ansa-ui-rune` and the removed components crate;
   the pre-0.3 branches behind it are unreachable by default and not built
   in CI (dead until the cleanup follow-up deletes them).
-- GPUI 0.3 API adaptations: removed the manual `IntoElement` impl for
+- the earlier renderer 0.3 API adaptations: removed the manual `IntoElement` impl for
   `DocumentElement` (blanket impl now covers `Element` types); `role()`
   call sites use stateful `.id(...)` divs; `ScrollHandle::max_offset()`
   `.height` -> `.y`; `on_scroll_wheel`/`ScrollWheelEvent` renamed to
@@ -42,8 +45,8 @@ cargo 1.100.1 (3acc79c0c 2026-11-05)
   (`cx.open_window` returns a `Task` in 0.3) with `move` captures and
   `AsyncApp` `quit`/`activate` via `cx.update(...)`; two
   `explicit_auto_deref` clippy errors in the accessibility branches fixed.
-- Linux `libc`/`xattr` pin retired: GPUI 0.3 removed the
-  `gpui_http_client -> zed-async-tar -> xattr` chain from `Cargo.lock`
+- Linux `libc`/`xattr` pin retired: the earlier renderer 0.3 removed the
+  the old renderer HTTP client -> `zed-async-tar` -> `xattr` chain from `Cargo.lock`
   (see `docs/build/linux-compatibility.md`, "Retired" section, and the
   updated `test_linux_compat.py` guard in the same change).
 - Dependency inventory regenerated for the new lockfile.
@@ -72,7 +75,7 @@ cargo 1.100.1 (3acc79c0c 2026-11-05)
   green on `macos-latest` and `ubuntu-latest` (Clippy, workspace tests,
   the X11 Openbox fixtures, and `native_smoke.py` under `xvfb-run` with
   software Vulkan). Two follow-up commits were needed to get there:
-  `6005b49` (AsyncApp startup calls on non-Windows) and `ca94fe8` (GPUI
+  `6005b49` (AsyncApp startup calls on non-Windows) and `ca94fe8` (the earlier renderer
   Linux display backends + cargo-1.100 fixture lookup), both verified in
   WSL before pushing.
 - The interaction smoke printed `Ansa appearance smoke: opaque fallback
@@ -84,4 +87,4 @@ cargo 1.100.1 (3acc79c0c 2026-11-05)
   unchanged by this migration.
 - Cleanup follow-up: delete the `upstream-candidate` feature and the dead
   pre-0.3 branches (~90 `cfg` sites) now that 0.3 is the only pin, and
-  retire the `experiments/gpui-accessibility` pinned-Zed workspace.
+  retire the retired renderer accessibility workspace.

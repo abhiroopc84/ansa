@@ -90,7 +90,7 @@ Windows and macOS use the hosted runner's native desktop session directly.
 
 ## Linux X11 frame scheduling history
 
-Earlier GPUI 0.2.2 builds needed an activation workaround under Xvfb; that
+Earlier pre-Rune builds needed an activation workaround under Xvfb; that
 renderer has been removed. The current Rune smoke path asks Rune for a centered
 window and emits the marker only from a genuine Rune frame callback.
 
@@ -121,10 +121,10 @@ is a tooling-environment issue, not a native smoke result.
 
 Initial hosted [run 44246643923](https://github.com/ansahq/ansa/actions/runs/44246643923)
 passed Windows and macOS startup on 2026-11-18, but failed Linux startup.
-The Linux backtrace showed the HWND lookup helper calling GPUI 0.2.2's
+The Linux backtrace showed the HWND lookup helper calling the earlier renderer's
 unimplemented X11 `HasWindowHandle` method while looking for a Windows HWND.
 That HWND adapter is now compiled only on Windows; other platforms return
-`None` without asking GPUI for a native handle. The Python smoke helper itself
+`None` without asking the earlier renderer for a native handle. The Python smoke helper itself
 is cross-platform and unchanged by that guard. This corrects normal startup
 too, not just the smoke. The failure was not suppressed or converted into a
 passing smoke.
@@ -135,7 +135,7 @@ with no stdout, no stderr and no marker. The uploaded artifact contained two
 empty logs and a summary showing exit code `None` after 120.103 seconds, so the
 helper behaved correctly. The empty streams were not conclusive on their own;
 the X11 scheduling path described above is the reasoned diagnosis from the
-pinned GPUI source and the matching upstream root cause, and the progress
+pinned earlier-renderer source and the matching upstream root cause, and the progress
 diagnostics added with that correction make the next failure attributable.
 That historical run is not a Linux pass.
 

@@ -150,7 +150,7 @@ and Linux build directories were separate.
 | Sway IPC and `wlr-foreign-toplevel` fixtures | PASS with a real `foot` client |
 | `ansa-scripts` tests | 15 PASS, including SIGTERM grace and group kill |
 | WSLg XWayland startup smoke | PASS (`--smoke-test`, two frames) |
-| WSLg Wayland startup smoke | Incompatible: WSLg offers `xdg_wm_base` v1; GPUI requires v2 |
+| WSLg Wayland startup smoke | Incompatible: WSLg offers `xdg_wm_base` v1; the earlier renderer required v2 |
 | GUI screenshots | 8 captured under Xvfb + Openbox (dark theme, text, icons, search, snippets, scripts, clipboard, Window Management, settings, XDG app discovery) |
 
 Windows in the same change: 963 passed, 0 failed, 10 ignored, and workspace
@@ -198,11 +198,11 @@ shared-code changes were re-checked by that run.
   XTest delivered Ctrl+Space both ways, root Escape minimized the launcher and
   restored target focus, the same XID was reused, and XTerm moved to
   `(2, 21, 634, 771)` on a 1280×800 screen. WM close exited cleanly. The run
-  exposed GPUI 0.2.2 panics in its X11 raw handle and redundant quit from
+  exposed panics in the earlier renderer's X11 raw handle and redundant quit from
   `WM_DELETE_WINDOW`; ANSA avoids both paths.
 - The initial comparison (`run-T03eOW2d`, source SHA-256
   `9ebf451709a9e9f0621caae8da4008fb1b7dc54566fbbbc2605d9f77554737e3`)
-  ran without a VM restart. Bare GPUI passed twice on WSLg under both driver
+  ran without a VM restart. Bare earlier-renderer probes passed twice on WSLg under both driver
   selections. ANSA timed out before the first callback in all four WSLg
   attempts, after window creation. The default Vulkan loader chose llvmpipe on
   this host as well. Under Xvfb/lavapipe ANSA passed twice while the default
@@ -217,12 +217,12 @@ shared-code changes were re-checked by that run.
   No WSL shutdown was performed.
 - `run-tzs8fXaT` (SHA-256
   `ead09172ed64051f86d6b1b5cdd1bc068d12d05e2a0567703a030d115378aa29`)
-  also tried setting a title after window creation. All 12 bare-GPUI WSLg
+  also tried setting a title after window creation. All 12 bare earlier-renderer WSLg
   launches passed; all four ANSA WSLg launches timed out. As before, ANSA
   passed twice on Xvfb while the bare probes timed out. The title update on
   its own did not reproduce the WSLg stall.
 - A fresh `gui` run always checks its current binary. The Wayland protocol
-  preflight distinguishes incompatibility from a startup failure. GPUI binds
+  preflight distinguishes incompatibility from a startup failure. The earlier renderer bound
   `wl_compositor` **3–6** and `xdg_wm_base` **2–5**; the WSLg compositor's v4
   `wl_compositor` is inside the range. WSLg's v1 `xdg_wm_base` is below it.
 - Try `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET XDG_SESSION_TYPE=wayland
@@ -241,8 +241,8 @@ shared-code changes were re-checked by that run.
 | Linux clipboard | Both X11 fixtures passed, `run-2rNslqi7` |
 | Unix scripts | 15 passed, `run-4vEX2XVX` |
 | Windows workspace and desktop | 963 passed, 0 failed, 10 ignored; Clippy with denied warnings and desktop build passed |
-| Nested Wayland | Rich clipboard, Sway IPC list/focus, foreign-toplevel list/focus/close and native GPUI desktop startup passed, `run-gMCZv3Wg` |
-| Host GUI | WSLg XWayland startup timed out before the first frame; the WSLg Wayland preflight rejected `xdg_wm_base` v1 before GPUI initialized (`run-SyKgC3kV`) |
+| Nested Wayland | Rich clipboard, Sway IPC list/focus, foreign-toplevel list/focus/close and native desktop startup passed, `run-gMCZv3Wg` |
+| Host GUI | WSLg XWayland startup timed out before the first frame; the WSLg Wayland preflight rejected `xdg_wm_base` v1 before the earlier renderer initialized (`run-SyKgC3kV`) |
 | X11 screenshots | Launcher, Snippets, Scripts and Clipboard History were captured in `run-SyKgC3kV`; later images repeated the launcher view. Those files do not verify Window Management, Settings or app discovery in this run. |
 
 The build, X11 clipboard and scripts runs above tested mirror SHA-256
@@ -261,7 +261,7 @@ clipboard/window cases. The remaining five are `real_clipboard_poll_and_search_p
 prepared desktop clipboard), `native_keyring_round_trip_and_backup` (requires an
 unlocked persistent keyring), `no_keyring_profile_never_silently_downgrades`
 (requires an isolated session without Secret Service), and the ignored
-`text_input` usage example (illustrative GPUI application context).
+`text_input` usage example (illustrative Rune application context).
 
 The Windows workspace ignores the two interactive window-management
 fixtures (temporary windows and Notepad/Calculator), the live window/monitor
