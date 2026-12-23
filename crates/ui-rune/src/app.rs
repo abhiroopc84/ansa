@@ -33,6 +33,7 @@ pub(crate) struct Launcher {
     pub(crate) home: Home,
     pub(crate) home_selected: usize,
     pub(crate) local: LocalFeatures,
+    pub(crate) extensions: ansa_extensions::ExtensionHost,
     pub(crate) driver: Option<ansa_alpha::DailyDriver>,
     pub(crate) data_dir: PathBuf,
     pub(crate) storage_error: Option<String>,
@@ -154,6 +155,7 @@ impl Launcher {
         ));
         registry.register_provider(ansa_alpha::window_provider(&[]));
 
+        let extensions = ansa_extensions::ExtensionHost::load(&args.data_dir);
         let mut query = TextEdit::new("");
         query.focused = true;
         let feature_edit = TextEdit::new("");
@@ -173,6 +175,7 @@ impl Launcher {
             home: Home::default(),
             home_selected: 0,
             local: LocalFeatures::default(),
+            extensions,
             driver: None,
             data_dir: args.data_dir.clone(),
             storage_error: None,
@@ -410,8 +413,13 @@ impl Launcher {
                 .cloned()
         });
         let running_script = self.local.active_script_id.clone();
+        let extension_commands = self.extensions.commands();
         self.home.model = home::assemble_home(
-            self.engine.catalog().iter().cloned(),
+            self.engine
+                .catalog()
+                .iter()
+                .cloned()
+                .chain(extension_commands),
             &self.home.preferences,
             &self.home.history,
             running,
@@ -1026,6 +1034,12 @@ impl Launcher {
         if self.poll_scripts() {
             changed = true;
         }
+        if self.poll_extension_run() {
+            changed = true;
+        }
+        if self.poll_extension_remote() {
+            changed = true;
+        }
         if self.local.active_run.is_some()
             && self.last_script_poll.elapsed() >= Duration::from_millis(40)
         {
@@ -1080,8 +1094,11 @@ impl Launcher {
             Duration::from_millis(16)
         } else if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
             Duration::from_millis(30)
-        } else if self.local.active_run.is_some() {
-            Duration::from_millis(120)
+        } else if self.local.active_run.is_some()
+            || self.extension_running()
+            || self.extension_remote_busy()
+        {
+            Duration::from_millis(80)
         } else if !self.demo && !self.fixture_run() && self.local.clipboard_settings.enabled {
             Duration::from_millis(250)
         } else {
@@ -1162,6 +1179,14 @@ pub(crate) fn main_spec() -> rune::AppSpec<Launcher> {
             }),
             ("windows", |s: &mut Launcher| {
                 s.enter_feature_state(FeatureKind::Windows, "");
+            }),
+            ("extensions", |s: &mut Launcher| {
+                s.enter_feature_state(FeatureKind::Extensions, "");
+            }),
+            ("color", |s: &mut Launcher| {
+                s.setup = None;
+                s.query = rune::TextEdit::new("color #ff6600");
+                s.on_query_changed(&mut Tx::default());
             }),
             ("calculator", |s: &mut Launcher| {
                 s.setup = None;

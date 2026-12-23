@@ -50,6 +50,10 @@ pub enum ActionId {
     DeleteScript,
     WindowAction(u8),
     UnixWindowCommand(u8),
+    /// Enables or disables the selected extension.
+    ToggleExtension,
+    /// Runs the selected result's extension-specific secondary action by index.
+    ExtensionAction(u8),
 }
 
 /// The engine state a panel was opened against.

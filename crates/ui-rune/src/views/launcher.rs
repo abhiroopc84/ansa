@@ -8,7 +8,10 @@ use rune::{
     col, el, icon, row, spacer, text, text_input,
 };
 
+use ansa_extensions::{ExtensionAction, ExtensionResult, InstalledExtension};
+
 use crate::Launcher;
+use crate::extensions::{ExtensionConsoleKind, ExtensionMode, ExtensionView};
 use crate::features::{FeatureKind, FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS, quote_arguments};
 use crate::icons::Icon;
 use crate::setup::{step_body, step_title};
@@ -475,19 +478,24 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
 }
 
 fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
-    let placeholder = if s.setup.is_some() {
-        "Setup"
+    let placeholder: String = if s.setup.is_some() {
+        "Setup".to_owned()
     } else if s.local.form.is_some() {
-        "Editing"
+        "Editing".to_owned()
     } else if let Some(kind) = s.active_feature_kind() {
-        kind.placeholder(
-            s.local
-                .mode
-                .as_ref()
-                .is_some_and(|mode| matches!(mode, FeatureMode::Windows(m) if m.catalog)),
-        )
+        if kind == FeatureKind::Extensions {
+            s.extension_placeholder()
+        } else {
+            kind.placeholder(
+                s.local
+                    .mode
+                    .as_ref()
+                    .is_some_and(|mode| matches!(mode, FeatureMode::Windows(m) if m.catalog)),
+            )
+            .to_owned()
+        }
     } else {
-        "Search apps, commands, or type = to calculate"
+        "Search apps, commands, or type = to calculate".to_owned()
     };
     let mut input = text_input(&s.query, sans(17.0, 480.0).lh(26.0))
         .key("search")
@@ -543,6 +551,11 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
             .mode
             .as_ref()
             .is_some_and(|mode| matches!(mode, FeatureMode::Windows(mode) if mode.catalog));
+        let feature_placeholder: String = if kind == FeatureKind::Extensions {
+            s.extension_placeholder()
+        } else {
+            kind.placeholder(catalog).to_owned()
+        };
         let mut feature_input = text_input(&s.feature_edit, sans(17.0, 480.0).lh(26.0))
             .key("feature-search")
             .label("Search feature")
@@ -551,7 +564,7 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
             .h(38.0)
             .py(6.0)
             .color(t.text)
-            .placeholder(kind.placeholder(catalog), t.muted_text)
+            .placeholder(feature_placeholder, t.muted_text)
             .on_edit(|s: &mut Launcher| &mut s.feature_edit)
             .on_input_change(|s: &mut Launcher, _tx: &mut Tx| {
                 s.on_feature_query_changed();
@@ -1221,6 +1234,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
                     (Icon::Windows, "Search Windows".to_owned())
                 }
             }
+            FeatureKind::Extensions => (Icon::Layers, "Search Extensions".to_owned()),
         }
     } else if s.emoji_query.is_some() {
         (Icon::Search, "Search emoji".to_owned())
@@ -1375,9 +1389,725 @@ fn feature_surface(s: &Launcher, mode: &FeatureMode, t: &Theme) -> El {
         FeatureMode::Snippets(snippets) => snippets_surface(s, snippets, t),
         FeatureMode::Scripts(scripts) => scripts_surface(s, scripts, t),
         FeatureMode::Windows(windows) => windows_surface(s, windows, t),
+        FeatureMode::Extensions(extensions) => extensions_surface(s, extensions, t),
     }
 }
 
+fn extension_glyph(extension: &InstalledExtension) -> Icon {
+    match extension.icon.as_deref() {
+        Some("palette" | "color" | "theme") => Icon::Theme,
+        Some("play" | "music" | "spotify") => Icon::Play,
+        Some("code" | "github") => Icon::Code,
+        Some("terminal" | "brew") => Icon::Terminal,
+        Some("link" | "web") => Icon::Link,
+        Some("copy") => Icon::Copy,
+        Some("doc") => Icon::Doc,
+        Some("search") => Icon::Search,
+        Some("info") => Icon::Info,
+        _ => Icon::Layers,
+    }
+}
+
+fn extension_action_glyph(action: &ExtensionAction) -> Icon {
+    match action {
+        ExtensionAction::OpenUrl { .. } => Icon::Link,
+        ExtensionAction::OpenUri { .. } => Icon::Play,
+        ExtensionAction::Copy { .. } => Icon::Copy,
+        ExtensionAction::Run { .. } => Icon::Terminal,
+        ExtensionAction::Remote { .. } => Icon::Search,
+        ExtensionAction::SaveColor { .. } => Icon::Pin,
+        ExtensionAction::Media { .. } => Icon::Play,
+    }
+}
+
+fn extension_state_chip(label: &str, enabled: bool, t: &Theme) -> El {
+    row()
+        .h(22.0)
+        .px(8.0)
+        .center()
+        .radius(CHIP_RADIUS)
+        .fill(if enabled { t.selected(false) } else { t.tile })
+        .border(1.0, t.border)
+        .child(
+            text(label.to_owned())
+                .font(mono(10.0, 500.0))
+                .color(if enabled { t.text } else { t.faint }),
+        )
+}
+
+fn extension_section_label(label: &str, t: &Theme) -> El {
+    text(label.to_owned())
+        .font(mono(10.0, 500.0))
+        .color(t.faint)
+}
+
+fn extensions_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+    match &mode.view {
+        ExtensionView::Manager => extension_manager_surface(s, mode, t),
+        ExtensionView::Detail { .. } => extension_detail_surface(s, mode, t),
+    }
+}
+
+fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+    let filtered = s.extensions.filter(&mode.query);
+    let total = s.extensions.extensions().len();
+    let enabled = s
+        .extensions
+        .extensions()
+        .iter()
+        .filter(|extension| extension.enabled)
+        .count();
+    let mut rows = Vec::new();
+    let toolbar = row()
+        .w_full()
+        .h(30.0)
+        .px(10.0)
+        .items_center()
+        .gap(6.0)
+        .child(
+            text(format!("{total} installed · {enabled} enabled"))
+                .font(mono(10.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0),
+        )
+        .child(chip_button("extensions-reload", "Reload", *t, |s, tx| {
+            s.reload_extensions(tx);
+        }));
+    rows.push(toolbar);
+    for (index, extension) in filtered.iter().enumerate() {
+        let selected = mode.selected == index;
+        let subtitle = format!(
+            "{} · {}",
+            if extension.enabled {
+                "Enabled"
+            } else {
+                "Disabled"
+            },
+            extension.description
+        );
+        rows.push(
+            row()
+                .key(format!("extension-row-{index}"))
+                .role("button")
+                .label(extension.name.clone())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(48.0)
+                .px(10.0)
+                .gap(11.0)
+                .items_center()
+                .radius(ROW_RADIUS)
+                .fill(selection_fill(*t, s.glass, selected))
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                    s.select_feature_row(index);
+                    tx.focus("feature-search", false);
+                    s.activate_extension(tx);
+                })
+                .child(glyph_tile(extension_glyph(extension), 28.0, *t, selected))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(1.0)
+                        .justify_center()
+                        .child(
+                            text(extension.name.clone())
+                                .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text(subtitle)
+                                .font(sans(11.0, 450.0))
+                                .color(t.faint)
+                                .truncate(),
+                        ),
+                )
+                .child(extension_state_chip(
+                    if extension.enabled {
+                        "Enabled"
+                    } else {
+                        "Disabled"
+                    },
+                    extension.enabled,
+                    t,
+                )),
+        );
+    }
+    if filtered.is_empty() {
+        rows.push(empty_state(
+            "No extensions match",
+            "Try another filter, or Reload to pick up manifests from disk.",
+            t,
+        ));
+    }
+    if let Some(notice) = &mode.notice {
+        rows.push(
+            el().w_full().px(12.0).py(6.0).child(
+                text(notice.clone())
+                    .font(sans(11.0, 450.0))
+                    .color(t.muted_text)
+                    .wrap(),
+            ),
+        );
+    }
+    let pane = match filtered.get(mode.selected).copied() {
+        Some(extension) => extension_manager_preview(extension, t),
+        None => empty_state(
+            "Select an extension",
+            "Pick an extension to see its commands and permissions.",
+            t,
+        ),
+    };
+    split_layout(list_shell(rows), pane, t)
+}
+
+fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
+    let mut body = col().w_full().gap(14.0);
+    body = body.child(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(extension_section_label("Use it", t))
+            .child(
+                row()
+                    .w_full()
+                    .gap(6.0)
+                    .items_center()
+                    .flex_wrap()
+                    .child(keyword_chip(&extension.id, t))
+                    .child(
+                        text("Type it in search, then a space, to scope directly".to_owned())
+                            .font(sans(11.0, 450.0))
+                            .color(t.muted_text),
+                    ),
+            ),
+    );
+    let mut commands = col().w_full().gap(7.0);
+    for command in &extension.commands {
+        commands = commands.child(
+            col()
+                .w_full()
+                .gap(1.0)
+                .child(
+                    text(command.title.clone())
+                        .font(sans(12.5, 500.0))
+                        .color(t.text)
+                        .truncate(),
+                )
+                .child(
+                    text(command.subtitle.clone())
+                        .font(sans(10.5, 450.0))
+                        .color(t.faint)
+                        .truncate(),
+                ),
+        );
+    }
+    body = body.child(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(extension_section_label("Commands", t))
+            .child(commands),
+    );
+    let mut permissions = col().w_full().gap(4.0);
+    for permission in &extension.permissions {
+        permissions = permissions.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .items_start()
+                .child(el().size(5.0, 5.0).mt(6.0).radius(3.0).fill(t.faint))
+                .child(
+                    text(permission.label().to_owned())
+                        .font(sans(11.5, 450.0))
+                        .color(t.muted_text)
+                        .wrap()
+                        .grow(1.0),
+                ),
+        );
+    }
+    body = body.child(
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(extension_section_label("Permissions", t))
+            .child(permissions)
+            .child(
+                text(if extension.is_builtin() {
+                    "Built-in extension: reviewed first-party behavior shipped with ansa."
+                } else {
+                    "User manifest: declarative JSON only — no code, processes or network access."
+                })
+                .font(sans(10.5, 450.0))
+                .color(t.faint)
+                .wrap(),
+            ),
+    );
+    if let Some(path) = extension.manifest_path() {
+        body = body.child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(extension_section_label("Manifest", t))
+                .child(
+                    text(path.to_string_lossy().into_owned())
+                        .font(mono(10.5, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                ),
+        );
+    }
+    let mut pane = col()
+        .key("extension-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(20.0)
+        .gap(12.0)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .items_center()
+                .child(glyph_tile(extension_glyph(extension), 44.0, *t, false))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(extension.name.clone())
+                                .font(sans(18.0, 650.0))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .items_center()
+                                .child(
+                                    text(format!(
+                                        "v{} · {}",
+                                        extension.version,
+                                        if extension.is_builtin() {
+                                            "built-in"
+                                        } else {
+                                            "user manifest"
+                                        }
+                                    ))
+                                    .font(mono(11.0, 500.0))
+                                    .color(t.muted_text),
+                                )
+                                .child(text("·").color(t.faint))
+                                .child(
+                                    text(if extension.enabled {
+                                        "enabled"
+                                    } else {
+                                        "disabled"
+                                    })
+                                    .font(mono(11.0, 500.0))
+                                    .color(
+                                        if extension.enabled {
+                                            t.text
+                                        } else {
+                                            t.muted_text
+                                        },
+                                    ),
+                                ),
+                        ),
+                ),
+        )
+        .child(
+            text(extension.description.clone())
+                .font(sans(13.0, 450.0))
+                .color(t.muted_text)
+                .wrap(),
+        )
+        .child(
+            col()
+                .key("extension-preview-body")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(body),
+        );
+    if !extension.enabled {
+        pane = pane.child(
+            text("Disabled · press Enter or Ctrl K to enable".to_owned())
+                .font(mono(10.5, 500.0))
+                .color(t.muted_text),
+        );
+    }
+    pane
+}
+
+fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+    let extension = mode
+        .extension_id()
+        .and_then(|id| s.extensions.extension(id));
+    let title = extension
+        .map(|extension| extension.name.clone())
+        .unwrap_or_else(|| "Extension".to_owned());
+    let mut rows = Vec::new();
+    let status_text = if let Some(active) = &mode.active_remote {
+        format!("Loading {}…", active.label)
+    } else if let Some(run) = &mode.active_run {
+        format!("Running {}", run.label)
+    } else if mode.results.is_empty() {
+        mode.notice
+            .clone()
+            .unwrap_or_else(|| "No results".to_owned())
+    } else {
+        format!(
+            "{} result(s) · Enter to {}",
+            mode.results.len(),
+            mode.selected_result()
+                .map(|result| result.action.primary_label().to_lowercase())
+                .unwrap_or_default()
+        )
+    };
+    let mut toolbar = row()
+        .w_full()
+        .h(30.0)
+        .px(10.0)
+        .items_center()
+        .gap(6.0)
+        .child(
+            text(status_text)
+                .font(mono(10.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0),
+        );
+    if mode.is_running() {
+        toolbar = toolbar.child(chip_button("extension-cancel", "Cancel", *t, |s, _tx| {
+            s.cancel_extension_run();
+        }));
+    }
+    rows.push(toolbar);
+    let mut last_section: Option<&str> = None;
+    for (index, result) in mode.results.iter().enumerate() {
+        if let Some(section) = result.section.as_deref()
+            && last_section != Some(section)
+        {
+            rows.push(
+                row().w_full().h(24.0).px(12.0).items_center().child(
+                    text(section.to_owned())
+                        .font(mono(10.0, 500.0))
+                        .color(t.faint),
+                ),
+            );
+            last_section = Some(section);
+        }
+        let selected = mode.selected == index;
+        let leading = match result.swatch {
+            Some([red, green, blue]) => el()
+                .size(28.0, 28.0)
+                .radius(8.0)
+                .fill(Color::srgb_u8(red, green, blue))
+                .border(1.0, t.border),
+            None => glyph_tile(extension_action_glyph(&result.action), 28.0, *t, selected),
+        };
+        rows.push(
+            row()
+                .key(format!("extension-result-{index}"))
+                .role("button")
+                .label(result.title.clone())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(48.0)
+                .px(10.0)
+                .gap(11.0)
+                .items_center()
+                .radius(ROW_RADIUS)
+                .fill(selection_fill(*t, s.glass, selected))
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                    s.select_feature_row(index);
+                    tx.focus("feature-search", false);
+                    s.activate_extension(tx);
+                })
+                .child(leading)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(1.0)
+                        .justify_center()
+                        .child(
+                            text(result.title.clone())
+                                .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text(result.subtitle.clone())
+                                .font(sans(11.0, 450.0))
+                                .color(t.faint)
+                                .truncate(),
+                        ),
+                )
+                .child(
+                    text(result.badge.to_ascii_uppercase())
+                        .font(mono(10.0, 500.0))
+                        .color(t.faint),
+                ),
+        );
+    }
+    if mode.results.is_empty() {
+        if mode.is_running() {
+            rows.push(empty_state(
+                "Running Homebrew…",
+                "Output appears in the preview pane. Press Escape or Cancel to stop the process tree.",
+                t,
+            ));
+        } else {
+            rows.push(empty_state(
+                &title,
+                mode.notice
+                    .as_deref()
+                    .unwrap_or("No results. Type a query above."),
+                t,
+            ));
+        }
+    }
+    let show_console = mode.is_running() || !mode.console.is_empty();
+    let pane = if show_console {
+        extension_console_preview(mode, t)
+    } else if let Some(result) = mode.selected_result() {
+        extension_result_preview(extension, result, mode, t)
+    } else {
+        empty_state(
+            &title,
+            mode.notice
+                .as_deref()
+                .unwrap_or("Type above to run this extension."),
+            t,
+        )
+    };
+    split_layout(list_shell(rows), pane, t)
+}
+
+fn extension_result_preview(
+    extension: Option<&InstalledExtension>,
+    result: &ExtensionResult,
+    mode: &ExtensionMode,
+    t: &Theme,
+) -> El {
+    let leading = match result.swatch {
+        Some([red, green, blue]) => el()
+            .size(44.0, 44.0)
+            .radius(12.0)
+            .fill(Color::srgb_u8(red, green, blue))
+            .border(1.0, t.border),
+        None => glyph_tile(extension_action_glyph(&result.action), 44.0, *t, false),
+    };
+    let target_label = match result.action {
+        ExtensionAction::Run { .. } => "Command",
+        ExtensionAction::Copy { .. } => "Copies",
+        ExtensionAction::OpenUri { .. } => "App link",
+        ExtensionAction::OpenUrl { .. } => "Target",
+        ExtensionAction::Remote { .. } => "Request",
+        ExtensionAction::SaveColor { .. } => "Color",
+        ExtensionAction::Media { .. } => "Media command",
+    };
+    let mut pane = col()
+        .key("extension-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(18.0)
+        .gap(12.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .items_center()
+                .child(leading)
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(result.title.clone())
+                                .font(sans(18.0, 600.0))
+                                .color(t.text)
+                                .truncate(),
+                        )
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .child(
+                                    text(result.badge.to_ascii_lowercase())
+                                        .font(mono(11.0, 500.0))
+                                        .color(t.muted_text),
+                                )
+                                .child(text("·").color(t.faint))
+                                .child(
+                                    text(result.action.primary_label().to_ascii_lowercase())
+                                        .font(mono(11.0, 500.0))
+                                        .color(t.muted_text),
+                                ),
+                        ),
+                ),
+        )
+        .child(
+            text(result.subtitle.clone())
+                .font(sans(13.0, 450.0))
+                .color(t.muted_text)
+                .wrap(),
+        )
+        .child(
+            col()
+                .w_full()
+                .padding(14.0)
+                .gap(6.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(extension_section_label("Details", t))
+                .child(
+                    text(result.detail.clone())
+                        .font(sans(12.5, 450.0).lh(19.0))
+                        .color(t.text)
+                        .wrap(),
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .padding(14.0)
+                .gap(6.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(extension_section_label(target_label, t))
+                .child(
+                    text(result.target.clone())
+                        .font(mono(11.5, 450.0).lh(18.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                ),
+        );
+    if !result.secondary_actions.is_empty() {
+        let labels = result
+            .secondary_actions
+            .iter()
+            .map(|secondary| secondary.label.clone())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        pane = pane.child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(extension_section_label("More actions", t))
+                .child(
+                    text(labels)
+                        .font(mono(10.5, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                ),
+        );
+    }
+    if let Some(notice) = &mode.notice {
+        pane = pane.child(
+            text(notice.clone())
+                .font(sans(11.5, 450.0))
+                .color(t.muted_text)
+                .wrap(),
+        );
+    }
+    if let Some(extension) = extension {
+        pane = pane.child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .items_center()
+                .child(extension_section_label("Extension", t))
+                .child(
+                    text(format!(
+                        "{} · {} command(s) · {}",
+                        extension.name,
+                        extension.commands.len(),
+                        if extension.enabled {
+                            "enabled"
+                        } else {
+                            "disabled"
+                        }
+                    ))
+                    .font(mono(10.5, 450.0))
+                    .color(t.muted_text),
+                ),
+        );
+    }
+    pane
+}
+
+fn extension_console_preview(mode: &ExtensionMode, t: &Theme) -> El {
+    let mut console = col().w_full().gap(2.0);
+    for line in &mode.console {
+        let color = match line.kind {
+            ExtensionConsoleKind::Stdout => t.text,
+            ExtensionConsoleKind::Stderr | ExtensionConsoleKind::Error => t.danger,
+            ExtensionConsoleKind::Info => t.muted_text,
+        };
+        console = console.child(
+            text(line.text.clone())
+                .font(mono(11.5, 450.0).lh(18.0))
+                .color(color)
+                .wrap(),
+        );
+    }
+    let mut header = row().w_full().gap(8.0).items_center().child(
+        text(if mode.is_running() {
+            "Command output · running"
+        } else {
+            "Command output"
+        })
+        .font(mono(10.5, 500.0))
+        .color(t.muted_text)
+        .grow(1.0),
+    );
+    if let Some(run) = &mode.active_run {
+        header = header.child(keycap("Esc cancels", *t));
+        let _ = run;
+    }
+    col()
+        .key("extension-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(18.0)
+        .gap(10.0)
+        .child(header)
+        .child(
+            col()
+                .key("extension-console")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: true })
+                .padding(14.0)
+                .radius(CARD_RADIUS)
+                .fill(t.surface)
+                .border(1.0, t.border)
+                .child(console),
+        )
+}
 fn clipboard_type_menu(s: &Launcher, t: &Theme) -> El {
     let filter = s
         .local
@@ -3330,6 +4060,8 @@ fn action_icon(action: ansa_core::action_panel::ActionId) -> Icon {
         Id::DeleteClipboard | Id::DeleteSnippet | Id::DeleteScript => Icon::Trash,
         Id::DuplicateSnippet | Id::DuplicateScript => Icon::Copy,
         Id::WindowAction(_) | Id::UnixWindowCommand(_) => Icon::WindowLayout,
+        Id::ToggleExtension => Icon::CheckList,
+        Id::ExtensionAction(_) => Icon::Right,
     }
 }
 
@@ -3343,6 +4075,19 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
             }
             Some(FeatureMode::Scripts(mode)) => mode.selected_row().map(|row| row.name.clone()),
             Some(FeatureMode::Windows(mode)) => mode.selected().map(|row| row.title.clone()),
+            Some(FeatureMode::Extensions(mode)) => match &mode.view {
+                ExtensionView::Manager => s
+                    .selected_manager_extension()
+                    .map(|extension| extension.name),
+                ExtensionView::Detail { .. } => mode
+                    .selected_result()
+                    .map(|result| result.title.clone())
+                    .or_else(|| {
+                        mode.extension_id()
+                            .and_then(|id| s.extensions.extension(id))
+                            .map(|extension| extension.name.clone())
+                    }),
+            },
             None => None,
         });
     let target_title = if let Some(title) = feature_title {

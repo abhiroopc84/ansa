@@ -14,6 +14,18 @@ pub(crate) struct Presentation {
 }
 
 pub(crate) fn command(command: &Command) -> Presentation {
+    if command.id.namespace() == ansa_extensions::EXTENSION_NAMESPACE {
+        let manager = command.id.local() == "manage";
+        return Presentation {
+            glyph: if manager { Icon::Layers } else { Icon::Right },
+            category: "Extension",
+            primary: Some(if manager {
+                "Open Extensions"
+            } else {
+                "Open Extension"
+            }),
+        };
+    }
     if command.id.namespace() == "launcher-run" {
         return Presentation {
             glyph: Icon::Terminal,

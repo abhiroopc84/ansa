@@ -12,6 +12,8 @@ use rune::CloseResponse;
 mod app;
 mod daily;
 mod demo;
+mod extensions;
+mod extensions_remote;
 mod features;
 mod home;
 mod hotkeys;

@@ -24,6 +24,7 @@ use rune::{TextEdit, Tx};
 
 use crate::Launcher;
 use crate::daily;
+use crate::extensions::ExtensionMode;
 use crate::link_preview::{LinkMetadata, LinkStage};
 use crate::setup::SetupState;
 use crate::views::clipboard::{
@@ -52,6 +53,7 @@ pub(crate) enum FeatureKind {
     Snippets,
     Scripts,
     Windows,
+    Extensions,
 }
 
 impl FeatureKind {
@@ -61,6 +63,7 @@ impl FeatureKind {
             Self::Snippets => "snippets",
             Self::Scripts => "scripts",
             Self::Windows => "windows",
+            Self::Extensions => "extensions",
         }
     }
 
@@ -71,6 +74,7 @@ impl FeatureKind {
             Self::Scripts => "Search scripts…",
             Self::Windows if catalog => "Search window layouts…",
             Self::Windows => "Search open windows…",
+            Self::Extensions => "Search extensions…",
         }
     }
 }
@@ -119,6 +123,7 @@ pub(crate) enum FeatureMode {
     Snippets(SnippetMode),
     Scripts(ScriptsMode),
     Windows(WindowMode),
+    Extensions(ExtensionMode),
 }
 
 impl FeatureMode {
@@ -128,6 +133,7 @@ impl FeatureMode {
             Self::Snippets(_) => FeatureKind::Snippets,
             Self::Scripts(_) => FeatureKind::Scripts,
             Self::Windows(_) => FeatureKind::Windows,
+            Self::Extensions(_) => FeatureKind::Extensions,
         }
     }
 
@@ -146,6 +152,7 @@ impl FeatureMode {
                 };
                 mode.apply_query(filter);
             }
+            Self::Extensions(mode) => mode.query = query.to_owned(),
         }
     }
 
@@ -155,6 +162,7 @@ impl FeatureMode {
             Self::Snippets(mode) => mode.select(delta),
             Self::Scripts(mode) => mode.select(delta),
             Self::Windows(mode) => mode.select(delta),
+            Self::Extensions(mode) => mode.select(delta),
         }
     }
 
@@ -164,6 +172,17 @@ impl FeatureMode {
             Self::Snippets(mode) => mode.select_index(index),
             Self::Scripts(mode) => mode.select_index(index),
             Self::Windows(mode) => mode.select_index(index),
+            Self::Extensions(mode) => mode.select_index(index),
+        }
+    }
+
+    pub(crate) fn row_count(&self) -> usize {
+        match self {
+            Self::Clipboard(mode) => mode.visible_len(),
+            Self::Snippets(mode) => mode.rows().len(),
+            Self::Scripts(mode) => mode.visible_indices().len(),
+            Self::Windows(mode) => mode.rows().len(),
+            Self::Extensions(mode) => mode.row_count,
         }
     }
 }
@@ -457,6 +476,8 @@ pub(crate) struct LocalFeatures {
     pub(crate) form: Option<FeatureForm>,
     pub(crate) form_menu: Option<usize>,
     pub(crate) runner: ScriptRunner,
+    pub(crate) extension_runner: ScriptRunner,
+    pub(crate) last_extension_poll: Instant,
     pub(crate) active_run: Option<(RunId, String)>,
     pub(crate) active_script_id: Option<String>,
     pub(crate) windows_fixture: Option<Vec<(WindowInfo, Option<String>)>>,
@@ -502,6 +523,8 @@ impl Default for LocalFeatures {
             form: None,
             form_menu: None,
             runner: ScriptRunner::new(),
+            extension_runner: ScriptRunner::new(),
+            last_extension_poll: Instant::now(),
             active_run: None,
             active_script_id: None,
             windows_fixture: None,
@@ -840,6 +863,13 @@ impl Launcher {
             self.registry
                 .register_provider(ansa_alpha::window_provider(&windows));
         }
+        let extension_commands = self.extensions.commands();
+        self.registry
+            .register_provider(ansa_alpha::FeatureCommandProvider::new(
+                ansa_extensions::EXTENSION_PROVIDER_NAME,
+                ansa_extensions::EXTENSION_PROVIDER_PRIORITY,
+                extension_commands,
+            ));
     }
 
     /// Applies the provider results for the current query token. The engine's
@@ -942,6 +972,10 @@ impl Launcher {
             }
             return false;
         }
+        if let Some(entry) = self.extension_entry(&self.query.text) {
+            self.open_extension_entry(entry, tx);
+            return true;
+        }
         let catalog = is_window_catalog(&self.query.text);
         let Some((kind, rest)) = feature_prefix(&self.query.text) else {
             if self.local.mode.take().is_some() {
@@ -973,6 +1007,8 @@ impl Launcher {
         }
         if kind == FeatureKind::Clipboard {
             self.refresh_clipboard_rows(&rest);
+        } else if kind == FeatureKind::Extensions {
+            self.refresh_extension_mode(rest.clone());
         } else if let Some(mode) = self.local.mode.as_mut() {
             mode.set_query(&rest);
         }
@@ -981,8 +1017,18 @@ impl Launcher {
     }
 
     pub(crate) fn leave_feature_mode(&mut self) {
-        if let Some(FeatureMode::Scripts(mode)) = self.local.mode.take() {
-            self.local.parked_scripts = Some(mode);
+        match self.local.mode.take() {
+            Some(FeatureMode::Scripts(mode)) => self.local.parked_scripts = Some(mode),
+            Some(FeatureMode::Extensions(mode)) => {
+                if let Some(active) = mode.active_run {
+                    let _ = self
+                        .local
+                        .extension_runner
+                        .cancel(ansa_scripts::RunId::from(active.run_id));
+                }
+                while self.local.extension_runner.try_recv().is_some() {}
+            }
+            Some(_) | None => {}
         }
         self.local.form = None;
         self.local.feature_menu = None;
@@ -1046,6 +1092,9 @@ impl Launcher {
                 }
                 FeatureMode::Windows(mode)
             }
+            FeatureKind::Extensions => {
+                FeatureMode::Extensions(ExtensionMode::manager(String::new()))
+            }
         }
     }
 
@@ -1061,6 +1110,13 @@ impl Launcher {
         let kind = mode.kind();
         if kind == FeatureKind::Clipboard {
             self.refresh_clipboard_rows(&query);
+        } else if kind == FeatureKind::Extensions {
+            self.refresh_extension_mode(query);
+            if let Some(FeatureMode::Extensions(extension)) = self.local.mode.as_mut()
+                && extension.is_manager()
+            {
+                extension.selected = 0;
+            }
         } else {
             mode.set_query(&query);
         }
@@ -1068,6 +1124,11 @@ impl Launcher {
 
     pub(crate) fn feature_navigate(&mut self, delta: i32) {
         if let Some(mode) = self.local.mode.as_mut() {
+            if let FeatureMode::Extensions(extension) = mode
+                && !extension.is_running()
+            {
+                extension.console.clear();
+            }
             mode.select(delta);
         }
         if self.active_feature_kind() == Some(FeatureKind::Clipboard) {
@@ -1077,6 +1138,11 @@ impl Launcher {
 
     pub(crate) fn select_feature_row(&mut self, index: usize) {
         if let Some(mode) = self.local.mode.as_mut() {
+            if let FeatureMode::Extensions(extension) = mode
+                && !extension.is_running()
+            {
+                extension.console.clear();
+            }
             mode.select_index(index);
         }
         if self.active_feature_kind() == Some(FeatureKind::Clipboard) {
@@ -1369,6 +1435,8 @@ impl Launcher {
         self.emoji_query = None;
         if kind == FeatureKind::Clipboard {
             self.refresh_clipboard_rows(query);
+        } else if kind == FeatureKind::Extensions {
+            self.refresh_extension_mode(query.to_owned());
         } else if let Some(mode) = self.local.mode.as_mut() {
             mode.set_query(query);
         }
@@ -1400,6 +1468,8 @@ impl Launcher {
         self.status = format!("{} · {}", kind.prefix(), kind.placeholder(catalog));
         if kind == FeatureKind::Clipboard {
             self.refresh_clipboard_rows(query);
+        } else if kind == FeatureKind::Extensions {
+            self.refresh_extension_mode(query.to_owned());
         } else if let Some(mode) = self.local.mode.as_mut() {
             mode.set_query(query);
         }
@@ -2828,6 +2898,13 @@ impl Launcher {
     }
 
     pub(crate) fn execute_root_command(&mut self, command: &Command, tx: &mut Tx) {
+        if command.id.namespace() == ansa_extensions::EXTENSION_NAMESPACE {
+            let id = command.id.local().to_owned();
+            self.open_extension_command(&id, tx);
+            self.record_use(&command.id);
+            self.sync_window_height(tx);
+            return;
+        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if command.id.namespace() == "window" {
             let id = command.id.local().to_owned();

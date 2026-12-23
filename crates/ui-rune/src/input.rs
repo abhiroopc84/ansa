@@ -371,6 +371,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                     Some(FeatureKind::Snippets) => s.activate_snippets(tx),
                     Some(FeatureKind::Scripts) => s.activate_scripts(tx),
                     Some(FeatureKind::Windows) => s.activate_window_row(tx),
+                    Some(FeatureKind::Extensions) => s.activate_extension(tx),
                     None => {}
                 }
                 return true;
@@ -462,6 +463,14 @@ fn reveal_feature_selection(s: &Launcher, tx: &mut Tx) {
         Some(crate::features::FeatureMode::Windows(mode)) => mode
             .selected()
             .map(|row| format!("window-row-{}-{}", row.id, mode.selected_index())),
+        Some(crate::features::FeatureMode::Extensions(mode)) => match &mode.view {
+            crate::extensions::ExtensionView::Manager => {
+                Some(format!("extension-row-{}", mode.selected))
+            }
+            crate::extensions::ExtensionView::Detail { .. } => {
+                Some(format!("extension-result-{}", mode.selected))
+            }
+        },
         None => None,
     };
     if let Some(key) = key {
@@ -524,12 +533,7 @@ fn navigate_edge(s: &mut Launcher, first: bool, tx: &mut Tx) {
         return;
     }
     if let Some(mode) = s.local.mode.as_mut() {
-        let len = match mode {
-            crate::features::FeatureMode::Clipboard(mode) => mode.visible_len(),
-            crate::features::FeatureMode::Snippets(mode) => mode.rows().len(),
-            crate::features::FeatureMode::Scripts(mode) => mode.visible_indices().len(),
-            crate::features::FeatureMode::Windows(mode) => mode.rows().len(),
-        };
+        let len = mode.row_count();
         if len > 0 {
             mode.select_index(if first { 0 } else { len - 1 });
             if s.active_feature_kind() == Some(FeatureKind::Clipboard) {
@@ -574,6 +578,7 @@ pub(crate) fn activate(s: &mut Launcher, tx: &mut Tx) {
             Some(FeatureKind::Snippets) => s.activate_snippets(tx),
             Some(FeatureKind::Scripts) => s.activate_scripts(tx),
             Some(FeatureKind::Windows) => s.activate_window_row(tx),
+            Some(FeatureKind::Extensions) => s.activate_extension(tx),
             None => {}
         }
         return;
@@ -789,6 +794,69 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                 entries.push(ActionEntry::new(ActionId::Primary, "Run Command"));
             }
         }
+        FeatureKind::Extensions => {
+            let mode = match s.local.mode.as_ref()? {
+                crate::features::FeatureMode::Extensions(mode) => mode,
+                _ => return None,
+            };
+            match &mode.view {
+                crate::extensions::ExtensionView::Manager => {
+                    let extension = s.selected_manager_extension()?;
+                    entries.push(ActionEntry::new(
+                        ActionId::Primary,
+                        if extension.enabled {
+                            "Open Extension"
+                        } else {
+                            "Enable Extension"
+                        },
+                    ));
+                    entries.push(ActionEntry::new(
+                        ActionId::ToggleExtension,
+                        if extension.enabled {
+                            "Disable Extension"
+                        } else {
+                            "Enable Extension"
+                        },
+                    ));
+                    entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy Extension ID"));
+                }
+                crate::extensions::ExtensionView::Detail { .. } => {
+                    if mode.is_running() {
+                        entries.push(ActionEntry::new(ActionId::Primary, "Cancel Run"));
+                    } else {
+                        let result = mode.selected_result()?;
+                        entries.push(ActionEntry::new(
+                            ActionId::Primary,
+                            result.action.primary_label(),
+                        ));
+                        entries.push(ActionEntry::new(
+                            ActionId::CopyTarget,
+                            if matches!(result.action, ansa_extensions::ExtensionAction::Run { .. })
+                            {
+                                "Copy Command"
+                            } else {
+                                "Copy Target"
+                            },
+                        ));
+                        for (index, secondary) in result
+                            .secondary_actions
+                            .iter()
+                            .take(usize::from(u8::MAX) + 1)
+                            .enumerate()
+                        {
+                            entries.push(ActionEntry::new(
+                                ActionId::ExtensionAction(index as u8),
+                                secondary.label.clone(),
+                            ));
+                        }
+                    }
+                    entries.push(ActionEntry::new(
+                        ActionId::ToggleExtension,
+                        "Disable Extension",
+                    ));
+                }
+            }
+        }
     }
     if entries.is_empty() {
         return None;
@@ -980,6 +1048,19 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                         s.snippet_action(&id, false, tx);
                     }
                 }
+                Some(FeatureKind::Extensions) => {
+                    if let Some(value) = s.extension_copy_value() {
+                        match s.copy_text(&value) {
+                            Ok(()) => {
+                                s.status = format!(
+                                    "Copied {}",
+                                    ansa_extensions::truncate_chars(&value, 60)
+                                );
+                            }
+                            Err(error) => s.status = format!("Copy failed: {error}"),
+                        }
+                    }
+                }
                 _ => copy_target(s),
             }
         }
@@ -1060,7 +1141,19 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
         }
         Some(ActionId::CancelRun) => {
             s.panel = None;
-            s.cancel_active_script();
+            if s.active_feature_kind() == Some(FeatureKind::Extensions) {
+                s.cancel_extension_run();
+            } else {
+                s.cancel_active_script();
+            }
+        }
+        Some(ActionId::ToggleExtension) => {
+            s.panel = None;
+            s.toggle_selected_extension(tx);
+        }
+        Some(ActionId::ExtensionAction(index)) => {
+            s.panel = None;
+            s.execute_extension_secondary(index as usize);
         }
         Some(ActionId::ConfigureWindowCommand) => {
             s.panel = None;

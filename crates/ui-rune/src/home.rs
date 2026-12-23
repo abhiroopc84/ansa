@@ -95,8 +95,10 @@ pub(crate) fn favoriteable(command: &Command) -> bool {
             CommandKind::Application { .. }
                 | CommandKind::Quicklink { .. }
                 | CommandKind::Builtin(_)
-        ) || matches!(command.id.namespace(), "snippet" | "script" | "window")
-            || command.id.as_str() == ansa_alpha::CLIPBOARD_MANAGE_COMMAND_ID)
+        ) || matches!(
+            command.id.namespace(),
+            "snippet" | "script" | "window" | "extension"
+        ) || command.id.as_str() == ansa_alpha::CLIPBOARD_MANAGE_COMMAND_ID)
 }
 
 pub(crate) fn current_hour() -> u64 {
@@ -186,6 +188,7 @@ pub(crate) fn assemble_home(
             ansa_alpha::SNIPPET_MANAGE_COMMAND_ID,
             ansa_alpha::SCRIPT_MANAGE_COMMAND_ID,
             ansa_alpha::WINDOW_CATALOG_COMMAND_ID,
+            ansa_extensions::EXTENSION_MANAGE_COMMAND_ID,
             "ansa:settings",
             "builtin:settings",
             "ansa:about",
