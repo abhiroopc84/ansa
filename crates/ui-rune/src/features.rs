@@ -2661,12 +2661,7 @@ impl Launcher {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn unix_window_action_entries(&self) -> Vec<(&'static str, &'static str)> {
         let mut entries = Vec::new();
-        let has = |id: &str| {
-            self.local
-                .unix_window_commands
-                .iter()
-                .any(|command| *command == id)
-        };
+        let has = |id: &str| self.local.unix_window_commands.contains(&id);
         if has("move-to-workspace") {
             entries.push(("move-to-workspace", "Move Window to Workspace"));
         }
@@ -2751,12 +2746,7 @@ impl Launcher {
             };
             let row_target =
                 window_target.and_then(|(id, pid)| capture_x11_window(id, pid).ok().flatten());
-            if self
-                .local
-                .unix_window_commands
-                .iter()
-                .any(|command| *command == id)
-            {
+            if self.local.unix_window_commands.contains(&id) {
                 match id {
                     "switch-workspace" => {
                         self.open_x11_workspace_picker(false, tx);
@@ -2793,11 +2783,7 @@ impl Launcher {
                 self.open_window_editor(crate::window_editor::EditorKind::Settings, tx);
                 return;
             }
-            if self
-                .local
-                .unix_window_commands
-                .iter()
-                .any(|command| *command == id)
+            if self.local.unix_window_commands.contains(&id)
                 && let Some(operation) = self.window.settings.operation(id)
             {
                 let target = row_target.or_else(|| self.local.x11_placement_target.clone());
