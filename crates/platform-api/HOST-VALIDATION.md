@@ -30,7 +30,7 @@ not exercise a native keyboard, window manager, display server, or power event.
   to contain the same path, stable ID and token before recheck/launch. An old
   row therefore cannot launch a replacement that rediscovery found at the same
   path and ID. `launch_or_switch_identified(path, id)` remains only for
-  compatibility and is documented as current-snapshot-only; the GPUI launcher
+  compatibility and is documented as current-snapshot-only; the Rune launcher
   now retains the discovered entries for the rendered generation and uses the
   selected-entry API.
 - **Linux deduplication.** The catalog dedup key now includes the invoked
@@ -105,7 +105,7 @@ not exercise a native keyboard, window manager, display server, or power event.
 | Backend | Implemented boundary | Limitation |
 |---|---|---|
 | macOS | Main-thread AppKit `NSWindow` order-in/order-out with visibility read-back; current pointer screen’s `NSScreen.visibleFrame` with fallback to window/main screen, work-area fit, full-frame read-back; AppKit key-window plus active-application focus observation. HIToolbox `RegisterEventHotKey` with exclusive registration and a single owned event handler. | Focus is a separate, bounded observation; an activation request does not prove focus. AppKit decides Spaces/fullscreen behavior. Global registration does not require an event tap, Input Monitoring or Accessibility permission; exclusive conflicts reported by Carbon are surfaced, but not all competing system or non-exclusive shortcuts are necessarily detected. Secure Event Input suppresses dispatch and reports degradation when queried. Letter/digit bindings denote ANSI physical positions; non-ANSI label translation is not implemented. |
-| Linux, X11 | Checked passive grabs on a dedicated local Unix-socket X11 client; a conflicting lock-mask variant aborts and disconnects the entire candidate. XKB detectable repeat, first press to summon, real release to re-arm. Optional EWMH/RandR physical-pixel monitor/work-area hint. | X11 GPUI 0.2.2 does not expose the launcher XID. Absolute placement is not verified; the hint is advisory only. The retained Linux window is not hidden. GPUI requests focus; the UI must check the actual window’s focus event/state, not just request completion. XKB and `:N[.screen]`/`unix:N[.screen]` are required for the shortcut; SSH/TCP display forwarding is not implemented. |
+| Linux, X11 | Checked passive grabs on a dedicated local Unix-socket X11 client; a conflicting lock-mask variant aborts and disconnects the entire candidate. XKB detectable repeat, first press to summon, real release to re-arm. Optional EWMH/RandR physical-pixel monitor/work-area hint. | The X11 host path does not expose the launcher XID. Absolute placement is not verified; the hint is advisory only. The retained Linux window is not hidden. The launcher requests focus; the UI must check the actual window’s focus event/state, not just request completion. XKB and `:N[.screen]`/`unix:N[.screen]` are required for the shortcut; SSH/TCP display forwarding is not implemented. |
 | Linux, Wayland (including XWayland `DISPLAY`) | Detects Wayland before X11. No passive global grabs, no unsupported call that masquerades as success, and no hidden launcher dependent on this route. | The GlobalShortcuts portal client and availability negotiation are **not implemented**, even if a portal exists. No absolute positioning or independently verified, portal-mediated focus path. |
 | Headless / other | Explicit unsupported shortcut/activation routes. | No attempt to simulate native events. |
 
@@ -126,8 +126,8 @@ instance, use the normal UI executable/entry after quitting Ansa. Binding a
 desktop shortcut to an executable is not a promise of reliable single-instance
 summon/activation: no such CLI-to-running-process protocol is supplied here.
 
-Theme observation belongs to GPUI’s native `Window::observe_window_appearance`
-subscription, owned by the UI. It is not a worker poll and this module does not
+Theme observation belongs to Rune's native window appearance subscription,
+owned by the UI. It is not a worker poll and this module does not
 claim that any compositor emits a notification. Test it on each accepted host.
 On X11 the server socket connect/setup/requests have a shared deadline; the
 event worker caps each drain and joins on drop. This does not put a timeout on
@@ -139,7 +139,7 @@ file and nonblocking callbacks.
 
 - Use `HostLifecycle::current()`. Keep visibility, `FocusOutcome` and
   `PositionOutcome` separate. AppKit operations take a fresh *borrowed*
-  `WindowHandle` during GPUI updates, not a handle stored in async work.
+  `WindowHandle` during Rune UI updates, not a handle stored in async work.
   Place on each summon rather than cache screen geometry; a denied placement
   does not prevent showing. Observe focus after a bounded interval. Before
   hiding, make sure the live hotkey is usable; leave the desktop route reachable
@@ -175,9 +175,9 @@ They are not native desktop acceptance.
 | Command | Result |
 |---|---|
 | `cargo test -p ansa-platform-api --locked --offline` | pass: 43 passed, 0 failed (doc-tests 0) |
-| `cargo test -p ansa-platform-api -p ansa-ui-gpui -p ansa-desktop --locked --offline` | pass: `ansa-platform-api` 43 passed, 0 failed; `ansa-ui-gpui` 30 passed, 0 failed; `ansa-desktop` 0 tests; doc-tests 0 |
-| `cargo clippy -p ansa-platform-api -p ansa-ui-gpui -p ansa-desktop --all-targets --locked --offline -- -D warnings` | pass, exit 0 |
-| `cargo fmt -p ansa-platform-api -p ansa-ui-gpui -p ansa-desktop -- --check` | pass, exit 0 |
+| `cargo test -p ansa-platform-api -p ansa-ui-rune -p ansa-desktop --locked --offline` | pass: `ansa-platform-api` 73 passed, 0 failed; `ansa-ui-rune` 54 passed, 0 failed; `ansa-desktop` 0 tests; platform-api doc-tests 1 passed |
+| `cargo clippy -p ansa-platform-api -p ansa-ui-rune -p ansa-desktop --all-targets --locked --offline -- -D warnings` | pass, exit 0 |
+| `cargo fmt -p ansa-platform-api -p ansa-ui-rune -p ansa-desktop -- --check` | pass, exit 0 |
 | `cargo check -p ansa-platform-api --target x86_64-apple-darwin --locked --offline --all-targets` | pass, exit 0 |
 | `cargo check -p ansa-platform-api --target x86_64-unknown-linux-gnu --locked --offline --all-targets` | pass, exit 0 |
 | `cargo clippy -p ansa-platform-api --target x86_64-apple-darwin --all-targets --locked --offline -- -D warnings` | pass, exit 0 |

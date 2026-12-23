@@ -444,19 +444,19 @@ Proven by automated tests on this Windows host:
 Commands run on this Windows host (2026-11-28, all exited 0):
 
 ```text
-cargo fmt -p ansa-clipboard -p ansa-platform-api -p ansa-platform-windows -p ansa-ui-gpui
+cargo fmt -p ansa-clipboard -p ansa-platform-api -p ansa-platform-windows -p ansa-ui-rune
 cargo test -p ansa-clipboard --locked --offline
   lib 111 passed, 2 ignored; public_api 5 passed; vault_modes 3 passed; doctest 1 passed
 cargo test -p ansa-platform-api --locked --offline
   45 passed + 1 doctest
 cargo check -p ansa-platform-windows --locked --offline
-cargo check -p ansa-ui-gpui --locked --offline
+cargo check -p ansa-ui-rune --locked --offline
 cargo clippy -p ansa-clipboard -p ansa-platform-api -p ansa-platform-windows \
   --all-targets --locked --offline -- -D warnings
 ```
 
 Additional focused runs: `cargo test -p ansa-platform-windows --lib` (138 passed,
-1 ignored) and `cargo test -p ansa-ui-gpui --lib views::clipboard` (4 passed).
+1 ignored) and `cargo test -p ansa-ui-rune --lib views::clipboard` (7 passed).
 The ignored tests are the existing Windows clipboard read probe, the new
 real-clipboard service search probe and the new real-clipboard write probe.
 

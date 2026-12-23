@@ -1,4 +1,4 @@
-//! Host window policy and observations. GPUI owns the launcher window, theme
+//! Host window policy and observations. Rune owns the launcher window, theme
 //! subscription, and run loop; this module never transfers a window to a worker.
 
 #[cfg(target_os = "macos")]
@@ -20,9 +20,9 @@ pub enum HostBackend {
     Other,
 }
 
-/// Preflight the protocol requirements of the pinned GPUI 0.3.0 renderer
-/// (`wl_seat` >= 5, `wl_output` >= 2 in `gpui_platform_linux` 0.3.0).
-/// An inherited, single-use WAYLAND_SOCKET is left for GPUI to consume.
+/// Preflight the protocol requirements of the pinned Rune renderer
+/// (`wl_seat` >= 5, `wl_output` >= 2 in the Rune Linux backend).
+/// An inherited, single-use WAYLAND_SOCKET is left for Rune to consume.
 #[cfg(target_os = "linux")]
 pub fn check_gpui_wayland() -> Result<(), String> {
     if std::env::var_os("WAYLAND_SOCKET").is_some_and(|fd| !fd.is_empty()) {
@@ -113,7 +113,7 @@ impl FocusOutcome {
 }
 
 /// Host geometry in one coordinate space; do not combine physical X11 pixels
-/// with GPUI logical pixels. macOS AppKit geometry is in logical points.
+/// with Rune logical pixels. macOS AppKit geometry is in logical points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorkArea {
     pub x: f64,
@@ -214,7 +214,7 @@ impl HostLifecycle {
         }
     }
 
-    /// Whether the pinned GPUI integration has a retained hide/show route.
+    /// Whether the Rune integration has a retained hide/show route.
     /// Hiding without a working summon route is never advised.
     pub const fn can_hide_retained(self) -> bool {
         matches!(
@@ -349,7 +349,7 @@ impl HostLifecycle {
     }
 
     /// Enables or disables AppKit's native window shadow. The launcher
-    /// disables it because the GPUI-rendered panel shadow is authoritative.
+    /// disables it because the Rune-rendered panel shadow is authoritative.
     #[cfg(target_os = "macos")]
     pub fn set_macos_native_shadow(
         self,

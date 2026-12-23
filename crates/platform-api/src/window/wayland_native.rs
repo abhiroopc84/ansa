@@ -188,7 +188,7 @@ pub(crate) fn check_gpui_protocols() -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     let globals = session.state.graphics_probe.unwrap_or_default();
     let mut missing = Vec::new();
-    // GPUI binds compositor 3..=6, xdg_wm_base 2..=5 and shm v1.
+    // Rune binds compositor 3..=6, xdg_wm_base 2..=5 and shm v1.
     // It also binds every seat/output and requires at least one seat.
     for (name, minimum) in [
         ("wl_compositor", 3),
