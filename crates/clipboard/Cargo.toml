@@ -21,7 +21,7 @@ sha2 = "0.10.9"
 
 [target.'cfg(windows)'.dependencies]
 async-channel = "=2.5.0"
-windows = { version = "=0.61.3", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Packaging_Appx", "Win32_System_DataExchange", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.61.3", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage", "Storage_Streams", "Data_Pdf", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Packaging_Appx", "Win32_System_DataExchange", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "tiff"] }

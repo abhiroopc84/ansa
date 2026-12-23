@@ -1,11 +1,13 @@
 //! Local OCR and PDF text extraction.
 //!
-//! OCR is optional and offline. The built-in PDF text extractor decodes
-//! uncompressed and Flate-compressed content streams; when a local Poppler
-//! tool is installed the backend can fall back to `pdftotext`, and scanned
-//! pages can be rasterized with `pdftoppm` and passed to `tesseract`. Image OCR
-//! uses the local `tesseract` executable only. Missing tools are reported as
-//! explicitly unavailable, never as success.
+//! OCR is optional and offline. On Windows 10/11 image OCR and scanned-PDF
+//! raster OCR use the built-in `Windows.Media.Ocr` / `Windows.Data.Pdf` engines
+//! when a language pack is installed. Elsewhere (and as a fallback) image OCR
+//! uses the local `tesseract` executable. The built-in PDF text extractor
+//! decodes uncompressed and Flate-compressed content streams; when local
+//! Poppler tools are installed the backend can fall back to `pdftotext`, and
+//! scanned pages can be rasterized with `pdftoppm` and passed to `tesseract`.
+//! Missing tools are reported as explicitly unavailable, never as success.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -229,6 +231,27 @@ impl OcrBackend for LocalOcrBackend {
         if image.len() > MAX_OCR_BYTES {
             return Err(OcrError::TooLarge { bytes: image.len() });
         }
+        #[cfg(windows)]
+        {
+            match windows_ocr::recognize_png(image) {
+                Ok(text) => {
+                    return Ok(OcrOutput {
+                        text: bound_text(text),
+                        pages_processed: 1,
+                        source_bytes: image.len(),
+                    });
+                }
+                Err(OcrError::Unavailable(_)) => {
+                    // Fall back to tesseract when the OS OCR language pack is
+                    // missing, but not when the local tesseract is also absent.
+                }
+                Err(error) => {
+                    if resolve_tool("tesseract").is_none() {
+                        return Err(error);
+                    }
+                }
+            }
+        }
         let temp = TempDir::new()?;
         let image_path = temp.path().join("input.png");
         write_private(&image_path, image)?;
@@ -254,6 +277,25 @@ impl OcrBackend for LocalOcrBackend {
                 pages_processed: builtin.pages_processed,
                 source_bytes: pdf.len(),
             });
+        }
+        // Windows OS OCR can rasterize PDF pages without Poppler or Tesseract.
+        #[cfg(windows)]
+        {
+            match windows_ocr::recognize_pdf(pdf) {
+                Ok((text, pages)) => {
+                    return Ok(OcrOutput {
+                        text: bound_text(text),
+                        pages_processed: pages.max(builtin.pages_processed.max(1)),
+                        source_bytes: pdf.len(),
+                    });
+                }
+                Err(OcrError::Unavailable(_)) => {}
+                Err(error) => {
+                    if resolve_tool("pdftotext").is_none() && resolve_tool("tesseract").is_none() {
+                        return Err(error);
+                    }
+                }
+            }
         }
         // Fallback 1: local pdftotext (handles compressed/xref streams).
         if let Some(text) = try_pdftotext(pdf)?
@@ -480,25 +522,29 @@ pub struct OcrAvailability {
     pub pdftoppm: Option<std::path::PathBuf>,
     /// Built-in PDF text extraction is always compiled in.
     pub builtin_pdf_text: bool,
+    /// Built-in OS OCR engine is available (Windows 10/11 `Windows.Media.Ocr`).
+    pub system_ocr: bool,
 }
 
 impl OcrAvailability {
     /// Image OCR can run locally.
     #[must_use]
     pub fn image_ocr_available(&self) -> bool {
-        self.tesseract.is_some()
+        self.system_ocr || self.tesseract.is_some()
     }
 
     /// Scanned-PDF raster OCR can run locally.
     #[must_use]
     pub fn pdf_raster_ocr_available(&self) -> bool {
-        self.tesseract.is_some() && self.pdftoppm.is_some()
+        self.system_ocr || (self.tesseract.is_some() && self.pdftoppm.is_some())
     }
 
     /// Concise Settings status line.
     #[must_use]
     pub fn summary(&self) -> String {
-        let tesseract = if self.tesseract.is_some() {
+        let engine = if self.system_ocr {
+            "Windows OCR: available".to_owned()
+        } else if self.tesseract.is_some() {
             "Tesseract: available".to_owned()
         } else {
             "Tesseract: not found (install locally or add it to PATH)".to_owned()
@@ -513,7 +559,7 @@ impl OcrAvailability {
         } else {
             "PDF OCR: unavailable (needs pdftoppm + Tesseract)"
         };
-        format!("{tesseract} · {pdf_text} · {pdf_ocr}")
+        format!("{engine} · {pdf_text} · {pdf_ocr}")
     }
 }
 
@@ -526,13 +572,26 @@ pub fn ocr_availability() -> OcrAvailability {
         pdftotext: resolve_tool("pdftotext"),
         pdftoppm: resolve_tool("pdftoppm"),
         builtin_pdf_text: true,
+        system_ocr: system_ocr_available(),
     }
 }
 
-/// Whether a local OCR executable is available.
+/// Whether a local OCR engine is available.
 #[must_use]
 pub fn local_ocr_available() -> bool {
-    resolve_tool("tesseract").is_some()
+    system_ocr_available() || resolve_tool("tesseract").is_some()
+}
+
+fn system_ocr_available() -> bool {
+    #[cfg(windows)]
+    {
+        static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *AVAILABLE.get_or_init(windows_ocr::available)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 fn resolve_tool(name: &str) -> Option<PathBuf> {
@@ -1087,6 +1146,168 @@ fn decode_pdf_text_bytes(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
+#[cfg(windows)]
+mod windows_ocr {
+    use super::{MAX_OCR_PAGES, MAX_OCR_TEXT_CHARS, OcrError, TempDir, write_private};
+    use windows::Data::Pdf::PdfDocument;
+    use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat};
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Storage::StorageFile;
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
+    use windows::core::HSTRING;
+
+    pub(super) fn available() -> bool {
+        create_engine().is_ok()
+    }
+
+    fn create_engine() -> Result<OcrEngine, OcrError> {
+        OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| {
+            OcrError::Unavailable(
+                "the Windows OCR language pack is not installed; add the language in Windows Settings"
+                    .into(),
+            )
+        })
+    }
+
+    fn win_error(context: &'static str) -> impl FnOnce(windows::core::Error) -> OcrError {
+        move |error| OcrError::EngineFailed(format!("{context}: {}", error.message()))
+    }
+
+    fn write_stream(bytes: &[u8]) -> Result<InMemoryRandomAccessStream, OcrError> {
+        let stream =
+            InMemoryRandomAccessStream::new().map_err(win_error("create memory stream"))?;
+        let writer =
+            DataWriter::CreateDataWriter(&stream).map_err(win_error("create image data writer"))?;
+        writer
+            .WriteBytes(bytes)
+            .map_err(win_error("stage image bytes"))?;
+        writer
+            .StoreAsync()
+            .map_err(win_error("store image bytes"))?
+            .get()
+            .map_err(win_error("store image bytes"))?;
+        writer
+            .FlushAsync()
+            .map_err(win_error("flush image bytes"))?
+            .get()
+            .map_err(win_error("flush image bytes"))?;
+        writer
+            .DetachStream()
+            .map_err(win_error("detach image stream"))?;
+        stream.Seek(0).map_err(win_error("rewind image stream"))?;
+        Ok(stream)
+    }
+
+    fn recognize_stream(
+        stream: &InMemoryRandomAccessStream,
+        engine: &OcrEngine,
+    ) -> Result<String, OcrError> {
+        let decoder = BitmapDecoder::CreateAsync(stream)
+            .map_err(win_error("decode OCR image"))?
+            .get()
+            .map_err(win_error("decode OCR image"))?;
+        let bitmap = decoder
+            .GetSoftwareBitmapConvertedAsync(
+                BitmapPixelFormat::Bgra8,
+                BitmapAlphaMode::Premultiplied,
+            )
+            .map_err(win_error("convert OCR image"))?
+            .get()
+            .map_err(win_error("convert OCR image"))?;
+        let result = engine
+            .RecognizeAsync(&bitmap)
+            .map_err(win_error("run Windows OCR"))?
+            .get()
+            .map_err(win_error("run Windows OCR"))?;
+        let text = result
+            .Text()
+            .map_err(win_error("read OCR text"))?
+            .to_string_lossy();
+        Ok(text)
+    }
+
+    pub(super) fn recognize_png(image: &[u8]) -> Result<String, OcrError> {
+        let engine = create_engine()?;
+        let decoded = image::load_from_memory(image)
+            .map_err(|_| OcrError::Corrupt("image could not be decoded for OCR"))?;
+        let max_dimension = OcrEngine::MaxImageDimension().unwrap_or(4096).max(1);
+        let (width, height) = (decoded.width(), decoded.height());
+        let bytes;
+        let slice: &[u8] = if width > max_dimension || height > max_dimension {
+            let scale = f64::from(max_dimension) / f64::from(width.max(height));
+            let target_w = (f64::from(width) * scale).round().max(1.0) as u32;
+            let target_h = (f64::from(height) * scale).round().max(1.0) as u32;
+            let resized =
+                decoded.resize_exact(target_w, target_h, image::imageops::FilterType::Triangle);
+            let mut encoded = Vec::new();
+            resized
+                .write_to(
+                    &mut std::io::Cursor::new(&mut encoded),
+                    image::ImageFormat::Png,
+                )
+                .map_err(|_| OcrError::Corrupt("image could not be prepared for OCR"))?;
+            bytes = encoded;
+            &bytes
+        } else {
+            image
+        };
+        let stream = write_stream(slice)?;
+        recognize_stream(&stream, &engine)
+    }
+
+    pub(super) fn recognize_pdf(pdf: &[u8]) -> Result<(String, usize), OcrError> {
+        let engine = create_engine()?;
+        let temp = TempDir::new()?;
+        let path = temp.path().join("input.pdf");
+        write_private(&path, pdf)?;
+        let path_wide = HSTRING::from(path.to_string_lossy().as_ref());
+        let file = StorageFile::GetFileFromPathAsync(&path_wide)
+            .map_err(win_error("open PDF file"))?
+            .get()
+            .map_err(win_error("open PDF file"))?;
+        let document = PdfDocument::LoadFromFileAsync(&file)
+            .map_err(win_error("load PDF document"))?
+            .get()
+            .map_err(win_error("load PDF document"))?;
+        let page_count = document
+            .PageCount()
+            .map_err(win_error("count PDF pages"))?
+            .min(MAX_OCR_PAGES as u32);
+        let mut text = String::new();
+        let mut processed = 0usize;
+        for index in 0..page_count {
+            let page = document
+                .GetPage(index)
+                .map_err(win_error("read PDF page"))?;
+            let stream =
+                InMemoryRandomAccessStream::new().map_err(win_error("create PDF page stream"))?;
+            page.RenderToStreamAsync(&stream)
+                .map_err(win_error("render PDF page"))?
+                .get()
+                .map_err(win_error("render PDF page"))?;
+            stream.Seek(0).map_err(win_error("rewind PDF page"))?;
+            let page_text = recognize_stream(&stream, &engine)?;
+            let _ = page.Close();
+            processed += 1;
+            if !page_text.trim().is_empty() {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&page_text);
+            }
+            if text.chars().count() >= MAX_OCR_TEXT_CHARS {
+                break;
+            }
+        }
+        if text.trim().is_empty() {
+            return Err(OcrError::EngineFailed(
+                "no text was extracted from the PDF".into(),
+            ));
+        }
+        Ok((text, processed))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1165,6 +1386,7 @@ mod tests {
             pdftotext: None,
             pdftoppm: None,
             builtin_pdf_text: true,
+            system_ocr: false,
         };
         assert!(!missing.image_ocr_available());
         assert!(!missing.pdf_raster_ocr_available());
@@ -1177,6 +1399,7 @@ mod tests {
             pdftotext: Some(PathBuf::from("pdftotext")),
             pdftoppm: Some(PathBuf::from("pdftoppm")),
             builtin_pdf_text: true,
+            system_ocr: false,
         };
         assert!(present.image_ocr_available());
         assert!(present.pdf_raster_ocr_available());
@@ -1204,7 +1427,7 @@ mod tests {
 
     #[test]
     fn missing_tesseract_is_reported_as_unavailable() {
-        if resolve_tool("tesseract").is_some() {
+        if local_ocr_available() {
             return;
         }
         let error = LocalOcrBackend::new()
