@@ -1,0 +1,510 @@
+//! Settings window state, hotkey recorder and preference actions.
+
+use ansa_platform_api::host_lifecycle::HostBackend;
+use ansa_platform_api::hotkey::{HotkeyBinding, HotkeyStatus};
+use ansa_storage::{SettingKey, SettingValue};
+use rune::{Key, KeyEvent, SharedWindowSpec, Titlebar, Tx, WindowOptions};
+
+use crate::Launcher;
+use crate::home::PreferenceControl;
+use crate::hotkeys::ShortcutKind;
+use crate::views::settings::settings_view;
+
+pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 8] = [
+    ("General", "general"),
+    ("Clipboard", "clipboard"),
+    ("Appearance", "appearance"),
+    ("Home", "home"),
+    ("Quick bar", "quick-bar"),
+    ("Behavior", "behavior"),
+    ("Integration", "integration"),
+    ("Maintenance", "maintenance"),
+];
+
+pub(crate) const SETTINGS_WINDOW_WIDTH: f32 = 920.0;
+pub(crate) const SETTINGS_WINDOW_HEIGHT: f32 = 620.0;
+pub(crate) const SETTINGS_MIN_WIDTH: f32 = 680.0;
+pub(crate) const SETTINGS_MIN_HEIGHT: f32 = 440.0;
+pub(crate) const SETTINGS_TITLEBAR_HEIGHT: f32 = 40.0;
+pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 208.0;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SettingsSummary {
+    pub(crate) applications: String,
+    pub(crate) summon: String,
+    pub(crate) appearance: String,
+    pub(crate) vault: String,
+    pub(crate) storage: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct HotkeyEditor {
+    pub(crate) target: ShortcutKind,
+    pub(crate) recording: bool,
+    pub(crate) draft: String,
+    pub(crate) binding: Option<HotkeyBinding>,
+    pub(crate) message: Option<String>,
+    pub(crate) valid: bool,
+    pub(crate) modifier_preview: u8,
+    pub(crate) modifiers_captured: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SettingsState {
+    pub(crate) section: usize,
+    pub(crate) focus: usize,
+    pub(crate) hotkey: Option<HotkeyEditor>,
+    pub(crate) scroll_initialized: bool,
+}
+
+impl SettingsState {
+    pub(crate) fn reset_open(&mut self) {
+        self.hotkey = None;
+        self.focus = 0;
+        self.scroll_initialized = false;
+        crate::recorder::stop();
+    }
+}
+
+pub(crate) fn settings_spec() -> SharedWindowSpec<Launcher> {
+    let options = WindowOptions::default()
+        .visible(false)
+        .resizable(true)
+        .min_size((SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT));
+    let titlebar = if cfg!(target_os = "windows") {
+        Titlebar::new(SETTINGS_TITLEBAR_HEIGHT).controls(false)
+    } else {
+        Titlebar::new(SETTINGS_TITLEBAR_HEIGHT)
+    };
+    SharedWindowSpec::new(
+        "settings",
+        "ansa settings",
+        (SETTINGS_WINDOW_WIDTH, SETTINGS_WINDOW_HEIGHT),
+        settings_view,
+    )
+    .options(options)
+    .titlebar(titlebar)
+    .centered()
+    .keep_running()
+    .on_key(settings_on_key)
+    .on_key_capture(settings_on_key_capture)
+    .poll(|s: &mut Launcher, _now: f64, _tx: &mut Tx| s.poll_hotkey_recorder())
+    .on_close(settings_on_close)
+}
+
+fn settings_on_close(s: &mut Launcher, tx: &mut Tx) {
+    s.on_settings_closed();
+    if s.setup.is_none() && s.local.mode.is_none() && s.local.form.is_none() {
+        s.query.focused = true;
+        tx.focus_when_shown("search", false);
+    }
+}
+
+fn settings_on_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.settings.hotkey.is_some() {
+        return settings_hotkey_key(s, ev, tx);
+    }
+    match &ev.key {
+        Key::Escape => {
+            if s.settings.hotkey.is_some() {
+                s.close_hotkey_editor();
+            } else {
+                tx.close_window();
+            }
+            true
+        }
+        Key::Down => {
+            let len = SETTINGS_SECTIONS.len();
+            s.settings.section = (s.settings.section + 1) % len;
+            true
+        }
+        Key::Up => {
+            let len = SETTINGS_SECTIONS.len();
+            s.settings.section = (s.settings.section + len - 1) % len;
+            true
+        }
+        _ => false,
+    }
+}
+
+fn settings_on_key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.settings.hotkey.is_some() {
+        #[cfg(not(windows))]
+        {
+            return settings_hotkey_key(s, ev, tx);
+        }
+        #[cfg(windows)]
+        {
+            let _ = (ev, tx);
+            return false;
+        }
+    }
+    false
+}
+
+fn settings_hotkey_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(editor) = s.settings.hotkey.as_ref() else {
+        return false;
+    };
+    if ev.key == Key::Escape {
+        s.close_hotkey_editor();
+        return true;
+    }
+    if ev.key == Key::Enter {
+        s.confirm_hotkey_editor();
+        return true;
+    }
+    if !editor.recording {
+        return false;
+    }
+    if let Key::Modifier { .. } = ev.key {
+        return true;
+    }
+    let Some(chord) = chord_from_key_event(ev) else {
+        if let Some(editor) = s.settings.hotkey.as_mut() {
+            editor.message = Some("Press at least one modifier and a key combination.".to_owned());
+        }
+        return true;
+    };
+    s.set_hotkey_draft(&chord);
+    let _ = tx;
+    true
+}
+
+pub(crate) fn chord_from_key_event(ev: &KeyEvent) -> Option<String> {
+    let mut parts = Vec::new();
+    let mac = cfg!(target_os = "macos");
+    if ev.mods.ctrl || (ev.mods.cmd && !mac) {
+        parts.push("Ctrl".to_owned());
+    }
+    if ev.mods.alt {
+        parts.push("Alt".to_owned());
+    }
+    if ev.mods.shift {
+        parts.push("Shift".to_owned());
+    }
+    if ev.mods.logo || (ev.mods.cmd && mac) {
+        parts.push("Super".to_owned());
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let key = match &ev.key {
+        Key::Text(text) if text.chars().count() == 1 => text.to_ascii_uppercase(),
+        Key::Command(ch) => ch.to_ascii_uppercase().to_string(),
+        Key::Function(n) => format!("F{n}"),
+        Key::Enter => "Enter".to_owned(),
+        Key::Tab => "Tab".to_owned(),
+        Key::Backspace => "Backspace".to_owned(),
+        Key::Delete => "Delete".to_owned(),
+        Key::Insert => "Insert".to_owned(),
+        Key::Home => "Home".to_owned(),
+        Key::End => "End".to_owned(),
+        Key::PageUp => "PageUp".to_owned(),
+        Key::PageDown => "PageDown".to_owned(),
+        Key::Up => "Up".to_owned(),
+        Key::Down => "Down".to_owned(),
+        Key::Left => "Left".to_owned(),
+        Key::Right => "Right".to_owned(),
+        Key::Text(text) if text.eq_ignore_ascii_case(" ") => "Space".to_owned(),
+        _ => return None,
+    };
+    parts.push(key);
+    Some(parts.join("+"))
+}
+
+impl Launcher {
+    pub(crate) fn open_hotkey_editor(&mut self, target: ShortcutKind) {
+        let draft = match target {
+            ShortcutKind::Summon => self.hotkeys.label(ShortcutKind::Summon),
+            ShortcutKind::ClipboardHistory => {
+                self.local.clipboard_settings.history_shortcut.clone()
+            }
+            ShortcutKind::ClipboardSequential => {
+                self.local.clipboard_settings.sequential_shortcut.clone()
+            }
+        };
+        let _ = crate::recorder::start();
+        let mut editor = HotkeyEditor {
+            target,
+            recording: true,
+            draft: draft.clone(),
+            binding: None,
+            message: None,
+            valid: true,
+            modifier_preview: 0,
+            modifiers_captured: false,
+        };
+        let binding = HotkeyBinding::parse(&draft).ok();
+        editor.binding = binding;
+        if binding.is_none() {
+            editor.valid = false;
+            editor.message = Some(format!("Stored shortcut {draft:?} is invalid"));
+        }
+        self.settings.hotkey = Some(editor);
+    }
+
+    pub(crate) fn close_hotkey_editor(&mut self) {
+        self.settings.hotkey = None;
+        crate::recorder::stop();
+    }
+
+    pub(crate) fn set_hotkey_draft(&mut self, text: &str) {
+        let Some(editor) = self.settings.hotkey.as_mut() else {
+            return;
+        };
+        editor.draft = text.to_owned();
+        match HotkeyBinding::parse(text) {
+            Ok(binding) => {
+                editor.binding = Some(binding);
+                editor.message = None;
+                editor.valid = true;
+                let target = editor.target;
+                let probe = self.hotkeys.probe(target, binding);
+                if let Some(editor) = self.settings.hotkey.as_mut() {
+                    match probe {
+                        Ok(()) => {
+                            editor.valid = true;
+                            editor.message = None;
+                        }
+                        Err(error) => {
+                            editor.valid = false;
+                            editor.message = Some(error);
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                editor.binding = None;
+                editor.valid = false;
+                editor.message = Some(error.to_string());
+            }
+        }
+    }
+
+    pub(crate) fn cycle_hotkey_side(&mut self, family: &str) {
+        let Some(editor) = self.settings.hotkey.as_ref() else {
+            return;
+        };
+        let draft = editor.draft.clone();
+        let mut parts: Vec<String> = draft.split('+').map(str::to_owned).collect();
+        let names = match family {
+            "ctrl" | "control" => ["Ctrl", "LCtrl", "RCtrl"],
+            "alt" | "option" => ["Alt", "LAlt", "RAlt"],
+            "shift" => ["Shift", "LShift", "RShift"],
+            "super" | "win" | "cmd" => ["Super", "LSuper", "RSuper"],
+            _ => return,
+        };
+        let mut found = false;
+        for part in &mut parts {
+            if let Some(index) = names
+                .iter()
+                .position(|name| name.eq_ignore_ascii_case(part))
+            {
+                *part = names[(index + 1) % names.len()].to_owned();
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return;
+        }
+        let next = parts.join("+");
+        self.set_hotkey_draft(&next);
+    }
+
+    pub(crate) fn confirm_hotkey_editor(&mut self) -> bool {
+        let Some(editor) = self.settings.hotkey.as_ref() else {
+            return false;
+        };
+        let target = editor.target;
+        let Some(binding) = editor.binding else {
+            return false;
+        };
+        if !editor.valid {
+            return false;
+        }
+        let key = target.setting_key().unwrap_or(SettingKey::Hotkey);
+        let revision = self.driver.as_ref().and_then(|driver| {
+            driver
+                .get_setting(key)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision)
+        });
+        let save_result = {
+            let driver = self.driver.as_ref();
+            self.hotkeys.rebind(target, binding, |chord| {
+                let driver = driver.ok_or_else(|| "Storage is unavailable".to_owned())?;
+                driver
+                    .set_setting(key, &SettingValue::Hotkey(chord.canonical()), revision)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            })
+        };
+        match save_result {
+            Ok(()) => {
+                let canonical = binding.canonical();
+                match target {
+                    ShortcutKind::ClipboardHistory => {
+                        self.local.clipboard_settings.history_shortcut = canonical;
+                    }
+                    ShortcutKind::ClipboardSequential => {
+                        self.local.clipboard_settings.sequential_shortcut = canonical;
+                    }
+                    ShortcutKind::Summon => {}
+                }
+                self.close_hotkey_editor();
+                true
+            }
+            Err(error) => {
+                if let Some(editor) = self.settings.hotkey.as_mut() {
+                    editor.message = Some(error);
+                    editor.valid = false;
+                }
+                false
+            }
+        }
+    }
+
+    /// Drains the Windows key-grab camera while a shortcut editor is open.
+    pub(crate) fn poll_hotkey_recorder(&mut self) -> bool {
+        let Some(editor) = self.settings.hotkey.as_ref() else {
+            return false;
+        };
+        if !editor.recording {
+            return false;
+        }
+        let mut changed = false;
+        for (event, chord) in crate::recorder::take() {
+            changed = true;
+            match event {
+                crate::recorder::Recorded::Escape => {
+                    self.close_hotkey_editor();
+                    return true;
+                }
+                crate::recorder::Recorded::Confirm => {
+                    self.confirm_hotkey_editor();
+                    if self.settings.hotkey.is_none() {
+                        return true;
+                    }
+                }
+                crate::recorder::Recorded::Chord => {
+                    if let Some(chord) = chord {
+                        if let Some(editor) = self.settings.hotkey.as_mut() {
+                            editor.modifier_preview = 0;
+                            editor.modifiers_captured = true;
+                        }
+                        self.set_hotkey_draft(&chord);
+                    }
+                }
+                crate::recorder::Recorded::Modifiers(mask) => {
+                    if let Some(editor) = self.settings.hotkey.as_mut() {
+                        if mask == 0 {
+                            editor.modifiers_captured = false;
+                            editor.modifier_preview = 0;
+                        } else if !editor.modifiers_captured {
+                            editor.modifier_preview = mask;
+                        }
+                    }
+                }
+                crate::recorder::Recorded::Unusable => {
+                    if let Some(editor) = self.settings.hotkey.as_mut() {
+                        editor.message =
+                            Some("Press at least one modifier and a key combination.".to_owned());
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn set_demo_taskbar_window(&mut self, enabled: bool) {
+        self.demo_taskbar_window = enabled;
+        if let Ok(slot) = self.main_window.lock()
+            && let Some(window) = slot.as_ref()
+        {
+            window.set_always_on_top(!enabled);
+        }
+    }
+}
+
+impl HotkeyEditor {
+    pub(crate) fn preview_label(&self) -> String {
+        if self.modifier_preview != 0 && !self.modifiers_captured {
+            let mut parts = Vec::new();
+            if self.modifier_preview & 1 != 0 {
+                parts.push("Ctrl");
+            }
+            if self.modifier_preview & 2 != 0 {
+                parts.push("Alt");
+            }
+            if self.modifier_preview & 4 != 0 {
+                parts.push("Shift");
+            }
+            if self.modifier_preview & 8 != 0 {
+                parts.push("Super");
+            }
+            parts.push("…");
+            return parts.join("+");
+        }
+        self.binding
+            .map(|binding| binding.display(HostBackend::current()))
+            .unwrap_or_else(|| self.draft.clone())
+    }
+
+    pub(crate) fn target_label(&self) -> &'static str {
+        match self.target {
+            ShortcutKind::Summon => "Launcher shortcut",
+            ShortcutKind::ClipboardHistory => "Clipboard history shortcut",
+            ShortcutKind::ClipboardSequential => "Sequential paste shortcut",
+        }
+    }
+}
+
+pub(crate) fn shortcut_status_label(launcher: &Launcher, kind: ShortcutKind) -> String {
+    let label = launcher.hotkeys.label(kind);
+    let status = match kind {
+        ShortcutKind::Summon => launcher
+            .hotkeys
+            .primary
+            .as_ref()
+            .map(|registration| registration.status()),
+        ShortcutKind::ClipboardHistory => launcher
+            .hotkeys
+            .history
+            .as_ref()
+            .map(|registration| registration.status()),
+        ShortcutKind::ClipboardSequential => launcher
+            .hotkeys
+            .sequential
+            .as_ref()
+            .map(|registration| registration.status()),
+    };
+    match status {
+        Some(HotkeyStatus::Registered) => label,
+        Some(HotkeyStatus::Suspended) => format!("{label} (suspended)"),
+        Some(HotkeyStatus::Degraded(reason)) | Some(HotkeyStatus::Unsupported(reason)) => {
+            format!("{label} ({reason})")
+        }
+        None => format!("{label} (unavailable)"),
+    }
+}
+
+pub(crate) fn section_controls(launcher: &Launcher) -> Vec<PreferenceControl> {
+    use PreferenceControl::*;
+    match launcher.settings.section {
+        3 => vec![Strip, Favorites, Suggestions, Commands, Runs, Navigation],
+        4 => vec![
+            QuickBar,
+            QuickClipboard,
+            QuickCalculator,
+            QuickSnippets,
+            QuickScripts,
+            QuickWindows,
+        ],
+        5 => vec![Usage, WindowsKey, Reset],
+        7 => vec![ClearUsage, RemoveMissing],
+        _ => Vec::new(),
+    }
+}
