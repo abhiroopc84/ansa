@@ -188,6 +188,65 @@ pub fn validate_url(url: &str) -> Result<(), String> {
     url::validate_http_url(url)
 }
 
+/// Opens an app link through the registered handler on Windows.
+///
+/// Only the `spotify` scheme is accepted so this entry point cannot be used to
+/// launch local files, scripts or shell handlers. The URI must contain no
+/// whitespace or control characters and is passed to `ShellExecuteW` as one
+/// target with no command line.
+pub fn open_uri(uri: &str) -> Result<(), String> {
+    validate_uri(uri)?;
+    #[cfg(windows)]
+    {
+        win32::open_url(uri)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = uri;
+        Err(unsupported("opening an app link"))
+    }
+}
+
+/// Validates an app URI accepted by [`open_uri`].
+pub fn validate_uri(uri: &str) -> Result<(), String> {
+    if uri.is_empty()
+        || uri.len() > 2048
+        || uri
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return Err(
+            "app links must be 1-2048 characters without whitespace or control characters"
+                .to_owned(),
+        );
+    }
+    let Some((scheme, _)) = uri.split_once(':') else {
+        return Err("app links need a scheme such as spotify:".to_owned());
+    };
+    if !scheme.eq_ignore_ascii_case("spotify") {
+        return Err("only spotify: app links are supported".to_owned());
+    }
+    Ok(())
+}
+
+/// Sends one playback command to the active Windows media session using the
+/// standard media virtual keys. Supported values are `play-pause`, `next`,
+/// `previous` and `stop`.
+pub fn media_control(command: &str) -> Result<(), String> {
+    if !matches!(command, "play-pause" | "next" | "previous" | "stop") {
+        return Err("unsupported media command; use play-pause, next, previous or stop".to_owned());
+    }
+    #[cfg(windows)]
+    {
+        win32::send_media_key(command)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+        Err(unsupported("media controls"))
+    }
+}
+
 /// Discovers launchable applications.
 ///
 /// The catalog combines a bounded Start Menu scan with bounded packaged/MSIX
@@ -386,6 +445,24 @@ mod tests {
         assert!(open_url("file:///C:/Windows/System32/calc.exe").is_err());
         assert!(open_url("javascript:alert(1)").is_err());
         assert!(open_url("ms-settings:privacy").is_err());
+    }
+
+    #[test]
+    fn validate_uri_only_accepts_spotify_links() {
+        assert!(validate_uri("spotify:").is_ok());
+        assert!(validate_uri("spotify:track:4cOdK2wGLETKBW3PvgPWqT").is_ok());
+        assert!(validate_uri("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(validate_uri("javascript:alert(1)").is_err());
+        assert!(validate_uri("spotify:search:two words").is_err());
+        assert!(validate_uri("https://example.com").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn open_uri_rejects_unsafe_schemes_before_launching() {
+        assert!(open_uri("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(open_uri("javascript:alert(1)").is_err());
+        assert!(open_uri("ms-settings:privacy").is_err());
     }
 
     #[cfg(windows)]

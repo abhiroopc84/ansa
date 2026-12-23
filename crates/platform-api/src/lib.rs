@@ -437,6 +437,95 @@ pub fn open_url(url: &str) -> Result<(), String> {
     imp::open_url(url)
 }
 
+/// Opens an allowlisted app URI with the host's registered handler.
+///
+/// This is the non-web companion to [`open_url`]. It never accepts web, file,
+/// script or settings schemes, and the scheme must also appear in
+/// `allowed_schemes` (for example `&["spotify"]`). Whitespace, control
+/// characters and URIs longer than 2,048 bytes are rejected before the host is
+/// called, so callers must validate the fixed prefix and any user-supplied
+/// suffix they append.
+pub fn open_uri(uri: &str, allowed_schemes: &[&str]) -> Result<(), String> {
+    let scheme = validate_app_uri(uri)?;
+    if allowed_schemes.is_empty()
+        || !allowed_schemes
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(&scheme))
+    {
+        return Err(format!(
+            "URI scheme “{scheme}” is not allowed for app links"
+        ));
+    }
+    imp::open_uri(uri)
+}
+
+/// Schemes that [`open_uri`] refuses even if a caller lists them.
+const DENIED_APP_URI_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "file",
+    "javascript",
+    "data",
+    "vbscript",
+    "about",
+    "blob",
+    "shell",
+    "ms-settings",
+    "cmd",
+    "powershell",
+    "mailto",
+    "ftp",
+];
+
+/// Validates an app URI shape and returns its lowercase scheme.
+fn validate_app_uri(uri: &str) -> Result<String, String> {
+    if uri.is_empty()
+        || uri.len() > 2048
+        || uri
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return Err(
+            "app links must be 1-2048 characters without whitespace or control characters"
+                .to_owned(),
+        );
+    }
+    let Some((scheme, _)) = uri.split_once(':') else {
+        return Err("app links need a scheme such as spotify:".to_owned());
+    };
+    if scheme.is_empty()
+        || !scheme
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_alphabetic())
+        || !scheme
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+    {
+        return Err("app links must start with a valid URI scheme".to_owned());
+    }
+    let scheme = scheme.to_ascii_lowercase();
+    if DENIED_APP_URI_SCHEMES.contains(&scheme.as_str()) {
+        return Err(format!(
+            "URI scheme “{scheme}” is not allowed for app links"
+        ));
+    }
+    Ok(scheme)
+}
+
+/// Sends one playback command to the host's media integration.
+///
+/// Supported commands are `play-pause`, `next`, `previous` and `stop`.
+/// Windows uses the standard media virtual keys, macOS uses Spotify
+/// AppleScript, and Linux uses `playerctl`. The shell rejects any other
+/// command before reaching the platform adapter.
+pub fn media_control(command: &str) -> Result<(), String> {
+    if !matches!(command, "play-pause" | "next" | "previous" | "stop") {
+        return Err("unsupported media command; use play-pause, next, previous or stop".to_owned());
+    }
+    imp::media_control(command)
+}
+
 /// Executes an inert quicklink request under the caller's preview policy.
 /// Always revalidates scheme, native path and actual file type before handoff.
 /// This is not a substitute for the quicklink preview/commit gate.
@@ -578,6 +667,14 @@ mod imp {
         host::open_url(url)
     }
 
+    pub(super) fn open_uri(uri: &str) -> Result<(), String> {
+        host::open_uri(uri)
+    }
+
+    pub(super) fn media_control(command: &str) -> Result<(), String> {
+        host::media_control(command)
+    }
+
     pub(super) fn open_document(_target: &crate::opener::LocalTarget) -> Result<(), String> {
         Err("Default application document opening is not implemented on Windows; reveal it in Explorer instead".to_owned())
     }
@@ -689,6 +786,14 @@ mod imp {
 
     pub(super) fn open_url(_url: &str) -> Result<(), String> {
         Err(unsupported("opening a URL"))
+    }
+
+    pub(super) fn open_uri(_uri: &str) -> Result<(), String> {
+        Err(unsupported("opening an app link"))
+    }
+
+    pub(super) fn media_control(_command: &str) -> Result<(), String> {
+        Err(unsupported("media controls"))
     }
 
     pub(super) fn open_document(_target: &crate::opener::LocalTarget) -> Result<(), String> {
@@ -806,6 +911,26 @@ mod tests {
     }
 
     #[test]
+    fn app_uri_validation_rejects_web_file_and_script_schemes() {
+        assert_eq!(
+            validate_app_uri("spotify:search:Daft%20Punk").unwrap(),
+            "spotify"
+        );
+        assert!(validate_app_uri("file:///etc/passwd").is_err());
+        assert!(validate_app_uri("javascript:alert(1)").is_err());
+        assert!(validate_app_uri("https://example.com").is_err());
+        assert!(validate_app_uri("ms-settings:privacy").is_err());
+        assert!(validate_app_uri("spotify:search:two words").is_err());
+        assert!(validate_app_uri("1bad:thing").is_err());
+        assert!(validate_app_uri("no-scheme").is_err());
+        assert!(validate_app_uri("").is_err());
+        assert!(open_uri("spotify:", &["https", "file"]).is_err());
+        assert!(open_uri("file:///etc/passwd", &["file"]).is_err());
+        assert!(open_uri("spotify:track:abc", &["spotifyx"]).is_err());
+        assert!(open_uri("spotify:track:abc", &[]).is_err());
+    }
+
+    #[test]
     fn capability_labels_are_stable() {
         assert_eq!(CapabilityStatus::Available.label(), "available");
         assert_eq!(
@@ -865,6 +990,13 @@ mod tests {
             host_capabilities().application_catalog,
             CapabilityStatus::Unsupported
         );
+    }
+
+    #[test]
+    fn media_control_rejects_unknown_commands() {
+        assert!(media_control("eject").is_err());
+        assert!(media_control("").is_err());
+        assert!(media_control("next; calc").is_err());
     }
 
     #[cfg(windows)]

@@ -9,6 +9,12 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 const SW_SHOWNORMAL: i32 = 1;
+const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+#[link(name = "user32")]
+extern "system" {
+    fn keybd_event(virtual_key: u8, scan_code: u8, flags: u32, extra_info: usize);
+}
 
 #[link(name = "shell32")]
 extern "system" {
@@ -46,6 +52,24 @@ fn packaged_launch_target(aumid: &str) -> Result<PathBuf, String> {
 
 pub(crate) fn open_url(url: &str) -> Result<(), String> {
     shell_open(OsStr::new(url))
+}
+
+/// Sends one media virtual key press/release pair to the foreground media
+/// session. No command line or shell is involved.
+pub(crate) fn send_media_key(command: &str) -> Result<(), String> {
+    let virtual_key = match command {
+        "next" => 0xB0,
+        "previous" => 0xB1,
+        "stop" => 0xB2,
+        "play-pause" => 0xB3,
+        _ => return Err("unsupported media command".to_owned()),
+    };
+    // SAFETY: keybd_event takes plain integer values and does not retain state.
+    unsafe {
+        keybd_event(virtual_key, 0, 0, 0);
+        keybd_event(virtual_key, 0, KEYEVENTF_KEYUP, 0);
+    }
+    Ok(())
 }
 
 fn prepare_application_target(path: &str) -> Result<PathBuf, String> {

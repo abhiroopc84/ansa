@@ -130,6 +130,45 @@ pub(super) fn open_url(url: &str) -> Result<(), String> {
     helpers.open(url)
 }
 
+/// Controls playback through the playerctl MPRIS CLI. The argument is one of
+/// four fixed strings and is passed directly without a shell.
+pub(super) fn media_control(command: &str) -> Result<(), String> {
+    let argument = match command {
+        "play-pause" => "play-pause",
+        "next" => "next",
+        "previous" => "previous",
+        "stop" => "stop",
+        _ => return Err("unsupported media command".to_owned()),
+    };
+    let environment = Environment::current();
+    let playerctl = linux_catalog::find_program("playerctl", &environment.search_path)
+        .ok_or_else(|| "Install playerctl to control Spotify playback on Linux.".to_owned())?;
+    let output = Command::new(&playerctl)
+        .arg(argument)
+        .output()
+        .map_err(|error| format!("Linux could not run playerctl: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "playerctl could not {argument} playback. Start Spotify or another MPRIS player and try again."
+        ))
+    }
+}
+
+/// Opens an allowlisted app URI after confirming a desktop handler exists for
+/// its scheme. The URI shape and allowlist were already checked by the caller.
+pub(super) fn open_uri(uri: &str) -> Result<(), String> {
+    let scheme = uri
+        .split_once(':')
+        .map(|(scheme, _)| scheme.to_ascii_lowercase())
+        .ok_or_else(|| "app links need a scheme such as spotify:".to_owned())?;
+    let handler = format!("x-scheme-handler/{scheme}");
+    let helpers = Helpers::current()?;
+    helpers.handler(&handler)?;
+    helpers.open(uri)
+}
+
 pub(super) fn open_document(target: &opener::LocalTarget) -> Result<(), String> {
     let helpers = Helpers::current()?;
     open_document_with(target, &helpers, query, open_target)

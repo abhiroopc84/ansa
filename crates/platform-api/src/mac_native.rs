@@ -235,6 +235,51 @@ pub(super) fn open_url(url: &str) -> Result<(), String> {
     })
 }
 
+/// Controls Spotify through AppleScript. Only the four fixed scripts below are
+/// ever executed; user input never reaches a script.
+pub(super) fn media_control(command: &str) -> Result<(), String> {
+    let script = match command {
+        "play-pause" => "tell application \"Spotify\" to playpause",
+        "next" => "tell application \"Spotify\" to next track",
+        "previous" => "tell application \"Spotify\" to previous track",
+        "stop" => "tell application \"Spotify\" to pause",
+        _ => return Err("unsupported media command".to_owned()),
+    };
+    let output = std::process::Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .map_err(|error| format!("macOS could not run Spotify media controls: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err("macOS could not control Spotify. Make sure Spotify is installed and allow Automation access when prompted.".to_owned())
+    }
+}
+
+/// Opens an allowlisted app URI through LaunchServices when a handler exists.
+pub(super) fn open_uri(uri: &str) -> Result<(), String> {
+    autoreleasepool(|_| {
+        let url = NSURL::URLWithString(&NSString::from_str(uri))
+            .ok_or("macOS could not parse the validated app link")?;
+        if url.scheme().is_none() {
+            return Err("macOS did not recognize the app link scheme".to_owned());
+        }
+        let workspace = NSWorkspace::sharedWorkspace();
+        if !handler_exists(&workspace, &url) {
+            return Err(
+                "No installed application handles this app link. Install the app and try again"
+                    .to_owned(),
+            );
+        }
+        if workspace.openURL(&url) {
+            Ok(())
+        } else {
+            Err("NSWorkspace could not open the app link".to_owned())
+        }
+    })
+}
+
 pub(super) fn open_document(target: &opener::LocalTarget) -> Result<(), String> {
     autoreleasepool(|_| {
         let workspace = NSWorkspace::sharedWorkspace();
