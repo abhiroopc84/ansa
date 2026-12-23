@@ -12,8 +12,8 @@ components = ["rustfmt", "clippy"]
 
 `1.100.1` is the installed and released compiler (`rustc 1.100.1
 (20ddd0171 2026-11-25)`, `cargo 1.100.1 (3acc79c0c 2026-11-05)`). The pin
-was bumped from `1.99.1` on 2026-12-12 for the GPUI 0.3 migration:
-`gpui-macros 0.3.0` uses `str::trim_prefix`, unstable on `1.99.1`. It is
+was bumped from `1.99.1` on 2026-12-12 for the Rune UI migration:
+the current dependency set requires Rust 1.100.1. It is
 not a guessed future version. The workspace
 `rust-version = "1.100"` in `Cargo.toml` is the minimum-version declaration.
 The exact pin and CI's `RUST_VERSION` must remain equal.
