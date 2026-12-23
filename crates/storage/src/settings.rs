@@ -11,6 +11,35 @@ pub const MAX_EXCLUDED_APPLICATIONS: usize = 64;
 /// Maximum characters in an application identifier or display name.
 pub const MAX_APPLICATION_CHARS: usize = 128;
 
+/// Sensible default clipboard exclusions: password managers and credential
+/// vaults whose copied secrets should never enter clipboard history.
+#[must_use]
+pub fn default_excluded_applications() -> Vec<ExcludedApplication> {
+    const DEFAULTS: &[(&str, &str)] = &[
+        ("1Password", "1Password"),
+        ("Bitwarden", "Bitwarden"),
+        ("KeePass", "KeePass"),
+        ("KeePassXC", "KeePassXC"),
+        ("Dashlane", "Dashlane"),
+        ("LastPass", "LastPass"),
+        ("NordPass", "NordPass"),
+        ("Keeper", "Keeper"),
+        ("Enpass", "Enpass"),
+        ("RoboForm", "RoboForm"),
+        ("ProtonPass", "Proton Pass"),
+        ("Keychain Access", "Keychain Access"),
+        ("com.apple.keychainaccess", "Keychain Access"),
+        ("org.keepassxc.KeePassXC", "KeePassXC"),
+    ];
+    DEFAULTS
+        .iter()
+        .map(|(id, name)| ExcludedApplication {
+            id: (*id).to_owned(),
+            name: (*name).to_owned(),
+        })
+        .collect()
+}
+
 /// A user-excluded application: stable process/bundle identifier plus a
 /// human-readable display name for settings UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +161,20 @@ impl SettingKey {
             .find(|candidate| candidate.as_str() == value)
     }
 
+    /// Whether this setting is excluded from database backups.
+    ///
+    /// Machine-local/session preferences and the OCR engine opt-in are not
+    /// backed up or restored: pause, private mode and OCR availability are
+    /// properties of this device/session, matching the clipboard privacy
+    /// policy. User-facing clipboard preferences remain backed up.
+    #[must_use]
+    pub const fn excluded_from_backup(self) -> bool {
+        matches!(
+            self,
+            Self::ClipboardPaused | Self::ClipboardPrivate | Self::ClipboardOcrEnabled
+        )
+    }
+
     /// The safe default used when a stored value is missing, corrupt or
     /// invalid.
     #[must_use]
@@ -154,7 +197,9 @@ impl SettingKey {
                 SettingValue::ClipboardActivation(ClipboardActivationAction::Paste)
             }
             Self::ClipboardRetention => SettingValue::ClipboardRetention(RetentionPreset::OneWeek),
-            Self::ClipboardExcludedApps => SettingValue::ClipboardExcludedApps(Vec::new()),
+            Self::ClipboardExcludedApps => {
+                SettingValue::ClipboardExcludedApps(default_excluded_applications())
+            }
             Self::LauncherPreferences => {
                 SettingValue::LauncherPreferences(LauncherPreferences::default())
             }

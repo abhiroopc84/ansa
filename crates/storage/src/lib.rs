@@ -80,6 +80,7 @@ pub use migrations::{Migration, MigrationFault, MigrationPlan};
 pub use records::UserRecord;
 pub use recovery::{RecoveryInfo, RecoveryKind};
 pub use secrets::SecretRef;
+pub use settings::default_excluded_applications;
 pub use settings::{
     ExcludedApplication, LaunchMode, MAX_APPLICATION_CHARS, MAX_EXCLUDED_APPLICATIONS, SettingKey,
     SettingSnapshot, SettingValue, Theme,

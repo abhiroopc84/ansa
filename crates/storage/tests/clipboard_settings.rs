@@ -43,10 +43,17 @@ fn clipboard_settings_defaults_are_backward_compatible() {
         SettingKey::ClipboardRetention.default_value(),
         SettingValue::ClipboardRetention(RetentionPreset::OneWeek)
     );
+    let default_excluded = ansa_storage::default_excluded_applications();
+    assert!(!default_excluded.is_empty());
+    assert!(default_excluded.iter().any(|app| app.id == "KeePassXC"));
     assert_eq!(
         SettingKey::ClipboardExcludedApps.default_value(),
-        SettingValue::ClipboardExcludedApps(Vec::new())
+        SettingValue::ClipboardExcludedApps(default_excluded)
     );
+    assert!(SettingKey::ClipboardOcrEnabled.excluded_from_backup());
+    assert!(SettingKey::ClipboardPaused.excluded_from_backup());
+    assert!(SettingKey::ClipboardPrivate.excluded_from_backup());
+    assert!(!SettingKey::ClipboardExcludedApps.excluded_from_backup());
     for key in SettingKey::ALL {
         assert_eq!(SettingKey::parse(key.as_str()), Some(key));
         let value = key.default_value();
@@ -178,6 +185,56 @@ fn clipboard_settings_persist_round_trip_without_affecting_existing_keys() {
             .unwrap()
             .value,
         SettingValue::Bool(true)
+    );
+}
+
+#[test]
+fn backup_excludes_device_local_clipboard_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir);
+    store
+        .set_setting(
+            SettingKey::ClipboardEnabled,
+            &SettingValue::Bool(false),
+            None,
+        )
+        .unwrap();
+    store
+        .set_setting(
+            SettingKey::ClipboardOcrEnabled,
+            &SettingValue::Bool(true),
+            None,
+        )
+        .unwrap();
+    store
+        .set_setting(SettingKey::ClipboardPaused, &SettingValue::Bool(true), None)
+        .unwrap();
+    let backup_path = dir.path().join("backup.sqlite");
+    let summary = store.backup_to(&backup_path).unwrap();
+    assert_eq!(summary.settings_count, 1);
+    drop(store);
+
+    let mut reopened = open(&dir);
+    reopened.restore_from(&backup_path).unwrap();
+    assert_eq!(
+        reopened
+            .get_setting(SettingKey::ClipboardEnabled)
+            .unwrap()
+            .unwrap()
+            .value,
+        SettingValue::Bool(false)
+    );
+    assert!(
+        reopened
+            .get_setting(SettingKey::ClipboardOcrEnabled)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        reopened
+            .get_setting(SettingKey::ClipboardPaused)
+            .unwrap()
+            .is_none()
     );
 }
 

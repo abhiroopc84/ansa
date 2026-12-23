@@ -733,13 +733,28 @@ fn backup(connection: &Connection, path: &Path) -> Result<BackupCounts, StorageE
     // supplies a unique temporary path; never delete a previous backup here.
     connection.execute("VACUUM INTO ?1", [path_text])?;
 
+    // Strip device-local/session settings from the snapshot copy; backups
+    // must not carry OCR opt-in, pause or private-mode state to another
+    // machine or restore an obsolete session flag.
+    let copy = Connection::open(path)?;
+    copy.busy_timeout(crate::db::BUSY_TIMEOUT)?;
+    for key in SettingKey::ALL {
+        if key.excluded_from_backup() {
+            copy.execute("DELETE FROM settings WHERE key = ?1", [key.as_str()])?;
+        }
+    }
+    let settings_count = count(&copy, "settings")?;
+    let user_records = count(&copy, "user_records")?;
+    let secret_refs = count(&copy, "secret_refs")?;
+    drop(copy);
+
     let versions = crate::migrations::applied_versions(connection)?;
     let schema_version = versions.last().copied().unwrap_or(0);
     Ok(BackupCounts {
         schema_version,
-        settings_count: count(connection, "settings")?,
-        user_records: count(connection, "user_records")?,
-        secret_refs: count(connection, "secret_refs")?,
+        settings_count,
+        user_records,
+        secret_refs,
     })
 }
 
