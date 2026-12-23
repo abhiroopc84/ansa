@@ -404,26 +404,31 @@ impl ShortcutChord {
     }
 
     /// Physical-side restriction for Control, when present.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn ctrl_side(&self) -> Option<ModifierSide> {
         self.ctrl
     }
 
     /// Physical-side restriction for Alt, when present.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn alt_side(&self) -> Option<ModifierSide> {
         self.alt
     }
 
     /// Physical-side restriction for Shift, when present.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn shift_side(&self) -> Option<ModifierSide> {
         self.shift
     }
 
     /// Physical-side restriction for Windows/Super, when present.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn win_side(&self) -> Option<ModifierSide> {
         self.win
     }
 
     /// True when at least one modifier requires a specific physical side.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn has_side_restriction(&self) -> bool {
         [self.ctrl, self.alt, self.shift, self.win]
             .into_iter()
