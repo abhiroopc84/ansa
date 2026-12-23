@@ -20,10 +20,10 @@ Your shortcut to everything. Built open.
 
 ## Why Ansa
 
-Ansa is a keyboard launcher for Windows. Press `Ctrl+Space`, type, press `Enter`. It is written in Rust with a native GPUI renderer — no webview, no account, no telemetry, and no cloud dependency for anything it does locally.
+Ansa is a keyboard launcher for Windows. Press `Ctrl+Space`, type, press `Enter`. It is written in Rust with a native Rune renderer — no webview, no account, no telemetry, and no cloud dependency for anything it does locally.
 
 - **Everything is one shortcut away.** Launch apps, calculate, paste from clipboard history, expand snippets, run scripts, and move windows without leaving the keyboard.
-- **Native, not a wrapped web page.** A Rust core and a GPU-rendered GPUI interface. Glass uses the native Windows 11 backdrop, and the same renderer-independent core drives the Windows, macOS and Linux adapters.
+- **Native, not a wrapped web page.** A Rust core and a GPU-rendered Rune interface. Glass uses the native Windows 11 backdrop, and the same renderer-independent core drives the Windows, macOS and Linux adapters.
 - **Local by default.** No sign-up, analytics, telemetry or crash reporting. Clipboard history is sealed at rest, and search never sends a query anywhere.
 - **Careful with real actions.** Launches, quicklinks and window actions go through a typed command/action registry with explicit confirmation and reconciliation when an outcome is uncertain. Discovered metadata never becomes a shell command.
 - **Open source, with honest docs.** Apache-2.0, no paid tier, no company behind it. What is unverified is written down as unverified.

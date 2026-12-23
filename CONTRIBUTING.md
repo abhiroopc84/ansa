@@ -1,7 +1,7 @@
 # Contributing to Ansa
 
 Thanks for considering it. Ansa is a Rust workspace: a renderer-independent core
-plus a native GPUI interface, with Windows as the only natively accepted desktop
+plus a native Rune interface, with Windows as the only natively accepted desktop
 platform. Everything here is run by volunteers, so a focused, tested change lands
 much faster than a broad one.
 
@@ -53,7 +53,7 @@ update path) need agreement before code, because they change the trust boundary.
 ## Development setup
 
 Windows 11 with Rust 1.100.1 (pinned by `rust-toolchain.toml`), the Visual Studio
-C++ Build Tools, the Windows SDK, and the native libraries GPUI needs. The
+C++ Build Tools, the Windows SDK, and the native libraries Rune needs. The
 Python tooling and the Linux/macOS cross-checks run through
 `scripts/validate.ps1`.
 

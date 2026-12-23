@@ -140,7 +140,7 @@ release for this state.
 
 ### Added
 
-- Initial commit: workspace layout (`apps/`, `crates/`), GPUI shell, deterministic
+- Initial commit: workspace layout (`apps/`, `crates/`), native Rune UI shell, deterministic
   search, text input with IME transaction boundaries, and workspace CI.
 
 [Unreleased]: https://github.com/abhiroopc84/ansa/compare/v0.1.0-alpha.1...HEAD
