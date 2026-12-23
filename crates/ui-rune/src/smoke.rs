@@ -1,0 +1,79 @@
+//! Native startup and interaction smoke markers.
+
+use rune::Tx;
+
+use crate::Launcher;
+
+pub(crate) const STARTUP_MARKER: &str =
+    "Ansa native startup smoke: window opened and two Rune frames reached, exiting with success.";
+
+pub(crate) fn startup_marker() {
+    println!("{STARTUP_MARKER}");
+}
+
+/// Runs deterministic in-process checks against the real launcher state.
+pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
+    s.setup = None;
+    let mut stages = 0usize;
+    let mut failures = Vec::new();
+    let mut check = |name: &str, ok: bool| {
+        stages += 1;
+        if !ok {
+            failures.push(name.to_owned());
+        }
+    };
+    check("built-in catalog loaded", s.engine.catalog().len() >= 4);
+    check(
+        "home rows assembled",
+        !s.home.model.rows.is_empty() || s.demo,
+    );
+    check("theme tokens present", s.theme().text.a > 0.0);
+    // Open each feature surface and return to root.
+    for (kind, name) in [
+        (crate::features::FeatureKind::Clipboard, "clipboard"),
+        (crate::features::FeatureKind::Snippets, "snippets"),
+        (crate::features::FeatureKind::Scripts, "scripts"),
+        (crate::features::FeatureKind::Windows, "windows"),
+    ] {
+        s.enter_feature(kind, "", tx);
+        check(
+            &format!("{name} mode opens"),
+            s.active_feature_kind() == Some(kind),
+        );
+        s.leave_feature(tx);
+        check(
+            &format!("{name} mode closes"),
+            s.active_feature_kind().is_none(),
+        );
+    }
+    // Query routing.
+    s.query = rune::TextEdit::new("=2+2");
+    s.on_query_changed(tx);
+    check(
+        "calculator query routes",
+        matches!(
+            ansa_core::query::route_query(&s.query.text),
+            ansa_core::query::QueryRoute::Calculator(Ok(_))
+        ),
+    );
+    s.query = rune::TextEdit::new("clipboard");
+    s.on_query_changed(tx);
+    check(
+        "typed clipboard prefix enters mode",
+        s.active_feature_kind() == Some(crate::features::FeatureKind::Clipboard),
+    );
+    s.leave_feature(tx);
+    s.query = rune::TextEdit::new("");
+    s.on_query_changed(tx);
+    println!(
+        "Ansa interaction smoke: {}/{} stages passed{}",
+        stages - failures.len(),
+        stages,
+        if failures.is_empty() {
+            String::new()
+        } else {
+            format!(" (failed: {})", failures.join(", "))
+        }
+    );
+    tx.quit();
+}
