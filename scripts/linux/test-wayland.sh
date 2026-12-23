@@ -62,13 +62,13 @@ if command -v sway >/dev/null 2>&1; then
     cargo test -p ansa-platform-api --test window_management_wayland --locked \
         native_foreign_toplevel -- --ignored --nocapture 2>&1 | tee -a "$LOG_DIR/wayland-nested.log"
 
-    echo "== nested Sway native GPUI startup =="
+    echo "== nested Sway native Rune startup =="
     cargo build --locked -p ansa-desktop
     icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
     if [ -n "$icd" ]; then export VK_DRIVER_FILES=$icd; fi
     timeout --kill-after=2s 25s dbus-run-session -- \
         python3 scripts/build/native_smoke.py --timeout 20 \
-            --artifact-dir "$LOG_DIR/sway-gpui" 2>&1 | tee "$LOG_DIR/sway-gpui.log"
+            --artifact-dir "$LOG_DIR/sway-rune" 2>&1 | tee "$LOG_DIR/sway-rune.log"
 else
     echo "sway is not installed; nested compositor fixtures skipped"
     echo "install with: sudo apt-get install -y sway swaybg foot"
