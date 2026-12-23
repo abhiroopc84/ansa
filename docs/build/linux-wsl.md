@@ -91,7 +91,6 @@ pwsh -File scripts/wsl.ps1 x11-window-management
 pwsh -File scripts/wsl.ps1 x11-launcher
 pwsh -File scripts/wsl.ps1 wayland
 pwsh -File scripts/wsl.ps1 gui
-pwsh -File scripts/wsl.ps1 gpui-startup
 pwsh -File scripts/wsl.ps1 scripts
 pwsh -File scripts/wsl.ps1 probe
 pwsh -File scripts/wsl.ps1 desktop       # WSLg
@@ -110,25 +109,23 @@ bash scripts/linux/test-x11-launcher.sh
 ./scripts/linux/test-wayland.sh
 ./scripts/linux/test-scripts.sh
 ./scripts/linux/test-gui.sh
-bash scripts/linux/test-gpui-startup.sh
 ```
 
 The X11 fixtures create their own Xvfb displays, clear
 `WAYLAND_DISPLAY`/`WAYLAND_SOCKET`, and clean up their processes. The host
-startup checks in `gui` and `gpui-startup` also use the current graphical
+startup checks in `gui` also use the current graphical
 display, when available.
 
 ## What each check proves
 
 | Check | Evidence class |
 |---|---|
-| `build.sh` | Linux WSL native build of the real GPUI `ansa-desktop` binary |
+| `build.sh` | Linux WSL native build of the real Rune `ansa-desktop` binary |
 | `test-workspace.sh` | Linux formatting, Clippy and workspace tests |
 | `test-x11-clipboard.sh` | Xvfb ICCCM/selection protocol fixtures |
 | `test-x11-window-management.sh` | Xvfb + Openbox EWMH integration with independent geometry readback |
 | `test-x11-launcher.sh` | Real ANSA and XTerm; synthetic XTest shortcut, native mapping, focus, geometry and close |
 | `test-gui.sh` | WSLg startup smoke and isolated X11 screenshots |
-| `test-gpui-startup.sh` | Two fresh launches per binary/renderer across host X11 and Xvfb; separate Vulkan and frame logs |
 | `test-wayland.sh` | WSLg protocol probe and nested headless Sway fixtures where available |
 | `test-scripts.sh` | Real Unix process supervision and cancellation |
 
