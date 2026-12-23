@@ -64,6 +64,22 @@ These are documented, deliberate states, not reports to file:
 - **Link preview performs an outbound request** to the host of a copied or
   selected link, under the bounds in [PRIVACY.md](PRIVACY.md). DNS rebinding and
   a hostile origin remain residual risks; there is no per-site opt-out yet.
+- **The GitHub and Spotify built-in extensions send extension search text to
+  their APIs.** GitHub requests go to `api.github.com` and use
+  `ANSA_GITHUB_TOKEN` or `gh auth token` when available; public searches work
+  without a token. Spotify catalog search is enabled only when
+  `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` are set. Tokens are
+  held in memory only, responses are bounded, and failures fall back to local
+  rows. API responses remain untrusted display text; a malicious or compromised
+  upstream is a residual risk. Third-party manifests cannot make requests.
+- **Extensions are declarative, not sandboxed native plugins.** Third-party
+  manifests can only open HTTPS URLs or copy text, and are rejected if they
+  contain unknown actions or fields. Built-ins may run first-party local
+  commands (Homebrew, via the supervised argv-only runner with no shell), open
+  allowlisted app links (`spotify:`), send four fixed OS media commands, and
+  make typed GitHub/Spotify API requests. A built-in, GitHub CLI, or the `brew`
+  executable you installed is trusted code; third-party code is neither loaded
+  nor executed.
 - **Packaged (MSIX) application switching is unsupported** and reported as such.
 - **Accessibility is unverified** (no screen-reader acceptance run).
 
@@ -74,7 +90,13 @@ The full engineering list is maintained with the release records.
 - **Never build a shell command from metadata.** Application launch passes one
   validated `.lnk`/`.exe` path, or a validated `shell:AppsFolder\<AUMID>`, to the
   shell. Quicklinks resolve inert target data and never invoke a shell; unknown
-  and executable extensions are denied for the `DefaultApp` opener.
+  and executable extensions are denied for the `DefaultApp` opener. Extension
+  manifests are bounded JSON parsed with unknown fields denied; Homebrew
+  arguments are validated and passed as a direct argv vector to the supervised
+  runner; `open_uri` refuses web, file, script and settings schemes and requires
+  an explicit allowlist; media controls accept only four fixed commands; API
+  workers request only fixed HTTPS API endpoints with bounded responses and
+  in-memory tokens.
 - **No elevation.** Ansa refuses to require administrator rights and never
   instructs the user to bypass an OS restriction by running elevated. If a
   feature needs elevation, that feature does not run.

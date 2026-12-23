@@ -24,6 +24,7 @@ Windows, default location:
 | `snapshots/` | database snapshots written by a backup request |
 | `onboarding.json` | first-run progress and the shortcut-conflict result (written once setup runs) |
 | `logs/` | runtime diagnostics once anything is logged: startup, provider failures, launch outcomes |
+| `extensions/` | user-supplied extension manifests (read only) and `state.json`, which stores the enabled/disabled map and saved Color Picker favorites (hex value and color name only) |
 
 Set `ANSA_DATA_DIR` to use a different directory. `--data-dir` does the same for
 the CLI.
@@ -38,7 +39,10 @@ or copied.
 
 ## What leaves the device
 
-Only one path makes an outbound request: **link preview**.
+Three paths inside Ansa can make outbound requests: **link previews** and the
+first-party **GitHub** and **Spotify** extension APIs. Everything else is local.
+
+### Link previews
 
 When a copied item is an `http`/`https` link, or when a link row is selected in
 clipboard history, Ansa fetches that URL once to show its title, description and
@@ -56,10 +60,40 @@ browser would contact — and is bounded:
 Fetched strings are treated as untrusted display text. Preview images are
 decoded, resized and re-encoded locally.
 
-Everything else is offline: search, ranking, application discovery, launching,
-the calculator, emoji search, window actions, snippets, scripts and quicklink
-resolution. **No query text, clipboard body, snippet, script or usage statistic
-is ever transmitted.**
+### GitHub and Spotify extension APIs
+
+These requests happen only from inside the corresponding built-in extension:
+
+- **GitHub** (`api.github.com`): extension searches you type in `github ` are
+  sent after a short debounce; the hub's My Pull Requests, My Issues,
+  Notifications and My Repositories rows fetch your data when chosen. The
+  request contains the search text and standard HTTP headers. A token is read
+  from `ANSA_GITHUB_TOKEN`, otherwise from `gh auth token` if GitHub CLI is
+  signed in, and sent in the Authorization header. A successful CLI token is
+  cached in memory for up to 5 minutes. Without a token, public searches still
+  go to GitHub unauthenticated and are rate-limited by GitHub.
+- **Spotify** (`accounts.spotify.com` and `api.spotify.com`): only when both
+  `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` are set in the
+  environment. The extension exchanges those credentials for a Client
+  Credentials token (cached in memory for at most 50 minutes) and sends your
+  extension search text to the Spotify search endpoint. No Spotify user account
+  login is involved.
+- Responses are bounded (4 MiB) with short timeouts and are treated as display
+  text. Tokens, query text and responses are not logged or written to disk by
+  the extension host. Third-party manifests cannot make requests.
+
+Everything else inside Ansa is offline: root search, ranking, application
+discovery, launching, the calculator, emoji search, window actions, snippets,
+scripts, quicklink resolution and all third-party manifest commands. **No root
+query, clipboard body, snippet, script or usage statistic is ever transmitted
+by Ansa.**
+
+Some actions hand off to other software, which then applies its own network
+policy: extensions open URLs or app URIs in your browser or registered app, and
+the built-in Homebrew extension runs your installed `brew` executable when you
+press Enter on a shown command. `brew` can download package definitions and
+packages from the network. Third-party extension manifests are inert JSON and
+cannot make requests from inside Ansa.
 
 ## Clipboard history
 
@@ -91,6 +125,19 @@ do not store secrets in them. Scripts are files on disk, executed with your
 privileges and **not sandboxed**. Ansa shows the command before it runs it and
 asks for confirmation for consequential actions, but it cannot contain what a
 script you wrote does.
+
+## Extensions
+
+Extensions are disabled where they require a capability you have not approved:
+built-ins are enabled on first run and can be disabled per extension;
+third-party manifests loaded from `extensions/*.json` are disabled until you
+enable them from the Extensions surface. Manifests can only describe opening an
+HTTPS URL or copying text and are never executed as code. Extension queries and
+results are not persisted or logged. The extension state written to disk is the
+enabled/disabled map and saved Color Picker favorites in
+`extensions/state.json`. Built-in GitHub and Spotify API requests are described
+above; see [docs/extensions.md](docs/extensions.md) for the full schema, network
+table and trust model.
 
 ## Quicklinks
 
