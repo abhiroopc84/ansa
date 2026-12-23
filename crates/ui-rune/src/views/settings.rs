@@ -1,0 +1,1040 @@
+//! Settings window view: Liquid Glass sidebar and preference panes.
+
+use ansa_platform_api::host_lifecycle::HostBackend;
+use ansa_storage::{LauncherPreferences, SettingKey, SettingValue};
+use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+
+use crate::Launcher;
+use crate::home::PreferenceControl;
+use crate::hotkeys::ShortcutKind;
+use crate::icons::Icon;
+use crate::settings::{
+    SETTINGS_SECTIONS, SETTINGS_SIDEBAR_WIDTH, SETTINGS_TITLEBAR_HEIGHT, section_controls,
+    shortcut_status_label,
+};
+use crate::theme::{CHIP_RADIUS, CLEAR, MODAL_RADIUS, Theme};
+
+fn sans(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight)
+}
+
+fn mono(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight).mono()
+}
+
+fn keycap(label: &str, t: &Theme) -> El {
+    row()
+        .h(22.0)
+        .min_w(22.0)
+        .px(6.0)
+        .center()
+        .radius(7.0)
+        .fill(t.surface_raised.alpha(0.5))
+        .border(1.0, t.border)
+        .child(
+            text(label.to_owned())
+                .font(mono(10.5, 500.0))
+                .color(t.muted_text),
+        )
+}
+
+fn card(children: Vec<El>, t: &Theme) -> El {
+    let mut c = col()
+        .w_full()
+        .padding(14.0)
+        .gap(8.0)
+        .radius(14.0)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border);
+    for child in children {
+        c = c.child(child);
+    }
+    c
+}
+
+fn section_title(title: &str, subtitle: &str, t: &Theme) -> El {
+    col()
+        .w_full()
+        .gap(2.0)
+        .child(text(title.to_owned()).font(sans(20.0, 650.0)).color(t.text))
+        .child(
+            text(subtitle.to_owned())
+                .font(sans(12.5, 450.0))
+                .color(t.muted_text)
+                .wrap(),
+        )
+}
+
+fn toggle_row<F>(key: &'static str, title: &str, detail: &str, on: bool, t: &Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    let mut text_col = col().grow(1.0).min_w(0.0).gap(1.0).justify_center().child(
+        text(title.to_owned())
+            .font(sans(13.0, 500.0).lh(18.0))
+            .color(t.text),
+    );
+    if !detail.is_empty() {
+        text_col = text_col.child(
+            text(detail.to_owned())
+                .font(sans(11.0, 450.0).lh(16.0))
+                .color(t.muted_text)
+                .wrap(),
+        );
+    }
+    row()
+        .key(key)
+        .role("switch")
+        .label(title.to_owned())
+        .checked(on)
+        .focusable(true)
+        .hit()
+        .w_full()
+        .min_h(44.0)
+        .px(10.0)
+        .py(6.0)
+        .gap(10.0)
+        .items_center()
+        .radius(9.0)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(text_col)
+        .child({
+            let track = row()
+                .size(36.0, 20.0)
+                .padding(2.0)
+                .radius(10.0)
+                .fill(if on { t.accent } else { t.surface_raised })
+                .items_center();
+            let track = if on {
+                track.justify_end()
+            } else {
+                track.justify_start()
+            };
+            track.child(el().size(16.0, 16.0).radius(8.0).fill(if on {
+                t.on_accent
+            } else {
+                t.muted_text
+            }))
+        })
+}
+
+fn action_row<F>(key: &'static str, title: &str, value: &str, t: &Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(title.to_owned())
+        .focusable(true)
+        .hit()
+        .w_full()
+        .min_h(44.0)
+        .px(10.0)
+        .py(6.0)
+        .gap(10.0)
+        .items_center()
+        .radius(9.0)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(
+            text(title.to_owned())
+                .font(sans(13.0, 500.0).lh(18.0))
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(
+            text(value.to_owned())
+                .font(mono(11.0, 500.0).lh(18.0))
+                .color(t.muted_text)
+                .truncate()
+                .max_w(260.0),
+        )
+        .child(icon(Icon::Right.rune(), 14.0).color(t.faint))
+}
+
+type SegmentOption = (&'static str, bool, fn(&mut Launcher, &mut Tx));
+
+fn segmented(label: &str, detail: &str, options: [SegmentOption; 2], t: &Theme) -> El {
+    let mut control = row().gap(4.0);
+    for (name, active, action) in options {
+        control = control.child(
+            row()
+                .key(name)
+                .role("button")
+                .label(name)
+                .focusable(true)
+                .hit()
+                .h(28.0)
+                .px(12.0)
+                .center()
+                .radius(8.0)
+                .fill(if active { t.accent } else { CLEAR })
+                .border(1.0, if active { CLEAR } else { t.border })
+                .hover(if active { t.accent_strong } else { t.hover })
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| action(s, tx))
+                .child(text(name).font(sans(12.0, 550.0)).color(if active {
+                    t.on_accent
+                } else {
+                    t.text
+                })),
+        );
+    }
+    row()
+        .w_full()
+        .min_h(44.0)
+        .px(10.0)
+        .py(6.0)
+        .gap(10.0)
+        .items_center()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(
+                    text(label.to_owned())
+                        .font(sans(13.0, 500.0).lh(18.0))
+                        .color(t.text),
+                )
+                .child(
+                    text(detail.to_owned())
+                        .font(sans(11.0, 450.0).lh(16.0))
+                        .color(t.muted_text),
+                ),
+        )
+        .child(control)
+}
+
+pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
+    let t = s.theme();
+    cx.caption_color(t.text);
+    let insets = cx.chrome_insets();
+    let maximized = cx.is_maximized();
+    let (w, h) = cx.window_size();
+    let root = col()
+        .key("settings-root")
+        .w_full()
+        .h_full()
+        .fill(t.background);
+
+    // Titlebar band.
+    let title = row()
+        .key("settings-titlebar")
+        .w_full()
+        .h(SETTINGS_TITLEBAR_HEIGHT)
+        .items_center()
+        .window_drag()
+        .pl(insets.leading + 14.0)
+        .pr(insets.trailing + 14.0)
+        .gap(8.0)
+        .child(el().size(8.0, 8.0).radius(2.0).fill(t.accent))
+        .child(text("ansa settings").font(sans(12.0, 600.0)).color(t.text));
+    let title = if cfg!(windows) {
+        title
+            .child(spacer())
+            .child(caption_button(
+                "settings-min",
+                "Minimize",
+                false,
+                |_s, tx| tx.minimize(),
+                &t,
+            ))
+            .child(caption_button(
+                "settings-max",
+                if maximized { "Restore" } else { "Maximize" },
+                maximized,
+                |_s, tx| tx.toggle_maximized(),
+                &t,
+            ))
+            .child(caption_button(
+                "settings-close",
+                "Close settings",
+                false,
+                |_s, tx| tx.close_window(),
+                &t,
+            ))
+    } else {
+        title
+    };
+
+    // Sidebar.
+    let mut sidebar = col()
+        .key("settings-sidebar")
+        .w(SETTINGS_SIDEBAR_WIDTH)
+        .h_full()
+        .py(10.0)
+        .px(10.0)
+        .gap(2.0)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
+        .border_layout();
+    for (index, (title, slug)) in SETTINGS_SECTIONS.iter().enumerate() {
+        let active = s.settings.section == index;
+        sidebar = sidebar.child(
+            row()
+                .key(format!("settings-nav-{slug}"))
+                .role("button")
+                .label(*title)
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(34.0)
+                .px(10.0)
+                .gap(8.0)
+                .items_center()
+                .radius(9.0)
+                .fill(if active { t.selected(s.glass) } else { CLEAR })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+                    s.settings.section = index;
+                    s.settings.focus = 0;
+                })
+                .child(icon(section_icon(index).rune(), 15.0).color(if active {
+                    t.text
+                } else {
+                    t.muted_text
+                }))
+                .child(
+                    text(title.to_owned())
+                        .font(sans(12.5, if active { 600.0 } else { 500.0 }))
+                        .color(if active { t.text } else { t.muted_text }),
+                ),
+        );
+    }
+    sidebar = sidebar
+        .child(spacer())
+        .child(
+            text("ansa")
+                .font(sans(15.0, 600.0))
+                .color(t.muted_text)
+                .px(10.0),
+        )
+        .child(
+            text(format!("v{}", crate::release_version()))
+                .font(mono(10.0, 450.0))
+                .color(t.faint)
+                .px(10.0),
+        );
+
+    let content = settings_content(
+        s,
+        &t,
+        (w - SETTINGS_SIDEBAR_WIDTH).max(200.0),
+        (h - SETTINGS_TITLEBAR_HEIGHT).max(200.0),
+    );
+    let body = row()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(sidebar)
+        .child(content);
+
+    let mut root = root
+        .child(title)
+        .child(el().w_full().h(1.0).fill(t.border))
+        .child(body);
+    if let Some(editor) = &s.settings.hotkey {
+        root = root.child(hotkey_overlay(s, editor, &t));
+    }
+    root
+}
+
+fn section_icon(index: usize) -> Icon {
+    match index {
+        0 => Icon::Settings,
+        1 => Icon::ClipboardList,
+        2 => Icon::Theme,
+        3 => Icon::App,
+        4 => Icon::CheckList,
+        5 => Icon::Calculator,
+        6 => Icon::Layers,
+        7 => Icon::Refresh,
+        _ => Icon::Settings,
+    }
+}
+
+fn caption_button<F>(key: &'static str, label: &'static str, active: bool, f: F, t: &Theme) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    let glyph = match label {
+        "Minimize" => Icon::WindowMinimize,
+        "Maximize" | "Restore" => Icon::WindowMaximize,
+        _ => Icon::WindowClose,
+    };
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hit()
+        .w(46.0)
+        .h(SETTINGS_TITLEBAR_HEIGHT)
+        .center()
+        .fill(CLEAR)
+        .hover(if label == "Close settings" {
+            Color::srgb(0xd64040).alpha(0.9)
+        } else {
+            t.hover
+        })
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(
+            icon(glyph.rune(), 15.0)
+                .color(t.text)
+                .opacity(if active { 0.6 } else { 1.0 }),
+        )
+}
+
+fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
+    let mut pane = col()
+        .key("settings-content")
+        .grow(1.0)
+        .h_full()
+        .min_h(0.0)
+        .min_w(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .padding(22.0)
+        .gap(12.0);
+    match s.settings.section {
+        0 => {
+            let prefs = &s.home.preferences;
+            pane = pane
+                .child(section_title(
+                    "General",
+                    "Window size, global shortcut and launcher status.",
+                    t,
+                ))
+                .child(card(
+                    vec![
+                        segmented(
+                            "Window size",
+                            "Compact shows only the search bar; Expanded shows Home.",
+                            [
+                                (
+                                    "Compact",
+                                    prefs.window_mode == ansa_storage::WindowMode::Compact,
+                                    |s, _tx| {
+                                        s.apply_preference(PreferenceControl::Compact);
+                                    },
+                                ),
+                                (
+                                    "Expanded",
+                                    prefs.window_mode == ansa_storage::WindowMode::Expanded,
+                                    |s, _tx| {
+                                        s.apply_preference(PreferenceControl::Expanded);
+                                    },
+                                ),
+                            ],
+                            t,
+                        ),
+                        action_row(
+                            "settings-hotkey",
+                            "Launcher shortcut",
+                            &shortcut_status_label(s, ShortcutKind::Summon),
+                            t,
+                            |s, _tx| {
+                                s.open_hotkey_editor(ShortcutKind::Summon);
+                            },
+                        ),
+                        action_row(
+                            "settings-setup",
+                            "First-run setup",
+                            "Open setup",
+                            t,
+                            |s, tx| {
+                                if let Some(driver) = s.driver.as_ref() {
+                                    s.setup =
+                                        Some(crate::setup::SetupState::new(driver.onboarding()));
+                                    s.settings_open = false;
+                                    s.handle.open();
+                                    s.close_settings_window();
+                                    let _ = tx;
+                                }
+                            },
+                        ),
+                    ],
+                    t,
+                ))
+                .child(card(
+                    vec![
+                        status_line("Applications", &s.settings_summary().applications, t),
+                        status_line("Appearance", &s.settings_summary().appearance, t),
+                        status_line("Vault", &s.settings_summary().vault, t),
+                        status_line("Profile", &s.settings_summary().storage, t),
+                    ],
+                    t,
+                ));
+            if s.demo {
+                pane = pane.child(card(vec![
+                    toggle_row(
+                        "demo-taskbar",
+                        "Open as desktop window",
+                        "Show ansa as a normal taskbar window instead of a floating popup.",
+                        s.demo_taskbar_window,
+                        t,
+                        |s, _tx| {
+                            let next = !s.demo_taskbar_window;
+                            s.set_demo_taskbar_window(next);
+                        },
+                    ),
+                    toggle_row(
+                        "demo-shadow",
+                        "Disable shadow",
+                        "Drop the transparent shadow gutter so captures match the rounded panel exactly.",
+                        s.demo_shadow_disabled,
+                        t,
+                        |s, _tx| {
+                            s.demo_shadow_disabled = !s.demo_shadow_disabled;
+                        },
+                    ),
+                ], t));
+            }
+        }
+        1 => {
+            let clip = &s.local.clipboard_settings;
+            let sources: Vec<ansa_clipboard::SourceApp> = s
+                .local
+                .clipboard
+                .as_ref()
+                .map(|service| {
+                    let mut out: Vec<ansa_clipboard::SourceApp> = Vec::new();
+                    for item in service.items() {
+                        if let Some(source) = &item.source
+                            && !out
+                                .iter()
+                                .any(|existing| existing.name().eq_ignore_ascii_case(source.name()))
+                        {
+                            out.push(source.clone());
+                        }
+                    }
+                    out
+                })
+                .unwrap_or_default();
+            let mut cards = vec![
+                toggle_row(
+                    "clip-enabled",
+                    "Capture clipboard history",
+                    "Save copied text, images, files and links in the sealed local vault.",
+                    clip.enabled,
+                    t,
+                    |s, _tx| {
+                        let next = !s.local.clipboard_settings.enabled;
+                        let _ = s.set_clipboard_setting(
+                            SettingKey::ClipboardEnabled,
+                            SettingValue::Bool(next),
+                        );
+                        s.local.clipboard_settings.enabled = next;
+                    },
+                ),
+                action_row(
+                    "clip-history-shortcut",
+                    "Clipboard history shortcut",
+                    &s.hotkeys.label(ShortcutKind::ClipboardHistory),
+                    t,
+                    |s, _tx| s.open_hotkey_editor(ShortcutKind::ClipboardHistory),
+                ),
+                action_row(
+                    "clip-sequential-shortcut",
+                    "Sequential paste shortcut",
+                    &s.hotkeys.label(ShortcutKind::ClipboardSequential),
+                    t,
+                    |s, _tx| s.open_hotkey_editor(ShortcutKind::ClipboardSequential),
+                ),
+                action_row(
+                    "clip-default-action",
+                    "Default activation",
+                    clip.default_action.label(),
+                    t,
+                    |s, _tx| {
+                        let next = s.local.clipboard_settings.default_action.next();
+                        let _ = s.set_clipboard_setting(
+                            SettingKey::ClipboardDefaultAction,
+                            SettingValue::ClipboardActivation(next),
+                        );
+                        s.local.clipboard_settings.default_action = next;
+                    },
+                ),
+                action_row(
+                    "clip-retention",
+                    "History retention",
+                    clip.retention.label(),
+                    t,
+                    |s, _tx| {
+                        let next = s.local.clipboard_settings.retention.next();
+                        let _ = s.set_clipboard_setting(
+                            SettingKey::ClipboardRetention,
+                            SettingValue::ClipboardRetention(next),
+                        );
+                        s.local.clipboard_settings.retention = next;
+                    },
+                ),
+                toggle_row(
+                    "clip-ocr",
+                    "OCR images",
+                    "Extract searchable text from captured images and PDFs locally.",
+                    clip.ocr_enabled,
+                    t,
+                    |s, _tx| {
+                        let next = !s.local.clipboard_settings.ocr_enabled;
+                        let _ = s.set_clipboard_setting(
+                            SettingKey::ClipboardOcrEnabled,
+                            SettingValue::Bool(next),
+                        );
+                        s.local.clipboard_settings.ocr_enabled = next;
+                    },
+                ),
+            ];
+            for source in sources.into_iter().take(8) {
+                let excluded = clip
+                    .excluded_apps
+                    .iter()
+                    .any(|app| app.id.eq_ignore_ascii_case(source.name()));
+                let name = source.name().to_owned();
+                cards.push(toggle_row(
+                    "clip-source",
+                    &format!("Exclude {name}"),
+                    "Ignore copies made by this application.",
+                    excluded,
+                    t,
+                    move |s, _tx| {
+                        let mut apps = s.local.clipboard_settings.excluded_apps.clone();
+                        if let Some(index) = apps
+                            .iter()
+                            .position(|app| app.id.eq_ignore_ascii_case(source.name()))
+                        {
+                            apps.remove(index);
+                        } else {
+                            apps.push(ansa_storage::ExcludedApplication {
+                                id: source.name().to_owned(),
+                                name: source.name().to_owned(),
+                            });
+                        }
+                        let _ = s.set_clipboard_setting(
+                            SettingKey::ClipboardExcludedApps,
+                            SettingValue::ClipboardExcludedApps(apps.clone()),
+                        );
+                        s.local.clipboard_settings.excluded_apps = apps;
+                    },
+                ));
+            }
+            cards.push(row().w_full().gap(8.0).child(action_button_local(
+                "clip-clear-settings",
+                "Clear History",
+                false,
+                t,
+                |s, _tx| {
+                    s.local.clipboard_confirm =
+                        Some(crate::features::ClipboardConfirm::ClearHistory);
+                },
+            )));
+            pane = pane
+                .child(section_title(
+                    "Clipboard",
+                    "History capture, shortcuts, retention and exclusions.",
+                    t,
+                ))
+                .child(card(cards, t));
+            if let Some(message) = s
+                .hotkeys
+                .history_error
+                .as_ref()
+                .or(s.hotkeys.sequential_error.as_ref())
+            {
+                pane = pane.child(
+                    text(message.clone())
+                        .font(sans(12.0, 500.0))
+                        .color(t.danger)
+                        .wrap(),
+                );
+            }
+        }
+        2 => {
+            pane = pane
+                .child(section_title("Appearance", "Liquid Glass materials, theme and contrast.", t))
+                .child(card(vec![
+                    segmented(
+                        "Theme",
+                        "Light or dark palette across launcher and Settings.",
+                        [
+                            ("Light", s.light, |s, _tx| {
+                                if !s.light {
+                                    s.toggle_theme();
+                                }
+                            }),
+                            ("Dark", !s.light, |s, _tx| {
+                                if s.light {
+                                    s.toggle_theme();
+                                }
+                            }),
+                        ],
+                        t,
+                    ),
+                    toggle_row(
+                        "glass-toggle",
+                        "Glass backdrop",
+                        "Native Liquid Glass on macOS 26, Acrylic on Windows 11, compositor blur on Wayland.",
+                        s.glass,
+                        t,
+                        |s, _tx| s.toggle_glass(),
+                    ),
+                ], t))
+                .child(card(vec![
+                    text("Material notes").font(sans(12.0, 600.0)).color(t.text),
+                    text("On macOS the panel uses NSGlassEffectView. On Windows 11 it requests the documented HostBackdropBrush acrylic recipe; on Linux Wayland compositor blur is used where advertised. Elsewhere the translucent fill is the fallback.").font(sans(11.5, 450.0).lh(17.0)).color(t.muted_text).wrap(),
+                ], t));
+        }
+        3..=5 => {
+            let (title, subtitle) = match s.settings.section {
+                3 => (
+                    "Home",
+                    "Favorites, suggestions, commands and active runs on the home surface.",
+                ),
+                4 => (
+                    "Quick bar",
+                    "Choose which scopes appear under the search header.",
+                ),
+                _ => (
+                    "Behavior",
+                    "Usage learning, Windows key tap and reset policy.",
+                ),
+            };
+            let mut rows = Vec::new();
+            for control in section_controls(s) {
+                let (label, value) = control.text(&s.home.preferences);
+                if control == PreferenceControl::Compact || control == PreferenceControl::Expanded {
+                    continue;
+                }
+                if matches!(
+                    control,
+                    PreferenceControl::ClearUsage | PreferenceControl::RemoveMissing
+                ) {
+                    rows.push(action_row("pref-action", label, value, t, move |s, _tx| {
+                        s.apply_preference(control);
+                    }));
+                    continue;
+                }
+                let on = preference_on(control, &s.home.preferences);
+                rows.push(toggle_row(
+                    "pref-toggle",
+                    label,
+                    "",
+                    on,
+                    t,
+                    move |s, _tx| {
+                        s.apply_preference(control);
+                    },
+                ));
+                let _ = value;
+            }
+            pane = pane
+                .child(section_title(title, subtitle, t))
+                .child(card(rows, t));
+        }
+        6 => {
+            pane = pane
+                .child(section_title(
+                    "Integration",
+                    "Global shortcuts and local system adapters.",
+                    t,
+                ))
+                .child(card(
+                    vec![
+                        status_line(
+                            "Launcher shortcut",
+                            &shortcut_status_label(s, ShortcutKind::Summon),
+                            t,
+                        ),
+                        status_line(
+                            "Clipboard history",
+                            &shortcut_status_label(s, ShortcutKind::ClipboardHistory),
+                            t,
+                        ),
+                        status_line(
+                            "Sequential paste",
+                            &shortcut_status_label(s, ShortcutKind::ClipboardSequential),
+                            t,
+                        ),
+                        status_line("Backend", &format!("{:?}", HostBackend::current()), t),
+                        status_line("Vault", &s.settings_summary().vault, t),
+                    ],
+                    t,
+                ));
+            if let Some(notice) = s.hotkeys.notice() {
+                pane = pane.child(
+                    text(notice.to_owned())
+                        .font(sans(12.0, 500.0))
+                        .color(t.danger)
+                        .wrap(),
+                );
+            }
+            if let Some(warning) = &s.local.warning {
+                pane = pane.child(
+                    text(warning.clone())
+                        .font(sans(12.0, 450.0))
+                        .color(t.danger)
+                        .wrap(),
+                );
+            }
+        }
+        _ => {
+            pane = pane
+                .child(section_title(
+                    "Maintenance",
+                    "Rebuild catalogs and clear learned state.",
+                    t,
+                ))
+                .child(card(
+                    vec![
+                        action_row(
+                            "maintenance-clear",
+                            "Clear learned rankings",
+                            "Clear",
+                            t,
+                            |s, _tx| {
+                                s.apply_preference(PreferenceControl::ClearUsage);
+                            },
+                        ),
+                        action_row(
+                            "maintenance-missing",
+                            "Remove unavailable favorites",
+                            "Remove",
+                            t,
+                            |s, _tx| {
+                                s.apply_preference(PreferenceControl::RemoveMissing);
+                            },
+                        ),
+                        action_row(
+                            "maintenance-refresh",
+                            "Refresh application catalog",
+                            "Rescan",
+                            t,
+                            |s, _tx| {
+                                s.refresh_catalog_sync();
+                            },
+                        ),
+                        action_row(
+                            "maintenance-setup",
+                            "Reset setup",
+                            "Open setup",
+                            t,
+                            |s, _tx| {
+                                if let Some(driver) = s.driver.as_ref() {
+                                    s.setup =
+                                        Some(crate::setup::SetupState::new(driver.onboarding()));
+                                    s.settings_open = false;
+                                    s.handle.open();
+                                    s.close_settings_window();
+                                }
+                            },
+                        ),
+                    ],
+                    t,
+                ));
+        }
+    }
+    let _ = (width, height);
+    pane
+}
+
+fn preference_on(control: PreferenceControl, prefs: &LauncherPreferences) -> bool {
+    match control {
+        PreferenceControl::Compact => prefs.window_mode == ansa_storage::WindowMode::Compact,
+        PreferenceControl::Expanded => prefs.window_mode == ansa_storage::WindowMode::Expanded,
+        PreferenceControl::Strip => prefs.compact_favorites,
+        PreferenceControl::Navigation => prefs.expand_on_navigation,
+        PreferenceControl::Favorites => prefs.show_favorites,
+        PreferenceControl::Suggestions => prefs.show_suggestions,
+        PreferenceControl::Commands => prefs.show_commands,
+        PreferenceControl::Runs => prefs.show_active_runs,
+        PreferenceControl::QuickBar => prefs.quick_bar,
+        PreferenceControl::QuickClipboard => prefs.quick_bar_clipboard,
+        PreferenceControl::QuickCalculator => prefs.quick_bar_calculator,
+        PreferenceControl::QuickSnippets => prefs.quick_bar_snippets,
+        PreferenceControl::QuickScripts => prefs.quick_bar_scripts,
+        PreferenceControl::QuickWindows => prefs.quick_bar_windows,
+        PreferenceControl::Usage => prefs.learn_usage,
+        PreferenceControl::WindowsKey => prefs.bare_win,
+        _ => false,
+    }
+}
+
+fn status_line(label: &'static str, value: &str, t: &Theme) -> El {
+    row()
+        .w_full()
+        .min_h(36.0)
+        .px(10.0)
+        .gap(10.0)
+        .items_center()
+        .child(
+            text(label)
+                .font(sans(12.5, 500.0).lh(18.0))
+                .color(t.muted_text)
+                .w(150.0),
+        )
+        .child(
+            text(value.to_owned())
+                .font(mono(11.0, 450.0).lh(18.0))
+                .color(t.text)
+                .truncate()
+                .grow(1.0),
+        )
+}
+
+fn action_button_local<F>(key: &'static str, label: &str, primary: bool, t: &Theme, f: F) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hit()
+        .h(30.0)
+        .px(12.0)
+        .center()
+        .radius(9.0)
+        .fill(if primary { t.accent } else { t.tile })
+        .border(1.0, if primary { CLEAR } else { t.border })
+        .hover(if primary { t.accent_strong } else { t.hover })
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(
+            text(label.to_owned())
+                .font(sans(12.0, 600.0))
+                .color(if primary { t.on_accent } else { t.text }),
+        )
+}
+
+fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &Theme) -> El {
+    let mut keycaps = row().w_full().gap(6.0).items_center().flex_wrap();
+    let tokens: Vec<&str> = editor.draft.split('+').collect();
+    for token in &tokens {
+        let family = if token.to_ascii_lowercase().contains("ctrl") {
+            Some(("ctrl", token.to_string()))
+        } else if token.to_ascii_lowercase().contains("alt") {
+            Some(("alt", token.to_string()))
+        } else if token.to_ascii_lowercase().contains("shift") {
+            Some(("shift", token.to_string()))
+        } else if token.to_ascii_lowercase().contains("super")
+            || token.to_ascii_lowercase().contains("win")
+            || token.to_ascii_lowercase().contains("cmd")
+        {
+            Some(("super", token.to_string()))
+        } else {
+            None
+        };
+        if let Some((family, label)) = family {
+            keycaps = keycaps.child(
+                row()
+                    .key(format!("hotkey-key-{family}"))
+                    .role("button")
+                    .label(format!("Cycle {label} side"))
+                    .focusable(true)
+                    .hit()
+                    .h(26.0)
+                    .px(8.0)
+                    .center()
+                    .radius(CHIP_RADIUS)
+                    .fill(t.tile)
+                    .border(1.0, t.border)
+                    .hover(t.hover)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.cycle_hotkey_side(family))
+                    .child(text(label).font(mono(11.0, 550.0)).color(t.text)),
+            );
+        } else {
+            keycaps = keycaps.child(keycap(token, t));
+        }
+    }
+    if editor.modifier_preview != 0 && !editor.modifiers_captured {
+        keycaps = keycaps.child(
+            text(format!("{} (incomplete)", editor.preview_label()))
+                .font(mono(11.0, 500.0))
+                .color(t.muted_text),
+        );
+    }
+    let mut card = col()
+        .key("hotkey-editor")
+        .w(390.0)
+        .padding(16.0)
+        .gap(10.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.4),
+            inset: false,
+        })
+        .child(
+            text(editor.target_label().to_owned())
+                .font(sans(15.0, 600.0))
+                .color(t.text),
+        )
+        .child(
+            text(if editor.recording {
+                "Press the shortcut keys, then Enter to confirm."
+            } else {
+                "Enter confirms · Esc cancels and keeps the current shortcut."
+            })
+            .font(sans(12.0, 450.0))
+            .color(t.muted_text)
+            .wrap(),
+        )
+        .child(keycaps)
+        .child(
+            text("Click modifier keycaps to cycle Ctrl → L Ctrl → R Ctrl, Alt, Shift and Super.")
+                .font(sans(10.5, 450.0))
+                .color(t.faint)
+                .wrap(),
+        );
+    if let Some(message) = &editor.message {
+        card = card.child(
+            text(message.clone())
+                .font(sans(11.5, 500.0))
+                .color(t.danger)
+                .wrap(),
+        );
+    }
+    card = card.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .justify_end()
+            .child(action_button_local(
+                "hotkey-cancel",
+                "Cancel",
+                false,
+                t,
+                |s, _tx| s.close_hotkey_editor(),
+            ))
+            .child(action_button_local(
+                "hotkey-confirm",
+                "Confirm",
+                true,
+                t,
+                |s, _tx| {
+                    s.confirm_hotkey_editor();
+                },
+            )),
+    );
+    el().key("hotkey-modal")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
+        .fill(Color::BLACK.alpha(0.28))
+        .on_press(|s: &mut Launcher, _tx: &mut Tx| s.close_hotkey_editor())
+        .child(card.on_press(|_: &mut Launcher, _: &mut Tx| {}))
+}
