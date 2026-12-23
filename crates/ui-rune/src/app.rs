@@ -1,0 +1,1155 @@
+//! Application state, startup, polling and window lifecycle for the Rune shell.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ansa_core::{Engine, action_panel::ActionPanel};
+use ansa_domain::{Command, CommandId};
+use ansa_platform_api::AppEntry;
+use ansa_storage::{SettingKey, SettingValue, Theme as StoredTheme, WindowMode};
+use rune::{AppHandle, TextEdit, Tx, WindowHandle, WindowOptions};
+
+use crate::features::{FeatureKind, LocalFeatures};
+use crate::home::{self, Home, PreferenceControl, Presentation};
+use crate::hotkeys::{Hotkeys, ShortcutKind};
+use crate::settings::{SettingsState, settings_spec};
+use crate::setup::SetupState;
+use crate::theme::{self, Theme, WIDTH};
+use crate::{daily, demo, smoke};
+
+pub(crate) struct Launcher {
+    pub(crate) handle: AppHandle<Launcher>,
+    pub(crate) settings_window: Option<WindowHandle>,
+    pub(crate) settings_open: bool,
+    pub(crate) settings: SettingsState,
+    pub(crate) engine: Engine,
+    pub(crate) registry: ansa_alpha::FeatureRegistry,
+    pub(crate) query: TextEdit,
+    pub(crate) feature_edit: TextEdit,
+    pub(crate) action_edit: TextEdit,
+    pub(crate) alias_edit: TextEdit,
+    pub(crate) home: Home,
+    pub(crate) home_selected: usize,
+    pub(crate) local: LocalFeatures,
+    pub(crate) driver: Option<ansa_alpha::DailyDriver>,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) storage_error: Option<String>,
+    pub(crate) status: String,
+    pub(crate) detail: Option<String>,
+    pub(crate) light: bool,
+    pub(crate) glass: bool,
+    pub(crate) visible: bool,
+    pub(crate) demo: bool,
+    pub(crate) demo_taskbar_window: bool,
+    pub(crate) demo_shadow_disabled: bool,
+    pub(crate) setup: Option<SetupState>,
+    pub(crate) panel: Option<ActionPanel>,
+    pub(crate) emoji_query: Option<String>,
+    pub(crate) emoji_results: Vec<ansa_alpha::EmojiHit>,
+    pub(crate) emoji_selected: usize,
+    pub(crate) emoji_error: Option<String>,
+    pub(crate) hotkeys: Hotkeys,
+    pub(crate) native_entries: Vec<AppEntry>,
+    pub(crate) icon_sources: BTreeMap<CommandId, String>,
+    pub(crate) catalog_skipped: Vec<ansa_alpha::SkippedQuicklink>,
+    pub(crate) catalog_warning: Option<String>,
+    pub(crate) persisted_settings: Option<daily::PersistedSettings>,
+    pub(crate) suppress_focus_dismiss: bool,
+    pub(crate) requested_height: f32,
+    pub(crate) shrink_deadline: Option<Instant>,
+    pub(crate) opaque_glass: bool,
+    pub(crate) last_power_check: Instant,
+    pub(crate) pending_initial_focus: bool,
+    pub(crate) startup_focus_attempts: u8,
+    pub(crate) startup_smoke: bool,
+    pub(crate) interaction_smoke: bool,
+    pub(crate) smoke_frames: u32,
+    pub(crate) a11y_fixture: bool,
+    pub(crate) last_clipboard_poll: Instant,
+    pub(crate) last_script_poll: Instant,
+    pub(crate) settings_closed_at: Option<Instant>,
+    pub(crate) main_window: Arc<Mutex<Option<WindowHandle>>>,
+    pub(crate) window: crate::window_editor::WindowConfig,
+    pub(crate) icon_pixels: Arc<Mutex<HashMap<String, Option<Arc<rune::Pixels>>>>>,
+    pub(crate) icon_pending: Arc<Mutex<HashSet<String>>>,
+}
+
+/// Inputs resolved from the command line before the window exists.
+pub(crate) struct LaunchArgs {
+    pub(crate) data_dir: PathBuf,
+    pub(crate) demo: bool,
+    pub(crate) light: bool,
+    pub(crate) glass: bool,
+    pub(crate) startup_smoke: bool,
+    pub(crate) interaction_smoke: bool,
+    pub(crate) a11y_fixture: bool,
+    pub(crate) setup_requested: bool,
+    pub(crate) fixture_run: bool,
+}
+
+impl LaunchArgs {
+    pub(crate) fn from_env() -> Self {
+        let args: Vec<String> = std::env::args().collect();
+        let has = |flag: &str| args.iter().any(|arg| arg == flag);
+        let a11y_fixture = has("--a11y-fixture");
+        let interaction_smoke = cfg!(debug_assertions) && has("--interaction-smoke-test");
+        let startup_smoke = !interaction_smoke && has("--smoke-test");
+        let native_smoke = has("--smoke-test");
+        let fixture_run = a11y_fixture || interaction_smoke || native_smoke;
+        let demo = has("--demo") && !fixture_run;
+        let explicit_data_dir = std::env::var_os(daily::DATA_DIR_ENV)
+            .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
+        let data_dir = if demo {
+            daily::demo_data_dir()
+        } else if fixture_run && !explicit_data_dir {
+            daily::smoke_data_dir()
+        } else {
+            daily::default_data_dir()
+        };
+        Self {
+            data_dir,
+            demo,
+            light: has("--light"),
+            glass: !has("--opaque"),
+            startup_smoke,
+            interaction_smoke,
+            a11y_fixture,
+            setup_requested: has("--setup"),
+            fixture_run,
+        }
+    }
+}
+
+fn glass_fallback_active() -> bool {
+    #[cfg(windows)]
+    {
+        ansa_platform_windows::window::host_backdrop_blur_unavailable()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+impl Launcher {
+    pub(crate) fn new(
+        handle: AppHandle<Launcher>,
+        args: LaunchArgs,
+        main_window: Arc<Mutex<Option<WindowHandle>>>,
+    ) -> Self {
+        let commands = daily::builtin_commands();
+        let engine = Engine::new(commands);
+        let mut registry = ansa_alpha::build_registry();
+        registry.register_provider(ansa_alpha::CatalogSearchProvider::new(
+            engine.catalog().to_vec(),
+        ));
+        registry.register_provider(ansa_alpha::clipboard_provider(&[]));
+        registry.register_provider(ansa_alpha::snippet_provider(
+            &ansa_snippets::SnippetLibrary::new(),
+        ));
+        registry.register_provider(ansa_alpha::script_provider(
+            &ansa_scripts::ScriptLibrary::new(),
+        ));
+        registry.register_provider(ansa_alpha::window_provider(&[]));
+
+        let mut query = TextEdit::new("");
+        query.focused = true;
+        let feature_edit = TextEdit::new("");
+        let action_edit = TextEdit::new("");
+        let alias_edit = TextEdit::new("");
+        let mut launcher = Self {
+            handle,
+            settings_window: None,
+            settings_open: false,
+            settings: SettingsState::default(),
+            engine,
+            registry,
+            query,
+            feature_edit,
+            action_edit,
+            alias_edit,
+            home: Home::default(),
+            home_selected: 0,
+            local: LocalFeatures::default(),
+            driver: None,
+            data_dir: args.data_dir.clone(),
+            storage_error: None,
+            status: "Discovering applications…".to_owned(),
+            detail: None,
+            light: args.light,
+            glass: args.glass,
+            visible: true,
+            demo: args.demo,
+            demo_taskbar_window: false,
+            demo_shadow_disabled: false,
+            setup: None,
+            panel: None,
+            emoji_query: None,
+            emoji_results: Vec::new(),
+            emoji_selected: 0,
+            emoji_error: None,
+            hotkeys: Hotkeys::default(),
+            native_entries: Vec::new(),
+            icon_sources: BTreeMap::new(),
+            catalog_skipped: Vec::new(),
+            catalog_warning: None,
+            persisted_settings: None,
+            suppress_focus_dismiss: false,
+            requested_height: 0.0,
+            shrink_deadline: None,
+            opaque_glass: false,
+            last_power_check: Instant::now(),
+            pending_initial_focus: true,
+            startup_focus_attempts: 4,
+            startup_smoke: args.startup_smoke,
+            interaction_smoke: args.interaction_smoke,
+            smoke_frames: 0,
+            a11y_fixture: args.a11y_fixture,
+            last_clipboard_poll: Instant::now(),
+            last_script_poll: Instant::now(),
+            settings_closed_at: None,
+            main_window,
+            window: crate::window_editor::WindowConfig::default(),
+            icon_pixels: Arc::new(Mutex::new(HashMap::new())),
+            icon_pending: Arc::new(Mutex::new(HashSet::new())),
+        };
+        launcher.load(args);
+        launcher
+    }
+
+    fn load(&mut self, args: LaunchArgs) {
+        let driver = if args.demo {
+            match demo::open_profile(&self.data_dir) {
+                Ok(driver) => Some(driver),
+                Err(error) => {
+                    eprintln!("Ansa demo profile: {error}");
+                    ansa_alpha::DailyDriver::open(&self.data_dir).ok()
+                }
+            }
+        } else if args.fixture_run {
+            ansa_alpha::DailyDriver::open(&self.data_dir).ok()
+        } else {
+            match ansa_alpha::DailyDriver::open(&self.data_dir) {
+                Ok(driver) => Some(driver),
+                Err(error) => {
+                    self.storage_error = Some(error.to_string());
+                    None
+                }
+            }
+        };
+        self.driver = driver;
+        if let Some(driver) = self.driver.as_ref() {
+            self.persisted_settings = Some(daily::read_persisted_settings(driver));
+            if let Ok(Some(snapshot)) = driver.get_setting(SettingKey::LauncherPreferences)
+                && let SettingValue::LauncherPreferences(prefs) = snapshot.value
+            {
+                self.home.preferences = prefs;
+            }
+            if let Ok(Some(snapshot)) = driver.get_setting(SettingKey::LauncherHistory)
+                && let SettingValue::LauncherHistory(history) = snapshot.value
+            {
+                self.home.history = history;
+            }
+            if !self.light
+                && let Some(daily::PersistedSettings { theme, .. }) =
+                    self.persisted_settings.as_ref()
+            {
+                self.light = theme == "light";
+            }
+            self.local.clipboard_settings = crate::features::load_clipboard_settings(driver);
+            if !self.demo
+                && let Ok(Some(snapshot)) = driver.get_setting(SettingKey::Theme)
+                && let SettingValue::Theme(theme) = snapshot.value
+            {
+                match theme {
+                    StoredTheme::Light => self.light = true,
+                    StoredTheme::Dark => self.light = false,
+                    StoredTheme::System => {}
+                }
+            }
+            self.setup = if args.setup_requested || !driver.onboarding().status().is_completed() {
+                Some(SetupState::new(driver.onboarding()))
+            } else {
+                None
+            };
+        }
+        let saved_hotkey = self
+            .driver
+            .as_ref()
+            .map(crate::summon::saved)
+            .unwrap_or(ansa_platform_api::hotkey::HotkeyBinding::DEFAULT)
+            .canonical();
+        if !args.fixture_run || self.a11y_fixture {
+            let handle = self.handle.clone();
+            self.hotkeys
+                .install(Some(&saved_hotkey), move || handle.wake());
+        }
+        self.refresh_catalog_sync();
+        self.ensure_local_services();
+        {
+            let handle = self.handle.clone();
+            self.load_window_settings(move || handle.wake());
+        }
+        if !self.demo && !self.fixture_run() {
+            self.local.invocation = self.local.invocation.wrapping_add(1);
+            self.local.insertion_target =
+                ansa_platform_api::insertion::capture_insertion_target(None, self.local.invocation);
+        }
+        self.refresh_home();
+        if self.demo {
+            for (url, preview) in demo::link_previews() {
+                let pixels = crate::features::LinkImagePixels {
+                    image: preview
+                        .image
+                        .as_ref()
+                        .and_then(crate::features::decode_preview_image),
+                };
+                self.local.link_pixels.insert(url.clone(), pixels);
+                self.local.link_cache.insert(url, preview);
+            }
+            self.local.windows_fixture = Some(demo::window_fixtures());
+        }
+        if self.demo {
+            // Demo mode never shows the first-run setup card.
+            self.setup = None;
+        }
+        if args.a11y_fixture {
+            self.status = format!(
+                "{} built-in commands · accessibility fixture",
+                self.engine.catalog().len()
+            );
+        }
+        self.handle.set_color_scheme(if self.light {
+            rune::ColorScheme::Light
+        } else {
+            rune::ColorScheme::Dark
+        });
+        self.shrink_deadline = None;
+        self.opaque_glass = glass_fallback_active();
+        self.sync_window_height_requested();
+    }
+
+    pub(crate) fn refresh_catalog_sync(&mut self) {
+        let demo = self.demo;
+        let discovery: Result<Vec<AppEntry>, String> = if demo {
+            Ok(demo::app_entries())
+        } else if self.a11y_fixture || self.demo || self.startup_smoke {
+            Ok(Vec::new())
+        } else {
+            ansa_platform_api::discover_applications()
+        };
+        let result = daily::refresh_catalog(self.driver.as_mut(), discovery.clone());
+        self.native_entries = discovery.unwrap_or_default();
+        self.icon_sources = self
+            .native_entries
+            .iter()
+            .filter_map(|entry| Some((CommandId::new(&entry.id).ok()?, entry.icon_source.clone()?)))
+            .collect();
+        match result {
+            Ok(load) => {
+                let summary = if demo {
+                    format!("Demo mode · {}", load.summary())
+                } else {
+                    load.summary()
+                };
+                self.catalog_skipped = load.skipped;
+                self.catalog_warning = load.warning.clone();
+                self.replace_catalog(load.commands);
+                self.status = match (&self.storage_error, &self.catalog_warning) {
+                    (Some(error), warning) => {
+                        let mut status = format!(
+                            "{summary} · {}",
+                            daily::storage_recovery(&self.data_dir, error)
+                        );
+                        if let Some(warning) = warning {
+                            status.push_str(&format!(" · {warning}"));
+                        }
+                        status
+                    }
+                    (None, Some(warning)) => format!("{summary} · {warning}"),
+                    (None, None) => summary,
+                };
+            }
+            Err(error) => {
+                self.status = match &self.storage_error {
+                    Some(open_error) => daily::storage_recovery(&self.data_dir, open_error),
+                    None => format!("Catalog refresh failed (previous catalog kept): {error}"),
+                };
+            }
+        }
+        self.rebuild_feature_providers();
+        self.resync_search();
+    }
+
+    pub(crate) fn replace_catalog(&mut self, commands: Vec<Command>) {
+        self.engine.replace_catalog(commands);
+        self.registry
+            .register_provider(ansa_alpha::CatalogSearchProvider::new(
+                self.engine.catalog().to_vec(),
+            ));
+        self.home_selected = self
+            .home_selected
+            .min(self.home_model_len().saturating_sub(1));
+    }
+
+    pub(crate) fn refresh_home(&mut self) {
+        let running = self.local.active_run.as_ref().and_then(|(_, id)| {
+            self.engine
+                .catalog()
+                .iter()
+                .find(|command| {
+                    command.id.namespace() == "launcher-run" && command.id.local() == id
+                })
+                .cloned()
+        });
+        let running_script = self.local.active_script_id.clone();
+        self.home.model = home::assemble_home(
+            self.engine.catalog().iter().cloned(),
+            &self.home.preferences,
+            &self.home.history,
+            running,
+            home::current_hour(),
+            running_script.as_deref(),
+        );
+        self.engine
+            .replace_signals(home::search_signals(&self.home.history));
+    }
+
+    pub(crate) fn home_model_len(&self) -> usize {
+        self.home.model.rows.len()
+    }
+
+    pub(crate) fn resync_search(&mut self) {
+        self.refresh_home();
+    }
+
+    pub(crate) fn theme(&self) -> Theme {
+        Theme::new(self.light, self.glass)
+    }
+
+    pub(crate) fn icon_pixels_for(&self, source: &str) -> Option<Arc<rune::Pixels>> {
+        if let Ok(cache) = self.icon_pixels.lock()
+            && let Some(value) = cache.get(source)
+        {
+            return value.clone();
+        }
+        let should_load = self
+            .icon_pending
+            .lock()
+            .map(|mut pending| pending.insert(source.to_owned()))
+            .unwrap_or(false);
+        if should_load {
+            let source = source.to_owned();
+            let data_dir = self.data_dir.clone();
+            let cache = self.icon_pixels.clone();
+            let pending = self.icon_pending.clone();
+            let handle = self.handle.clone();
+            std::thread::spawn(move || {
+                let result = crate::features::load_native_icon(&source, &data_dir);
+                if let Ok(mut pending) = pending.lock() {
+                    pending.remove(&source);
+                }
+                if let Ok(mut cache) = cache.lock() {
+                    cache.insert(source.clone(), result);
+                }
+                handle.update(|_launcher: &mut Launcher, _tx| {});
+            });
+        }
+        None
+    }
+
+    pub(crate) fn shell_margin(&self) -> f32 {
+        if self.demo && self.demo_shadow_disabled {
+            0.0
+        } else {
+            theme::SHELL_MARGIN
+        }
+    }
+
+    pub(crate) fn presentation(&self, query_resolved: bool) -> Presentation {
+        Presentation::derive(
+            !self.engine.query().trim().is_empty()
+                || self.panel.is_some()
+                || self.emoji_query.is_some()
+                || query_resolved,
+            self.local.mode.is_some()
+                || self.local.form.is_some()
+                || self.setup.is_some()
+                || self.detail.is_some()
+                || self.panel.is_some()
+                || self.emoji_query.is_some(),
+            self.panel.is_some() || self.home.alias_target.is_some(),
+            self.home.preferences.window_mode,
+        )
+    }
+
+    pub(crate) fn launcher_height(&self) -> f32 {
+        if self.local.form.is_some() {
+            return theme::FORM_HEIGHT;
+        }
+        if self.setup.is_some() || self.local.mode.is_some() || self.detail.is_some() {
+            return home::EXPANDED_HEIGHT;
+        }
+        self.presentation(false).height()
+    }
+
+    fn sync_window_height_requested(&mut self) {
+        self.requested_height = 0.0;
+    }
+
+    fn apply_window_height(&mut self, tx: &mut Tx, height: f32) {
+        if (height - self.requested_height).abs() > 0.5 {
+            self.requested_height = height;
+            tx.set_resize_anchor(rune::ResizeAnchor::TopLeft);
+            tx.resize_window_instant((
+                WIDTH + 2.0 * self.shell_margin(),
+                height + 2.0 * theme::SHELL_MARGIN,
+            ));
+        }
+    }
+
+    /// Keeps the native window in step with the panel height while Rune animates
+    /// the panel's layout frame. Growing makes room immediately so the panel can
+    /// open downward; shrinking waits for the collapse animation to finish.
+    pub(crate) fn sync_window_height(&mut self, tx: &mut Tx) {
+        let target = self.launcher_height();
+        if self.demo || self.fixture_run() {
+            self.shrink_deadline = None;
+            self.apply_window_height(tx, target);
+            return;
+        }
+        if self.requested_height <= 0.5 {
+            self.apply_window_height(tx, target);
+            return;
+        }
+        if (target - self.requested_height).abs() <= 0.5 {
+            self.shrink_deadline = None;
+            return;
+        }
+        if target > self.requested_height {
+            self.shrink_deadline = None;
+            self.apply_window_height(tx, target);
+            tx.animated();
+        } else if self.shrink_deadline.is_none() {
+            self.shrink_deadline = Some(Instant::now() + Duration::from_millis(380));
+            tx.animated();
+        }
+    }
+
+    /// Applies the current launcher size to the main window without touching
+    /// the Settings window. The top-left anchor keeps the compact search bar at
+    /// the same screen position as the expanded header.
+    fn sync_main_window_size(&mut self) {
+        let wanted = self.launcher_height();
+        self.shrink_deadline = None;
+        self.requested_height = wanted;
+        let size = (
+            WIDTH + 2.0 * self.shell_margin(),
+            wanted + 2.0 * theme::SHELL_MARGIN,
+        );
+        if let Ok(slot) = self.main_window.lock()
+            && let Some(window) = slot.as_ref()
+        {
+            window.set_resize_anchor(rune::ResizeAnchor::TopLeft);
+            window.resize_instant(size);
+        }
+    }
+
+    pub(crate) fn activate_native_window(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(hwnd) = self.native_hwnd() {
+            return matches!(
+                ansa_platform_windows::window::focus_own_window(hwnd as u64),
+                Ok(ansa_platform_windows::window::NativeWindowOutcome::Applied)
+            );
+        }
+        true
+    }
+
+    pub(crate) fn toggle_theme(&mut self) {
+        self.light = !self.light;
+        self.handle.set_color_scheme(if self.light {
+            rune::ColorScheme::Light
+        } else {
+            rune::ColorScheme::Dark
+        });
+        if let Some(driver) = self.driver.as_ref() {
+            let revision = driver
+                .get_setting(SettingKey::Theme)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision);
+            let theme = if self.light {
+                StoredTheme::Light
+            } else {
+                StoredTheme::Dark
+            };
+            let _ = driver.set_setting(SettingKey::Theme, &SettingValue::Theme(theme), revision);
+        }
+    }
+
+    pub(crate) fn toggle_glass(&mut self) {
+        self.glass = !self.glass;
+    }
+
+    pub(crate) fn show_settings(&mut self, tx: &mut Tx) {
+        if self.settings_open {
+            if let Some(window) = &self.settings_window {
+                window.focus();
+            }
+            return;
+        }
+        self.settings_open = true;
+        self.suppress_focus_dismiss = true;
+        self.settings.reset_open();
+        self.handle.hide();
+        self.visible = false;
+        if self.settings_window.is_none() {
+            self.settings_window = Some(self.handle.open_shared_window(settings_spec()));
+        }
+        if let Some(window) = &self.settings_window {
+            window.open();
+            window.focus();
+        }
+        tx.instant();
+    }
+
+    pub(crate) fn close_settings_window(&mut self) {
+        if let Some(window) = &self.settings_window {
+            window.close();
+        }
+    }
+
+    pub(crate) fn on_settings_closed(&mut self) {
+        if !self.settings_open {
+            return;
+        }
+        self.settings_open = false;
+        self.suppress_focus_dismiss = false;
+        self.visible = true;
+        self.settings_closed_at = Some(Instant::now());
+        self.sync_main_window_size();
+        self.handle.open();
+        self.handle.focus();
+        self.activate_native_window();
+    }
+
+    pub(crate) fn dismiss(&mut self, restore: bool) {
+        if !self.visible {
+            return;
+        }
+        self.visible = false;
+        self.handle.hide();
+        if restore && self.home.preferences.reset == ansa_storage::RootReset::Immediate {
+            self.query = TextEdit::new("");
+            self.feature_edit = TextEdit::new("");
+            self.engine.set_query("");
+            self.query.focused = true;
+            self.leave_feature_mode();
+            self.panel = None;
+            self.emoji_query = None;
+            self.detail = None;
+            self.sync_window_height_requested();
+        }
+    }
+
+    pub(crate) fn summon(&mut self, tx: &mut Tx) {
+        let was_hidden = !self.visible;
+        if was_hidden {
+            self.capture_insertion_target();
+        }
+        #[cfg(windows)]
+        if !self.demo && !self.fixture_run() {
+            self.local.window_target = ansa_platform_api::window::management::capture_foreground();
+        }
+        self.visible = true;
+        self.handle.open();
+        self.handle.focus();
+        self.activate_native_window();
+        self.last_clipboard_poll = Instant::now();
+        if self.local.mode.is_none() && self.setup.is_none() {
+            let key = if self.local.form.is_some() {
+                "form-0"
+            } else {
+                self.query.focused = true;
+                "search"
+            };
+            tx.focus_when_shown(key, false);
+        }
+        if self.home.preferences.reset == ansa_storage::RootReset::Immediate {
+            self.query = TextEdit::new("");
+            self.engine.set_query("");
+            self.query.focused = true;
+        }
+        self.sync_window_height_requested();
+    }
+
+    pub(crate) fn capture_insertion_target(&mut self) {
+        if self.demo || self.fixture_run() {
+            return;
+        }
+        self.local.invocation = self.local.invocation.wrapping_add(1);
+        self.local.insertion_target = ansa_platform_api::insertion::capture_insertion_target(
+            self.native_hwnd(),
+            self.local.invocation,
+        );
+    }
+
+    pub(crate) fn summon_or_dismiss(&mut self, tx: &mut Tx) {
+        let foreground = self.visible
+            && self
+                .settings_closed_at
+                .is_none_or(|at| at.elapsed() > Duration::from_millis(200));
+        if foreground {
+            self.dismiss(true);
+        } else {
+            self.summon(tx);
+        }
+    }
+
+    pub(crate) fn apply_preference(&mut self, control: PreferenceControl) {
+        let prefs = &mut self.home.preferences;
+        match control {
+            PreferenceControl::Compact => prefs.window_mode = WindowMode::Compact,
+            PreferenceControl::Expanded => prefs.window_mode = WindowMode::Expanded,
+            PreferenceControl::Strip => prefs.compact_favorites = !prefs.compact_favorites,
+            PreferenceControl::Navigation => {
+                prefs.expand_on_navigation = !prefs.expand_on_navigation
+            }
+            PreferenceControl::Favorites => prefs.show_favorites = !prefs.show_favorites,
+            PreferenceControl::Suggestions => prefs.show_suggestions = !prefs.show_suggestions,
+            PreferenceControl::Commands => prefs.show_commands = !prefs.show_commands,
+            PreferenceControl::Runs => prefs.show_active_runs = !prefs.show_active_runs,
+            PreferenceControl::QuickBar => prefs.quick_bar = !prefs.quick_bar,
+            PreferenceControl::QuickClipboard => {
+                prefs.quick_bar_clipboard = !prefs.quick_bar_clipboard
+            }
+            PreferenceControl::QuickCalculator => {
+                prefs.quick_bar_calculator = !prefs.quick_bar_calculator
+            }
+            PreferenceControl::QuickSnippets => {
+                prefs.quick_bar_snippets = !prefs.quick_bar_snippets
+            }
+            PreferenceControl::QuickScripts => prefs.quick_bar_scripts = !prefs.quick_bar_scripts,
+            PreferenceControl::QuickWindows => prefs.quick_bar_windows = !prefs.quick_bar_windows,
+            PreferenceControl::Usage => prefs.learn_usage = !prefs.learn_usage,
+            PreferenceControl::WindowsKey => prefs.bare_win = !prefs.bare_win,
+            PreferenceControl::Reset => {
+                prefs.reset = match prefs.reset {
+                    ansa_storage::RootReset::Immediate => ansa_storage::RootReset::After15Seconds,
+                    ansa_storage::RootReset::After15Seconds => {
+                        ansa_storage::RootReset::After30Seconds
+                    }
+                    ansa_storage::RootReset::After30Seconds => {
+                        ansa_storage::RootReset::After60Seconds
+                    }
+                    ansa_storage::RootReset::After60Seconds => ansa_storage::RootReset::Remember,
+                    ansa_storage::RootReset::Remember => ansa_storage::RootReset::Immediate,
+                };
+            }
+            PreferenceControl::ClearUsage => {
+                self.home.history.usage.clear();
+            }
+            PreferenceControl::RemoveMissing => {
+                let available: std::collections::HashSet<String> = self
+                    .engine
+                    .catalog()
+                    .iter()
+                    .map(|command| command.id.as_str().to_owned())
+                    .collect();
+                self.home
+                    .history
+                    .favorites
+                    .retain(|id| available.contains(id));
+            }
+        }
+        let snapshot = self.home.preferences.clone();
+        let history = self.home.history.clone();
+        if let Some(driver) = self.driver.as_ref() {
+            let revision = driver
+                .get_setting(SettingKey::LauncherPreferences)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision);
+            let _ = driver.set_setting(
+                SettingKey::LauncherPreferences,
+                &SettingValue::LauncherPreferences(snapshot),
+                revision,
+            );
+            let history_revision = driver
+                .get_setting(SettingKey::LauncherHistory)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision);
+            let _ = driver.set_setting(
+                SettingKey::LauncherHistory,
+                &SettingValue::LauncherHistory(history),
+                history_revision,
+            );
+        }
+        self.refresh_home();
+    }
+
+    pub(crate) fn toggle_favorite(&mut self, id: &CommandId) {
+        let on = !self
+            .home
+            .history
+            .favorites
+            .iter()
+            .any(|favorite| favorite == id.as_str());
+        if on {
+            self.home.history.favorites.push(id.as_str().to_owned());
+        } else {
+            self.home
+                .history
+                .favorites
+                .retain(|favorite| favorite != id.as_str());
+        }
+        if let Some(driver) = self.driver.as_ref() {
+            let revision = driver
+                .get_setting(SettingKey::LauncherHistory)
+                .ok()
+                .flatten()
+                .and_then(|snapshot| snapshot.revision);
+            let _ = driver.set_setting(
+                SettingKey::LauncherHistory,
+                &SettingValue::LauncherHistory(self.home.history.clone()),
+                revision,
+            );
+        }
+        self.refresh_home();
+        self.status = if on {
+            format!("Added {} to favorites", id.as_str())
+        } else {
+            format!("Removed {} from favorites", id.as_str())
+        };
+    }
+
+    pub(crate) fn record_use(&mut self, id: &CommandId) {
+        if self.home.preferences.learn_usage {
+            let hour = home::current_hour();
+            let entry = self
+                .home
+                .history
+                .usage
+                .entry(id.as_str().to_owned())
+                .or_insert(ansa_storage::LauncherUse {
+                    count: 0,
+                    last_used_hour: hour,
+                });
+            entry.count = entry.count.saturating_add(1);
+            entry.last_used_hour = hour;
+            if self.home.history.usage.len() > 512
+                && let Some(oldest) = self
+                    .home
+                    .history
+                    .usage
+                    .iter()
+                    .min_by_key(|(_, usage)| usage.last_used_hour)
+                    .map(|(id, _)| id.clone())
+            {
+                self.home.history.usage.remove(&oldest);
+            }
+            if let Some(driver) = self.driver.as_ref() {
+                let revision = driver
+                    .get_setting(SettingKey::LauncherHistory)
+                    .ok()
+                    .flatten()
+                    .and_then(|snapshot| snapshot.revision);
+                let _ = driver.set_setting(
+                    SettingKey::LauncherHistory,
+                    &SettingValue::LauncherHistory(self.home.history.clone()),
+                    revision,
+                );
+            }
+        }
+        self.engine.record_use(id);
+    }
+
+    pub(crate) fn settings_summary(&self) -> crate::settings::SettingsSummary {
+        crate::settings::SettingsSummary {
+            applications: format!("{} applications", self.native_entries.len()),
+            summon: self.hotkeys.label(ShortcutKind::Summon),
+            appearance: format!(
+                "{} · {}",
+                if self.light { "Light" } else { "Dark" },
+                if self.glass { "Glass" } else { "Solid" }
+            ),
+            vault: self
+                .driver
+                .as_ref()
+                .and_then(|driver| driver.vault_status())
+                .map_or_else(
+                    || "Unavailable".to_owned(),
+                    |status| {
+                        let mode = match status.mode {
+                            ansa_vault::VaultMode::WindowsDpapi => "DPAPI",
+                            ansa_vault::VaultMode::MacosKeychain => "Keychain",
+                            ansa_vault::VaultMode::LinuxSecretService => "Secret Service",
+                            ansa_vault::VaultMode::Passphrase => "Passphrase",
+                            ansa_vault::VaultMode::MemoryOnly => "Memory only",
+                            _ => "Vault",
+                        };
+                        let state = if status.state == ansa_vault::VaultState::Ready {
+                            "Ready"
+                        } else {
+                            "Locked"
+                        };
+                        format!("{mode} · {state}")
+                    },
+                ),
+            storage: format!("{}", self.data_dir.display()),
+        }
+    }
+}
+
+impl Launcher {
+    pub(crate) fn poll(&mut self, _now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if self.last_power_check.elapsed() >= Duration::from_secs(1) {
+            self.last_power_check = Instant::now();
+            let fallback = glass_fallback_active();
+            if fallback != self.opaque_glass {
+                self.opaque_glass = fallback;
+                changed = true;
+            }
+        }
+        // Global shortcuts.
+        let queued = self.hotkeys.queue.drain();
+        for (kind, at, event) in queued {
+            if at.elapsed() > Duration::from_secs(2) {
+                continue;
+            }
+            if !self.hotkeys.accepts(kind, event) {
+                continue;
+            }
+            match kind {
+                ShortcutKind::Summon => {
+                    if !self.setup_shortcut_recording() {
+                        self.summon_or_dismiss(tx);
+                        changed = true;
+                    }
+                }
+                ShortcutKind::ClipboardHistory => {
+                    self.open_clipboard_shortcut(tx);
+                    changed = true;
+                }
+                ShortcutKind::ClipboardSequential => {
+                    self.sequential_clipboard_paste(tx);
+                    changed = true;
+                }
+            }
+        }
+        if self.poll_window_hotkeys() {
+            changed = true;
+        }
+        // Clipboard capture on a low-frequency cadence.
+        if !self.demo
+            && !self.fixture_run()
+            && self.local.clipboard_settings.enabled
+            && self.last_clipboard_poll.elapsed() >= Duration::from_millis(700)
+        {
+            self.last_clipboard_poll = Instant::now();
+            if self.poll_clipboard_capture() {
+                changed = true;
+            }
+        }
+        if self.poll_scripts() {
+            changed = true;
+        }
+        if self.local.active_run.is_some()
+            && self.last_script_poll.elapsed() >= Duration::from_millis(40)
+        {
+            self.last_script_poll = Instant::now();
+        }
+        if self.startup_focus_attempts > 0 && self.native_hwnd().is_some() {
+            self.startup_focus_attempts -= 1;
+            if self.activate_native_window() {
+                self.startup_focus_attempts = 0;
+            }
+        }
+        if self.pending_initial_focus {
+            self.pending_initial_focus = false;
+            if self.setup.is_none()
+                && self.local.mode.is_none()
+                && self.local.form.is_none()
+                && !self.settings_open
+            {
+                self.query.focused = true;
+                tx.focus_when_shown("search", false);
+            }
+        }
+        if self.requested_height <= 0.5 {
+            let target = self.launcher_height();
+            self.apply_window_height(tx, target);
+        }
+        if let Some(deadline) = self.shrink_deadline
+            && Instant::now() >= deadline
+        {
+            self.shrink_deadline = None;
+            let target = self.launcher_height();
+            if target < self.requested_height - 0.5 {
+                self.apply_window_height(tx, target);
+                changed = true;
+            }
+        }
+        let shrink_pending = self.shrink_deadline.is_some();
+        if self.startup_smoke {
+            self.smoke_frames += 1;
+            if self.smoke_frames >= 2 {
+                self.startup_smoke = false;
+                smoke::startup_marker();
+                tx.quit();
+            }
+        }
+        if self.interaction_smoke && self.smoke_frames == 0 {
+            self.smoke_frames = 1;
+            smoke::run(self, tx);
+        }
+        // Keep a lightweight poll timer for clipboard capture and shortcut queues.
+        let wake = if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
+            Duration::from_millis(30)
+        } else if self.local.active_run.is_some() {
+            Duration::from_millis(120)
+        } else if !self.demo && !self.fixture_run() && self.local.clipboard_settings.enabled {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_millis(1000)
+        };
+        tx.wake_after(wake);
+        changed
+    }
+
+    pub(crate) fn fixture_run(&self) -> bool {
+        self.startup_smoke || self.interaction_smoke || self.a11y_fixture
+    }
+
+    pub(crate) fn native_hwnd(&self) -> Option<isize> {
+        #[cfg(windows)]
+        {
+            let slot = self.main_window.lock().ok()?;
+            let window = slot.as_ref()?;
+            window
+                .with_raw_handle(|handle| match handle.as_raw() {
+                    rune::raw_window_handle::RawWindowHandle::Win32(win32) => {
+                        Some(win32.hwnd.get())
+                    }
+                    _ => None,
+                })
+                .ok()
+                .flatten()
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+}
+
+pub(crate) fn main_window_options(glass: bool, demo: bool) -> WindowOptions {
+    let _ = demo;
+    let options = WindowOptions::launcher_panel()
+        .visible(true)
+        .transparent(true)
+        .always_on_top(true)
+        .resizable(false)
+        .min_size((0.0, 0.0))
+        .macos(|mac| mac.shadow(false));
+    #[cfg(windows)]
+    let options = options.windows(|windows| windows.tool_window(true).no_activate(false));
+    #[cfg(target_os = "linux")]
+    let options = options.linux(|linux| linux.skip_taskbar(true));
+    let _ = glass;
+    options
+}
+
+pub(crate) fn main_spec() -> rune::AppSpec<Launcher> {
+    rune::AppSpec {
+        fonts: &[
+            include_bytes!("../assets/fonts/Geist-Regular.ttf"),
+            include_bytes!("../assets/fonts/Geist-Medium.ttf"),
+            include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+            include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
+            include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
+            include_bytes!("../assets/fonts/GeistSerif-Regular.ttf"),
+            include_bytes!("../assets/fonts/Micro5-Regular.ttf"),
+        ],
+        families: ("Geist", "Geist Mono"),
+        scenes: &[
+            ("home", |s: &mut Launcher| {
+                s.setup = None;
+                s.local.mode = None;
+            }),
+            ("clipboard", |s: &mut Launcher| {
+                s.enter_feature_state(FeatureKind::Clipboard, "");
+            }),
+            ("snippets", |s: &mut Launcher| {
+                s.enter_feature_state(FeatureKind::Snippets, "");
+            }),
+            ("scripts", |s: &mut Launcher| {
+                s.enter_feature_state(FeatureKind::Scripts, "");
+            }),
+            ("windows", |s: &mut Launcher| {
+                s.enter_feature_state(FeatureKind::Windows, "");
+            }),
+            ("calculator", |s: &mut Launcher| {
+                s.setup = None;
+                s.query = rune::TextEdit::new("= 10 km to mi");
+                s.on_query_changed(&mut Tx::default());
+            }),
+            ("window-management", |s: &mut Launcher| {
+                s.setup = None;
+                s.query = rune::TextEdit::new("window management ");
+                s.on_query_changed(&mut Tx::default());
+            }),
+            ("window-settings", |s: &mut Launcher| {
+                s.setup = None;
+                s.open_window_editor(
+                    crate::window_editor::EditorKind::Settings,
+                    &mut Tx::default(),
+                );
+            }),
+            ("window-preset", |s: &mut Launcher| {
+                s.setup = None;
+                s.open_window_editor(
+                    crate::window_editor::EditorKind::Preset(None),
+                    &mut Tx::default(),
+                );
+            }),
+            ("snippet-form", |s: &mut Launcher| {
+                s.setup = None;
+                s.enter_feature_state(FeatureKind::Snippets, "");
+                s.form_begin_new(true);
+            }),
+            ("script-form", |s: &mut Launcher| {
+                s.setup = None;
+                s.enter_feature_state(FeatureKind::Scripts, "");
+                s.form_begin_new(false);
+            }),
+            ("snippet-actions", |s: &mut Launcher| {
+                s.setup = None;
+                s.enter_feature_state(FeatureKind::Snippets, "");
+                crate::input::toggle_actions(s, &mut Tx::default());
+            }),
+            ("actions", |s: &mut Launcher| {
+                s.setup = None;
+                s.query = rune::TextEdit::new("notepad");
+                s.on_query_changed(&mut Tx::default());
+                crate::input::toggle_actions(s, &mut Tx::default());
+            }),
+        ],
+        poll: Some(Launcher::poll),
+        on_key: Some(crate::input::on_key),
+        ..rune::AppSpec::new(
+            "ansa",
+            (
+                WIDTH + 2.0 * theme::SHELL_MARGIN,
+                home::EXPANDED_HEIGHT + 2.0 * theme::SHELL_MARGIN,
+            ),
+            || unreachable!("Launcher is initialized with App::init"),
+            crate::views::launcher::view,
+        )
+    }
+}
