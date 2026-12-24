@@ -64,6 +64,14 @@ semver core (`scripts/release/version.py --check` enforces the pair).
   [crates/ai/README.md](crates/ai/README.md), and regenerated the dependency
   inventory.
 
+### Changed
+
+- **Cross-platform UX/UI parity with Raycast.** Settings now uses a Raycast-style top tab strip with a centered title instead of a left sidebar; launcher and feature keycaps use native names (`⌘ K`, `↵`, `⌥` on macOS; `Ctrl K`, `Enter`, `Alt` elsewhere); the About surface and platform-only settings are platform-aware; snippet and script forms use the Raycast label/helper/footer layout; extension store rows, extension loading/empty states, and feature empty states follow the same compact list style on Windows, macOS and Linux.
+
+### Removed
+
+- **Quick access bar.** Removed the scope bar under the search header, its per-item preferences, its Settings section, and the `Alt+1`–`Alt+5` quick-scope shortcuts. Existing profiles with the old preference fields keep loading without errors.
+
 ## [0.1.0-alpha.1] — 2026-12-12
 
 First distributable Windows build: packaged, versioned and documented for
