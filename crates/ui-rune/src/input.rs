@@ -430,6 +430,13 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
             Key::Escape => {
                 if matches!(
                     s.local.mode.as_ref(),
+                    Some(crate::features::FeatureMode::Extensions(mode)) if mode.store.is_some()
+                ) {
+                    s.close_extension_store();
+                    return true;
+                }
+                if matches!(
+                    s.local.mode.as_ref(),
                     Some(crate::features::FeatureMode::Extensions(mode)) if mode.filter_open
                 ) {
                     s.close_extension_filter();
@@ -559,6 +566,9 @@ fn reveal_feature_selection(s: &Launcher, tx: &mut Tx) {
             .selected()
             .map(|row| format!("window-row-{}-{}", row.id, mode.selected_index())),
         Some(crate::features::FeatureMode::Extensions(mode)) => match &mode.view {
+            crate::extensions::ExtensionView::Manager if mode.store.is_some() => {
+                Some(format!("extension-store-row-{}", mode.selected))
+            }
             crate::extensions::ExtensionView::Manager => {
                 Some(format!("extension-row-{}", mode.selected))
             }

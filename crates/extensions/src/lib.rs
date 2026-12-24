@@ -5,19 +5,22 @@
 //! Extensions are **data, not code**. User-installed extensions are JSON
 //! manifests that can only open an HTTPS URL or copy text to the clipboard.
 //! They cannot spawn processes, read files, make network requests, or access
-//! launcher storage. The four first-party built-ins use reviewed host code:
-//! Color Picker and GitHub and Spotify are pure formatting plus URL handoff,
-//! and Homebrew builds argv vectors for the locally installed `brew` binary,
-//! which the launcher runs through its supervised process runner without a
-//! shell.
+//! launcher storage. Official extensions are self-contained packages installed
+//! from `useansa/extensions`; their metadata selects one of four reviewed host
+//! runtimes (Color Picker, GitHub, Spotify, Homebrew). Color Picker, GitHub and
+//! Spotify are formatting plus URL/API handoff, and Homebrew builds argv vectors
+//! for the locally installed `brew` binary, which the launcher runs through its
+//! supervised process runner without a shell.
 //!
-//! Built-in extensions are enabled on first run. User-installed manifests are
-//! loaded disabled until the user enables them from the Extensions surface,
-//! where every capability is shown before consent.
+//! Official packages are not preinstalled: the Extensions manager browses and
+//! installs them on demand. User-installed manifests are loaded disabled until
+//! the user enables them from the Extensions surface, where every capability is
+//! shown before consent.
 
 #![forbid(unsafe_code)]
 
 mod brew;
+mod catalog;
 mod color;
 mod github;
 mod manifest;
@@ -34,6 +37,12 @@ use ansa_domain::{Command, CommandId, CommandKind};
 use serde::{Deserialize, Serialize};
 
 pub use brew::{discover_brew, parse_installed, parse_outdated, parse_search};
+pub use catalog::{
+    CATALOG_DIR, CatalogEntry, CatalogPackage, EXTENSION_CATALOG_URL, EXTENSION_CATALOG_URL_ENV,
+    ExtensionCatalog, ExtensionRuntime, MAX_CATALOG_BYTES, MAX_CATALOG_ENTRIES,
+    MAX_CATALOG_PACKAGE_BYTES, catalog_base_url, catalog_package_path, catalog_package_url,
+    extension_catalog_url, parse_catalog_package, parse_extension_catalog,
+};
 pub use color::{Hsl, Hsv, Rgb, parse_color};
 pub use github::{
     empty_notice as github_empty_notice, github_api_url, parse_github_response,
@@ -43,7 +52,7 @@ pub use manifest::{
     CommandSummary, ExtensionManifest, ExtensionPermission, MAX_AUTHOR_CHARS, MAX_COMMANDS,
     MAX_COPY_TEMPLATE_CHARS, MAX_DESCRIPTION_CHARS, MAX_ICON_CHARS, MAX_ID_CHARS, MAX_KEYWORDS,
     MAX_NAME_CHARS, MAX_SUBTITLE_CHARS, MAX_TITLE_CHARS, MAX_URL_TEMPLATE_CHARS, MAX_VERSION_CHARS,
-    ManifestAction, ManifestCommand,
+    ManifestAction, ManifestCommand, RESERVED_IDS,
 };
 pub use spotify::{
     DEFAULT_SPOTIFY_REDIRECT_URI, SPOTIFY_LOGIN_SCOPES, SpotifyAuthTokens,
@@ -89,7 +98,9 @@ pub enum ExtensionKind {
 /// Where an extension came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionSource {
-    Builtin,
+    /// Installed from the official `useansa/extensions` catalog.
+    Catalog(PathBuf),
+    /// User-supplied declarative JSON manifest in `<data_dir>/extensions`.
     User(PathBuf),
 }
 
@@ -113,18 +124,25 @@ pub struct InstalledExtension {
 }
 
 impl InstalledExtension {
+    /// True for an official package installed from the catalog. The runtime
+    /// behavior is reviewed first-party host code, while metadata comes from
+    /// the installed package.
     pub fn is_builtin(&self) -> bool {
-        matches!(self.source, ExtensionSource::Builtin)
+        matches!(self.source, ExtensionSource::Catalog(_))
+    }
+
+    /// True for an official catalog extension.
+    pub fn is_official(&self) -> bool {
+        self.is_builtin()
     }
 
     pub fn is_user_installed(&self) -> bool {
-        !self.is_builtin()
+        matches!(self.source, ExtensionSource::User(_))
     }
 
     pub fn manifest_path(&self) -> Option<&Path> {
         match &self.source {
-            ExtensionSource::Builtin => None,
-            ExtensionSource::User(path) => Some(path),
+            ExtensionSource::Catalog(path) | ExtensionSource::User(path) => Some(path),
         }
     }
 
@@ -496,22 +514,23 @@ pub struct ExtensionHost {
 }
 
 impl ExtensionHost {
-    /// Loads built-ins, user manifests from `<data_dir>/extensions` and the
-    /// persisted enabled state. Invalid manifests are reported through
+    /// Loads installed catalog packages from `<data_dir>/extensions/catalog`,
+    /// user manifests from `<data_dir>/extensions` and the persisted enabled
+    /// state. Invalid packages/manifests are reported through
     /// [`ExtensionHost::warnings`] and never prevent the launcher from starting.
     pub fn load(data_dir: impl AsRef<Path>) -> Self {
         let data_dir = data_dir.as_ref().to_path_buf();
         let extensions_dir = data_dir.join(EXTENSIONS_DIR);
         let mut warnings = Vec::new();
         let state = load_state(&extensions_dir, &mut warnings);
-        let mut extensions = builtin_extensions();
+        let mut extensions = Vec::new();
         let mut triggers: BTreeMap<String, String> = BTreeMap::new();
-        for extension in &extensions {
-            triggers.insert(extension.id.clone(), extension.id.clone());
-            for keyword in &extension.keywords {
-                triggers.insert(keyword.clone(), extension.id.clone());
-            }
-        }
+        load_catalog_extensions(
+            &extensions_dir,
+            &mut extensions,
+            &mut triggers,
+            &mut warnings,
+        );
         load_user_extensions(
             &extensions_dir,
             &mut extensions,
@@ -539,8 +558,8 @@ impl ExtensionHost {
         &self.data_dir
     }
 
-    /// All installed extensions in display order: built-ins, then user
-    /// manifests ordered by file name.
+    /// All installed extensions in display order: installed catalog packages,
+    /// then user manifests ordered by file name.
     pub fn extensions(&self) -> &[InstalledExtension] {
         &self.extensions
     }
@@ -597,6 +616,69 @@ impl ExtensionHost {
         let session = self.spotify_session.take();
         *self = Self::load(&self.data_dir);
         self.spotify_session = session;
+    }
+
+    /// Installs or updates one validated official package from
+    /// `useansa/extensions`. The raw JSON is parsed again before writing under
+    /// `<data_dir>/extensions/catalog/<id>.json`; a package can never contain
+    /// code or a new runtime.
+    pub fn install_catalog_package(&mut self, raw_json: &str) -> Result<CatalogPackage, String> {
+        let package = parse_catalog_package(raw_json)?;
+        if self
+            .extensions
+            .iter()
+            .any(|extension| extension.id == package.id && !extension.is_official())
+        {
+            return Err(format!(
+                "A user manifest already uses the id “{}”. Rename or remove it before installing the official extension.",
+                package.id
+            ));
+        }
+        let path = catalog_package_path(&self.data_dir, &package.id)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| {
+                format!("Could not create the extension catalog directory: {error}")
+            })?;
+        }
+        fs::write(&path, raw_json)
+            .map_err(|error| format!("Could not save the extension package: {error}"))?;
+        self.reload();
+        if self
+            .extension(&package.id)
+            .is_some_and(|extension| !extension.enabled)
+        {
+            self.set_enabled(&package.id, true)?;
+        }
+        Ok(package)
+    }
+
+    /// Removes an installed official package from the profile. User manifests
+    /// are never deleted by ansa.
+    pub fn uninstall_catalog_package(&mut self, id: &str) -> Result<(), String> {
+        let Some(extension) = self.extension(id) else {
+            return Err(format!("Extension “{id}” is not installed."));
+        };
+        if !extension.is_official() {
+            return Err(
+                "Only official catalog extensions can be removed here. User manifests are files you manage yourself."
+                    .to_owned(),
+            );
+        }
+        let path = catalog_package_path(&self.data_dir, id)?;
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Could not remove the extension package: {error}")),
+        }
+        self.reload();
+        let previous = self.state.enabled.remove(id);
+        if let Err(error) = self.save_state() {
+            if let Some(value) = previous {
+                self.state.enabled.insert(id.to_owned(), value);
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Updates the non-secret Spotify account label shown in the hub. The
@@ -762,10 +844,23 @@ impl ExtensionHost {
                         namespace: EXTENSION_NAMESPACE.to_owned(),
                     },
                 )
-                .with_subtitle(format!(
-                    "{enabled} of {total} enabled · Color Picker, Spotify, GitHub, Homebrew and manifests"
-                ))
-                .with_keywords(["extensions", "extension", "ext", "plugins", "manifests"]),
+                .with_subtitle(if total == 0 {
+                    "Browse and install official extensions from useansa/extensions".to_owned()
+                } else {
+                    format!(
+                        "{enabled} of {total} installed extensions enabled · Browse official catalog or manifests"
+                    )
+                })
+                .with_keywords([
+                    "extensions",
+                    "extension",
+                    "ext",
+                    "plugins",
+                    "manifests",
+                    "store",
+                    "browse",
+                    "install",
+                ]),
             );
         }
         for extension in self.extensions.iter().filter(|extension| extension.enabled) {
@@ -853,155 +948,135 @@ fn query_declarative(extension: &InstalledExtension, input: &str) -> ExtensionOu
     ExtensionOutput { results, notice }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn builtin_extension(
-    id: &str,
-    name: &str,
-    description: &str,
-    icon: &str,
-    keywords: &[&str],
-    placeholder: &str,
-    kind: ExtensionKind,
-    permissions: &[ExtensionPermission],
-    commands: &[(&str, &str)],
-) -> InstalledExtension {
-    InstalledExtension {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        version: "2.0.0".to_owned(),
-        description: description.to_owned(),
-        author: Some("ansa".to_owned()),
-        icon: Some(icon.to_owned()),
-        keywords: keywords
+fn load_catalog_extensions(
+    extensions_dir: &Path,
+    extensions: &mut Vec<InstalledExtension>,
+    triggers: &mut BTreeMap<String, String>,
+    warnings: &mut Vec<String>,
+) {
+    let catalog_dir = extensions_dir.join(CATALOG_DIR);
+    let entries = match fs::read_dir(&catalog_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => {
+            warnings.push(format!(
+                "Could not read the installed extension catalog directory: {error}"
+            ));
+            return;
+        }
+    };
+    let mut files: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.')
+                || !path.is_file()
+                || !path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+            {
+                return None;
+            }
+            Some((name, path))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    if files.len() > MAX_CATALOG_ENTRIES {
+        warnings.push(format!(
+            "Only the first {MAX_CATALOG_ENTRIES} installed catalog packages were loaded; {} extra file(s) were ignored.",
+            files.len() - MAX_CATALOG_ENTRIES
+        ));
+        files.truncate(MAX_CATALOG_ENTRIES);
+    }
+    for (name, path) in files {
+        let package = match read_catalog_package_file(&path) {
+            Ok(package) => package,
+            Err(error) => {
+                warnings.push(format!("{name}: {error}"));
+                continue;
+            }
+        };
+        if name != format!("{}.json", package.id) {
+            warnings.push(format!(
+                "{name}: package id “{}” does not match the file name; this package was skipped.",
+                package.id
+            ));
+            continue;
+        }
+        if extensions
             .iter()
-            .map(|keyword| (*keyword).to_owned())
-            .collect(),
-        placeholder: placeholder.to_owned(),
-        kind,
-        source: ExtensionSource::Builtin,
-        enabled: true,
-        permissions: permissions.to_vec(),
-        commands: commands
-            .iter()
-            .map(|(title, subtitle)| CommandSummary {
-                title: (*title).to_owned(),
-                subtitle: (*subtitle).to_owned(),
-            })
-            .collect(),
-        manifest: None,
+            .any(|extension| extension.id == package.id)
+        {
+            warnings.push(format!(
+                "{name}: id “{}” is already installed; this package was skipped.",
+                package.id
+            ));
+            continue;
+        }
+        if triggers.contains_key(&package.id) {
+            warnings.push(format!(
+                "{name}: trigger “{}” is already in use by another extension; this package was skipped.",
+                package.id
+            ));
+            continue;
+        }
+        let mut keywords = package.keywords;
+        keywords.retain(|keyword| {
+            if let Some(owner) = triggers.get(keyword) {
+                warnings.push(format!(
+                    "{name}: keyword “{keyword}” is already used by {owner} and was ignored."
+                ));
+                false
+            } else {
+                true
+            }
+        });
+        triggers.insert(package.id.clone(), package.id.clone());
+        for keyword in &keywords {
+            triggers.insert(keyword.clone(), package.id.clone());
+        }
+        extensions.push(InstalledExtension {
+            id: package.id.clone(),
+            name: package.name.clone(),
+            version: package.version.clone(),
+            description: package.description.clone(),
+            author: package.author.clone(),
+            icon: package.icon.clone(),
+            keywords,
+            placeholder: package.placeholder,
+            kind: package.runtime.kind(),
+            source: ExtensionSource::Catalog(path),
+            enabled: true,
+            permissions: package.permissions,
+            commands: package.commands,
+            manifest: None,
+        });
     }
 }
 
-fn builtin_extensions() -> Vec<InstalledExtension> {
-    vec![
-        builtin_extension(
-            "color",
-            "Color Picker",
-            "Convert, name and save colors: HEX, RGB, HSL, HSV, HWB, CMYK and OKLCH.",
-            "palette",
-            &["color", "colour", "colors", "colours", "hex", "palette"],
-            "Enter a color like #ff6600, rgb(255, 102, 0) or tomato",
-            ExtensionKind::Color,
-            &[ExtensionPermission::Clipboard],
-            &[
-                (
-                    "Convert colors",
-                    "HEX, RGB, HSL, HSV, HWB, CMYK, OKLCH and CSS names",
-                ),
-                ("Name colors", "Closest CSS color name for any color"),
-                ("Variations", "Tints, shades and complementary colors"),
-                (
-                    "Saved colors",
-                    "Favorite colors appear when the query is empty; Ctrl K saves colors",
-                ),
-            ],
-        ),
-        builtin_extension(
-            "spotify",
-            "Spotify",
-            "Control playback, search your catalog and open Spotify links.",
-            "play",
-            &["spotify"],
-            "Search Spotify (tracks, albums, artists, playlists) or paste a link",
-            ExtensionKind::Spotify,
-            &[
-                ExtensionPermission::OpenLinks,
-                ExtensionPermission::OpenAppLinks,
-                ExtensionPermission::Network,
-                ExtensionPermission::MediaControls,
-            ],
-            &[
-                (
-                    "Playback controls",
-                    "Play/Pause, Next and Previous through OS media controls",
-                ),
-                (
-                    "Catalog search",
-                    "Tracks, albums, artists and playlists when Spotify API credentials are set",
-                ),
-                (
-                    "Open and links",
-                    "Open Spotify, the web player, Liked Songs and Spotify links",
-                ),
-            ],
-        ),
-        builtin_extension(
-            "github",
-            "GitHub",
-            "Search repositories, issues and pull requests, and review notifications.",
-            "code",
-            &["github", "gh"],
-            "Search repositories; use issues, prs, users or code as prefixes",
-            ExtensionKind::GitHub,
-            &[ExtensionPermission::OpenLinks, ExtensionPermission::Network],
-            &[
-                (
-                    "Your GitHub",
-                    "My pull requests, My issues, Notifications and My repositories",
-                ),
-                (
-                    "Search",
-                    "Repositories, issues, pull requests, users and code",
-                ),
-                (
-                    "Quick open",
-                    "owner/repo, owner/repo#123, @user and github.com links",
-                ),
-                (
-                    "Actions",
-                    "Open in browser, copy URLs and clone URLs, open repo issues/pulls",
-                ),
-            ],
-        ),
-        builtin_extension(
-            "brew",
-            "Homebrew",
-            "Search, install, upgrade and inspect Homebrew formulae and casks.",
-            "terminal",
-            &["brew", "homebrew"],
-            "Search formulae; try installed, upgrades, install, info or uninstall",
-            ExtensionKind::Brew,
-            &[
-                ExtensionPermission::OpenLinks,
-                ExtensionPermission::RunLocalCommands,
-            ],
-            &[
-                (
-                    "Search",
-                    "brew search with interactive formula and cask rows",
-                ),
-                (
-                    "Installed and upgrades",
-                    "Parse brew list/outdated into rows; upgrade or uninstall from Ctrl K",
-                ),
-                (
-                    "Install and inspect",
-                    "brew install, info and uninstall with streamed output",
-                ),
-                ("Maintenance", "Update, Upgrade All, Doctor and Clean Up"),
-            ],
-        ),
-    ]
+fn read_catalog_package_file(path: &Path) -> Result<CatalogPackage, String> {
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("could not inspect package: {error}"))?;
+    if metadata.len() > MAX_CATALOG_PACKAGE_BYTES as u64 {
+        return Err(format!(
+            "package is larger than {MAX_CATALOG_PACKAGE_BYTES} bytes and was skipped"
+        ));
+    }
+    let mut file =
+        fs::File::open(path).map_err(|error| format!("could not open package: {error}"))?;
+    let mut content = String::new();
+    file.by_ref()
+        .take(MAX_CATALOG_PACKAGE_BYTES as u64 + 1)
+        .read_to_string(&mut content)
+        .map_err(|error| format!("package is not valid UTF-8: {error}"))?;
+    if content.len() > MAX_CATALOG_PACKAGE_BYTES {
+        return Err(format!(
+            "package is larger than {MAX_CATALOG_PACKAGE_BYTES} bytes and was skipped"
+        ));
+    }
+    parse_catalog_package(&content)
 }
 
 fn load_state(extensions_dir: &Path, warnings: &mut Vec<String>) -> ExtensionState {
@@ -1200,18 +1275,128 @@ mod tests {
         ]
     }"#;
 
+    #[allow(clippy::too_many_arguments)]
+    fn package_json(
+        id: &str,
+        name: &str,
+        description: &str,
+        icon: &str,
+        keywords: &str,
+        placeholder: &str,
+        runtime: &str,
+        permissions: &str,
+        command: &str,
+    ) -> String {
+        format!(
+            r#"{{
+                "schema_version": 1,
+                "id": "{id}",
+                "name": "{name}",
+                "version": "2.0.0",
+                "description": "{description}",
+                "author": "ansa",
+                "icon": "{icon}",
+                "keywords": [{keywords}],
+                "placeholder": "{placeholder}",
+                "runtime": "{runtime}",
+                "permissions": [{permissions}],
+                "commands": [{{ "title": "{command}", "subtitle": "Test command" }}]
+            }}"#
+        )
+    }
+
+    fn fixture_package(id: &str) -> String {
+        match id {
+            "color" => package_json(
+                "color",
+                "Color Picker",
+                "Convert, name and save colors.",
+                "palette",
+                r#""color", "colour", "colors", "hex", "palette""#,
+                "Enter a color",
+                "color",
+                r#""clipboard""#,
+                "Convert colors",
+            ),
+            "spotify" => package_json(
+                "spotify",
+                "Spotify",
+                "Control playback and search Spotify.",
+                "play",
+                r#""spotify""#,
+                "Search Spotify",
+                "spotify",
+                r#""open_links", "open_app_links", "network", "media_controls""#,
+                "Playback controls",
+            ),
+            "github" => package_json(
+                "github",
+                "GitHub",
+                "Search repositories and issues.",
+                "code",
+                r#""github", "gh""#,
+                "Search repositories",
+                "github",
+                r#""open_links", "network""#,
+                "Search",
+            ),
+            "brew" => package_json(
+                "brew",
+                "Homebrew",
+                "Search and manage Homebrew packages.",
+                "terminal",
+                r#""brew", "homebrew""#,
+                "Search formulae",
+                "brew",
+                r#""open_links", "run_local_commands""#,
+                "Search",
+            ),
+            other => panic!("unknown fixture package {other}"),
+        }
+    }
+
+    fn install_fixtures(host: &mut ExtensionHost, ids: &[&str]) {
+        for id in ids {
+            host.install_catalog_package(&fixture_package(id)).unwrap();
+        }
+    }
+
+    fn host_with_fixtures(ids: &[&str]) -> (tempfile::TempDir, ExtensionHost) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = ExtensionHost::load(dir.path());
+        install_fixtures(&mut host, ids);
+        (dir, host)
+    }
+
     #[test]
-    fn builtins_are_loaded_enabled_with_stable_commands() {
+    fn catalog_extensions_are_absent_until_installed() {
         let dir = tempfile::tempdir().unwrap();
         let host = ExtensionHost::load(dir.path());
-        let ids: Vec<&str> = host
+        assert!(host.extensions().is_empty());
+        assert!(host.warnings().is_empty());
+        assert!(host.trigger("color").is_none());
+        assert!(host.query("color", "ff6600").is_err());
+        let commands = host.commands();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].id.as_str(), EXTENSION_MANAGE_COMMAND_ID);
+    }
+
+    #[test]
+    fn installed_catalog_packages_are_enabled_and_query_surfaces() {
+        let (_dir, host) = host_with_fixtures(&["color", "spotify", "github", "brew"]);
+        let mut ids: Vec<&str> = host
             .extensions()
             .iter()
             .map(|ext| ext.id.as_str())
             .collect();
-        assert_eq!(ids, ["color", "spotify", "github", "brew"]);
-        assert!(host.warnings().is_empty());
-        assert!(host.extensions().iter().all(|ext| ext.enabled));
+        ids.sort_unstable();
+        assert_eq!(ids, ["brew", "color", "github", "spotify"]);
+        assert!(host.warnings().is_empty(), "{:?}", host.warnings());
+        assert!(
+            host.extensions()
+                .iter()
+                .all(|ext| ext.enabled && ext.is_official())
+        );
         let commands = host.commands();
         assert_eq!(commands[0].id.as_str(), EXTENSION_MANAGE_COMMAND_ID);
         assert_eq!(commands.len(), 5);
@@ -1222,12 +1407,7 @@ mod tests {
         assert!(host.trigger("Colour").is_some_and(|ext| ext.id == "color"));
         assert!(host.trigger("gh").is_some_and(|ext| ext.id == "github"));
         assert!(host.trigger("brew").is_some_and(|ext| ext.id == "brew"));
-    }
 
-    #[test]
-    fn builtins_query_the_expected_surfaces() {
-        let dir = tempfile::tempdir().unwrap();
-        let host = ExtensionHost::load(dir.path());
         let color = host.query("color", "ff6600").unwrap();
         assert_eq!(color.results[0].title, "#FF6600");
         let github = host.query("github", "ansalabs/ansa").unwrap();
@@ -1239,6 +1419,29 @@ mod tests {
             ExtensionAction::OpenUri { uri } if uri.starts_with("spotify:search:")
         ));
         assert!(host.query("missing", "").is_err());
+    }
+
+    #[test]
+    fn catalog_install_and_uninstall_update_profile_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = ExtensionHost::load(dir.path());
+        let package = host
+            .install_catalog_package(&fixture_package("color"))
+            .unwrap();
+        assert_eq!(package.id, "color");
+        assert!(host.trigger("color").is_some());
+        let installed = host.extension("color").unwrap();
+        assert!(installed.is_official());
+        assert!(installed.manifest_path().is_some_and(|path| path.is_file()));
+        host.uninstall_catalog_package("color").unwrap();
+        assert!(host.extensions().is_empty());
+        assert!(host.trigger("color").is_none());
+
+        let ext_dir = dir.path().join(EXTENSIONS_DIR);
+        fs::create_dir_all(&ext_dir).unwrap();
+        fs::write(ext_dir.join("wikipedia.json"), WIKI).unwrap();
+        let mut host = ExtensionHost::load(dir.path());
+        assert!(host.uninstall_catalog_package("wikipedia").is_err());
     }
 
     #[test]
@@ -1267,14 +1470,14 @@ mod tests {
         assert!(wiki.is_user_installed());
         assert!(host.trigger("wiki").is_none());
         assert!(host.query("wikipedia", "rust").is_err());
-        assert_eq!(host.commands().len(), 5);
+        assert_eq!(host.commands().len(), 1);
 
         host.set_enabled("wikipedia", true).unwrap();
         assert!(
             host.trigger("wiki")
                 .is_some_and(|ext| ext.id == "wikipedia")
         );
-        assert_eq!(host.commands().len(), 6);
+        assert_eq!(host.commands().len(), 2);
         let output = host.query("wikipedia", "rust").unwrap();
         assert_eq!(output.results.len(), 1);
         assert_eq!(output.results[0].id, "search");
@@ -1308,7 +1511,7 @@ mod tests {
         fs::write(ext_dir.join("b-wiki.json"), WIKI).unwrap();
         fs::write(ext_dir.join("c-wiki-copy.json"), WIKI).unwrap();
         let host = ExtensionHost::load(dir.path());
-        assert_eq!(host.extensions().len(), 5);
+        assert_eq!(host.extensions().len(), 1);
         assert_eq!(host.warnings().len(), 2, "{:?}", host.warnings());
         assert!(host.warnings()[0].starts_with("a-broken.json:"));
         assert!(host.warnings()[1].contains("already installed"));
@@ -1325,18 +1528,24 @@ mod tests {
             r#""keywords": ["wiki", "color"]"#,
         );
         fs::write(ext_dir.join("wiki.json"), manifest).unwrap();
-        let host = ExtensionHost::load(dir.path());
+        let mut host = ExtensionHost::load(dir.path());
+        host.reload();
+        install_fixtures(&mut host, &["color"]);
         let wiki = host.extension("wikipedia").unwrap();
         assert_eq!(wiki.keywords, ["wiki"]);
-        assert_eq!(host.warnings().len(), 1);
-        assert!(host.warnings()[0].contains("“color”"));
+        assert!(
+            host.warnings()
+                .iter()
+                .any(|warning| warning.contains("“color”")),
+            "{:?}",
+            host.warnings()
+        );
         assert!(host.trigger("color").is_some_and(|ext| ext.id == "color"));
     }
 
     #[test]
-    fn disabling_builtins_hides_commands_and_triggers() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut host = ExtensionHost::load(dir.path());
+    fn disabling_installed_catalog_extensions_hides_commands_and_triggers() {
+        let (dir, mut host) = host_with_fixtures(&["color", "spotify", "github", "brew"]);
         host.set_enabled("nope", true).unwrap_err();
         host.set_enabled("color", false).unwrap();
         assert!(host.trigger("color").is_none());
@@ -1351,9 +1560,8 @@ mod tests {
 
     #[test]
     fn corrupt_state_falls_back_to_defaults() {
-        let dir = tempfile::tempdir().unwrap();
+        let (dir, _host) = host_with_fixtures(&["color"]);
         let ext_dir = dir.path().join(EXTENSIONS_DIR);
-        fs::create_dir_all(&ext_dir).unwrap();
         fs::write(ext_dir.join(EXTENSION_STATE_FILE), "{bad").unwrap();
         let host = ExtensionHost::load(dir.path());
         assert_eq!(host.warnings().len(), 1);
@@ -1380,15 +1588,14 @@ mod tests {
         fs::write(ext_dir.join("txt.txt"), WIKI).unwrap();
         fs::create_dir_all(ext_dir.join("nested.json")).unwrap();
         let host = ExtensionHost::load(dir.path());
-        assert_eq!(host.extensions().len(), 4);
+        assert_eq!(host.extensions().len(), 0);
         assert_eq!(host.warnings().len(), 1);
         assert!(host.warnings()[0].contains("larger than"));
     }
 
     #[test]
     fn saved_colors_toggle_appear_in_color_query_and_persist() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut host = ExtensionHost::load(dir.path());
+        let (dir, mut host) = host_with_fixtures(&["color"]);
         assert!(host.saved_colors().is_empty());
         assert!(host.toggle_saved_color("#ff6600", "Orange").unwrap());
         assert_eq!(host.saved_colors().len(), 1);
@@ -1414,9 +1621,8 @@ mod tests {
 
     #[test]
     fn legacy_state_without_saved_colors_still_loads() {
-        let dir = tempfile::tempdir().unwrap();
+        let (dir, _host) = host_with_fixtures(&["color"]);
         let ext_dir = dir.path().join(EXTENSIONS_DIR);
-        fs::create_dir_all(&ext_dir).unwrap();
         fs::write(
             ext_dir.join(EXTENSION_STATE_FILE),
             r#"{"schema_version":1,"enabled":{"color":false}}"#,

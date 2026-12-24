@@ -13,7 +13,7 @@ semver core (`scripts/release/version.py --check` enforces the pair).
 
 ### Added
 
-- **Declarative extensions modeled on Raycast.** New `ansa-extensions` crate plus an Extensions surface with Raycast-style grouped sections, badges, swatches, preview details, Actions popup secondary actions, manager enable/disable/reload and debounced background fetches. Scoped triggers: `color `, `spotify `, `github `, `brew ` and manager `extensions`. User manifests remain inert JSON limited to HTTPS-open and copy actions; invalid or oversized manifests are skipped with warnings. State lives in `<data_dir>/extensions/state.json` (enabled map plus saved Color Picker favorites).
+- **Declarative extensions modeled on Raycast.** New `ansa-extensions` crate plus an Extensions surface with Raycast-style grouped sections, badges, swatches, preview details, Actions popup secondary actions, manager enable/disable/reload and debounced background fetches. Official Color Picker, Spotify, GitHub and Homebrew packages live in separate self-contained folders in [useansa/extensions](https://github.com/useansa/extensions) and are installed on demand through **Extensions → Browse Extensions**; nothing is preinstalled. Scoped triggers: `color `, `spotify `, `github `, `brew ` and manager `extensions`. User manifests remain inert JSON limited to HTTPS-open and copy actions; invalid or oversized manifests are skipped with warnings. State lives in `<data_dir>/extensions/state.json` (enabled map, saved Color Picker favorites and the Spotify login-prompt flag), and installed official packages live in `<data_dir>/extensions/catalog/`.
 - **Color Picker.** HEX/RGB/HSL/HSV/HWB/CMYK/OKLCH conversions, all 148 CSS color names with closest-name lookup, tints/shades/complement, contrast details, presets and persistent saved favorites (Ctrl K Save Color / Remove from Favorites).
 - **Spotify.** Playback controls through OS media integration (Windows media keys, macOS Spotify AppleScript, Linux playerctl), app/web/Liked Songs/library rows, Spotify link normalization, a one-time first-open **Log in with Spotify** prompt and account section (Authorization Code + PKCE with a loopback callback, vault-sealed refresh/access tokens, automatic refresh and logout), and live catalog search (tracks, albums, artists, playlists) using the stored login or Client Credentials from `ANSA_SPOTIFY_CLIENT_ID` / `ANSA_SPOTIFY_CLIENT_SECRET`.
 - **GitHub.** Command hub for My Pull Requests, My Issues, Notifications and My Repositories, live debounced repository/issue/PR/user/code search via `api.github.com`, direct owner/repo, `#123`, @user and URL quick-open, token resolution from `ANSA_GITHUB_TOKEN` or `gh auth token`, and secondary actions for clone URLs, repository issues and pull requests.
@@ -196,5 +196,5 @@ release for this state.
 - Initial commit: workspace layout (`apps/`, `crates/`), native Rune UI shell, deterministic
   search, text input with IME transaction boundaries, and workspace CI.
 
-[Unreleased]: https://github.com/abhiroopc84/ansa/compare/v0.1.0-alpha.1...HEAD
-[0.1.0-alpha.1]: https://github.com/abhiroopc84/ansa/releases/tag/v0.1.0-alpha.1
+[Unreleased]: https://github.com/useansa/ansa/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/useansa/ansa/releases/tag/v0.1.0-alpha.1

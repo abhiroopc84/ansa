@@ -50,9 +50,12 @@ tests in this repository show.
     becomes a claim rather than an adapter.
 12. **macOS and Linux native acceptance.** Lifecycle, focus, clipboard, vault and
     window paths on real hardware, one distribution format per platform.
-13. **Extension or command plugins.** `0.1` ships a declarative extension host:
-    built-in Color Picker, Spotify, GitHub and Homebrew plus user-installed JSON
-    manifests limited to HTTPS-open and copy actions. Spotify includes
+13. **Extension or command plugins.** `0.1` ships a declarative extension host
+    with an in-app store that installs official Color Picker, Spotify, GitHub
+    and Homebrew packages on demand from
+    [useansa/extensions](https://github.com/useansa/extensions), plus
+    user-installed JSON manifests limited to HTTPS-open and copy actions. Each
+    official extension is its own folder in that repository. Spotify includes
     first-party Authorization Code + PKCE login with vault-sealed tokens.
     Third-party executable plugins, background refresh, third-party OAuth and
     Raycast compatibility remain unplanned until a separately reviewed sandbox

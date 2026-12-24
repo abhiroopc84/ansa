@@ -19,10 +19,12 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ansa_extensions::{
-    ExtensionResult, GithubLoad, RemoteLoad, SpotifyAuthTokens, SpotifySearch, github_api_url,
-    github_empty_notice, parse_github_response, parse_spotify_auth_tokens, parse_spotify_profile,
-    parse_spotify_search, parse_spotify_token, spotify_authorize_url, spotify_login_client_id,
-    spotify_login_redirect_uri, spotify_search_url,
+    CatalogEntry, CatalogPackage, ExtensionResult, GithubLoad, MAX_CATALOG_BYTES,
+    MAX_CATALOG_PACKAGE_BYTES, RemoteLoad, SpotifyAuthTokens, SpotifySearch, catalog_base_url,
+    catalog_package_url, extension_catalog_url, github_api_url, github_empty_notice,
+    parse_catalog_package, parse_extension_catalog, parse_github_response,
+    parse_spotify_auth_tokens, parse_spotify_profile, parse_spotify_search, parse_spotify_token,
+    spotify_authorize_url, spotify_login_client_id, spotify_login_redirect_uri, spotify_search_url,
 };
 use ansa_vault::{Vault, VaultError};
 use base64::Engine as _;
@@ -966,6 +968,91 @@ pub(crate) fn fetch_remote(load: &RemoteLoad, data_dir: &Path) -> RemoteOutcome 
         RemoteLoad::Github(load) => fetch_github(load),
         RemoteLoad::Spotify(search) => fetch_spotify(search, data_dir),
     }
+}
+
+/// Result of loading the official extension catalog index.
+#[derive(Debug)]
+pub(crate) enum CatalogLoadOutcome {
+    Loaded {
+        entries: Vec<CatalogEntry>,
+        base_url: String,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+/// Downloads and validates `useansa/extensions/index.json`.
+pub(crate) fn fetch_extension_catalog() -> CatalogLoadOutcome {
+    let url = extension_catalog_url();
+    let base_url = match catalog_base_url(&url) {
+        Ok(base) => base,
+        Err(message) => return CatalogLoadOutcome::Failed { message },
+    };
+    let client = match client() {
+        Ok(client) => client,
+        Err(message) => return CatalogLoadOutcome::Failed { message },
+    };
+    let response = match client.get(&url).header("Accept", "application/json").send() {
+        Ok(response) => response,
+        Err(error) => {
+            return CatalogLoadOutcome::Failed {
+                message: friendly_error("Could not reach the extension catalog", &error),
+            };
+        }
+    };
+    let status = response.status();
+    let body = match read_bounded(response, MAX_CATALOG_BYTES) {
+        Ok(body) => body,
+        Err(message) => {
+            return CatalogLoadOutcome::Failed {
+                message: format!("Extension catalog: {message}"),
+            };
+        }
+    };
+    if !status.is_success() {
+        return CatalogLoadOutcome::Failed {
+            message: format!(
+                "Extension catalog returned HTTP {}. Check your connection or try again later.",
+                status.as_u16()
+            ),
+        };
+    }
+    match parse_extension_catalog(&body) {
+        Ok(catalog) => CatalogLoadOutcome::Loaded {
+            entries: catalog.extensions,
+            base_url,
+        },
+        Err(message) => CatalogLoadOutcome::Failed { message },
+    }
+}
+
+/// Downloads one package folder manifest, validates it against the catalog
+/// entry and returns the parsed package plus the exact JSON to install.
+pub(crate) fn download_catalog_package(
+    base_url: &str,
+    entry: &CatalogEntry,
+) -> Result<(CatalogPackage, String), String> {
+    let url = catalog_package_url(base_url, entry)?;
+    let client = client()?;
+    let response = client
+        .get(&url)
+        .header("Accept", "application/json")
+        .send()
+        .map_err(|error| friendly_error("Could not reach the extension package", &error))?;
+    let status = response.status();
+    let body = read_bounded(response, MAX_CATALOG_PACKAGE_BYTES)
+        .map_err(|message| format!("Extension package: {message}"))?;
+    if !status.is_success() {
+        return Err(format!(
+            "Extension package for “{}” returned HTTP {}.",
+            entry.name,
+            status.as_u16()
+        ));
+    }
+    let package = parse_catalog_package(&body)?;
+    package.matches_entry(entry)?;
+    Ok((package, body))
 }
 
 #[cfg(test)]

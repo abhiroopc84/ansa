@@ -1,12 +1,12 @@
 # Extensions
 
-ansa ships a declarative extension host with four first-party extensions modeled on the Raycast extensions for Color Picker, Spotify Player, GitHub and Brew: **Color Picker**, **Spotify**, **GitHub** and **Homebrew**. You can also add your own command extensions as JSON manifests. Everything works on Windows, macOS and Linux; the platform-dependent pieces are the OS URL/app-link/media handlers and whether Homebrew / playerctl / Spotify / `gh` are installed.
+ansa ships a declarative extension host. Official extensions live in a separate repository, [useansa/extensions](https://github.com/useansa/extensions), with one self-contained folder per extension: **Color Picker**, **Spotify**, **GitHub** and **Homebrew**. They are not preinstalled; open `extensions` and choose **Browse Extensions** to install only the ones you need. You can also add your own command extensions as JSON manifests. Everything works on Windows, macOS and Linux; the platform-dependent pieces are the OS URL/app-link/media handlers and whether Homebrew / playerctl / Spotify / `gh` are installed.
 
 ## Quick start
 
 | What you type | What happens |
 |---|---|
-| `extensions` or `ext` | Open the Extensions manager |
+| `extensions` or `ext` | Open the Extensions manager; choose **Browse Extensions** to install official extensions from useansa/extensions |
 | `color #ff6600`, `color rgb(255, 102, 0)`, `color tomato` | Convert, name and vary a color; Enter copies the selected format |
 | `spotify` | Playback controls, open rows, and **Log in with Spotify** / account / logout rows |
 | `spotify Daft Punk` / `spotify tracks Daft Punk` | Search Spotify in the app/web player, or live via the Spotify Web API when logged in or client credentials are configured |
@@ -17,13 +17,15 @@ ansa ships a declarative extension host with four first-party extensions modeled
 | `brew` | Homebrew hub: Installed Formulae/Casks, Review Upgrades, Update, Upgrade All, Doctor, Clean Up |
 | `brew wget`, `brew install wget`, `brew installed`, `brew upgrades`, `brew search http server` | Search, install, inspect, manage and review Homebrew packages |
 
-The trailing space matters for direct triggers: typing just `spotify` still searches your apps and shows a `Spotify` extension command in the results. Once you type `spotify `, the Extensions surface opens and the rest of the query is scoped to Spotify. Inside the surface, Enter runs the selected row and `Ctrl+K` opens the Actions popup (with the same Raycast-like list/detail/actions layout as the rest of ansa). `Esc` or Back returns to root search.
+The trailing space matters for direct triggers: typing just `spotify` still searches your apps and shows a `Spotify` extension command in the results once Spotify is installed. Once you type `spotify `, the Extensions surface opens and the rest of the query is scoped to Spotify. Inside the surface, Enter runs the selected row and `Ctrl+K` opens the Actions popup (with the same Raycast-like list/detail/actions layout as the rest of ansa). `Esc` or Back returns to root search.
 
-The Extensions manager lists every installed extension with its enabled state, description, commands and permissions. Press Enter on a disabled extension (or choose **Enable Extension** in Actions) to enable it. **Reload** re-reads manifests and state from disk.
+The Extensions manager lists every installed extension with its enabled state, description, commands and permissions. Row 0 is **Browse Extensions**, which opens the official catalog from `useansa/extensions`; press Enter on an entry to download and install its package folder. Installed packages are enabled immediately and appear in the manager, where Enter opens them and Actions can enable/disable them. **Reload** re-reads installed packages, local manifests and state from disk.
 
 Lists are grouped into Raycast-style sections with counts; rows use a leading icon or color dot, inline metadata and a right-side action/type label (`Copy`, `Open`, `Track`, `Repository`, `Pull Request`, `Login`, …). The footer shows the active extension and primary action plus `Actions`, and `Ctrl+K` opens secondary actions.
 
-## Built-in extensions
+## Official extensions (installed from useansa/extensions)
+
+Each extension is its own folder in [useansa/extensions](https://github.com/useansa/extensions) with an `extension.json` package manifest and README; no folder depends on another extension. The root `index.json` is the catalog. Packages contain metadata only and select one of ansa's reviewed host runtimes (`color`, `spotify`, `github`, `brew`); they cannot ship code or add action types. Installing downloads the validated package into `<data_dir>/extensions/catalog/<id>.json`.
 
 ### Color Picker (`color`, `colour`, `colors`, `colours`, `hex`, `palette`)
 
@@ -156,7 +158,7 @@ Example `wikipedia.json`:
 | `description` | 1–160 single-line characters. |
 | `author` | Optional, 1–48 single-line characters. |
 | `icon` | Optional hint (`palette`, `play`, `code`, `terminal`, `link`, `copy`, `doc`, `search`, `info`); unknown hints use the generic extension icon. |
-| `keywords` | Up to 6 root triggers, each 2–24 lowercase letters/digits/`-`, unique and not equal to the id. Built-in triggers win conflicts (the conflicting keyword is dropped with a warning). |
+| `keywords` | Up to 6 root triggers, each 2-24 lowercase letters/digits/`-`, unique and not equal to the id. Official extension triggers win conflicts (the conflicting keyword is dropped with a warning). |
 | `commands` | 1–24 commands. |
 | `commands[].id` | Lowercase slug, unique within the manifest. |
 | `commands[].title` | 1–64 single-line characters; may contain `{query}`. |
@@ -183,7 +185,7 @@ The extension runtime is deliberately **not** a general-purpose plugin runtime.
 
 - **Third-party extensions are data, not code.** A manifest can only describe `open_url` (HTTPS) and `copy` actions. There is no script engine, no shell, no filesystem API, no network API, no storage access, and no way to construct `Run`, `Remote`, `Media` or `OpenUri` actions. Unknown action types and unknown fields fail validation.
 - **No ambient privilege.** Enabling a manifest cannot cause anything to run automatically. Each command only executes on an explicit Enter or click, and the preview shows the exact URL or text first.
-- **Built-ins are first-party reviewed code.** Only built-ins can use `Run` (Homebrew via direct argv), `OpenUri` (Spotify via an allowlisted scheme), `Media` (fixed OS playback commands), `Remote` (typed GitHub/Spotify API requests) and the fixed `SpotifyLogin`/`SpotifyLogout` vault actions. `open_uri` refuses web, file, script and settings schemes even if a caller lists them, and only allows an explicit allowlist (currently `spotify`).
+- **Official packages select reviewed host runtimes.** Only installed official packages can use `Run` (Homebrew via direct argv), `OpenUri` (Spotify via an allowlisted scheme), `Media` (fixed OS playback commands), `Remote` (typed GitHub/Spotify API requests) and the fixed `SpotifyLogin`/`SpotifyLogout` vault actions. A package's `runtime` must be one of `color`, `spotify`, `github` or `brew`; unknown runtimes, unknown permissions, unsafe folder paths and oversized packages are rejected. `open_uri` refuses web, file, script and settings schemes even if a caller lists them, and only allows an explicit allowlist (currently `spotify`).
 - **No shell interpolation.** Homebrew arguments are validated tokens passed as an argv vector to the supervised process runner. The preview shows the exact command; mutating actions are explicit rows.
 - **Bounded and fail-soft.** Manifests, commands, keywords, titles, URLs, copied text, results, console lines, parsed stdout and queries all have fixed limits. Bad manifests are skipped with warnings. Extension output is truncated before rendering. API responses are bounded (4 MiB), token/profile responses are bounded (64 KiB), timeouts are short (4 s connect, 10 s request), callback HTTP requests are capped at 8 KiB with a 2 s read timeout and a 3-minute login deadline, and API failures keep local fallback rows available.
 - **Teardown.** Leaving the Extensions surface, disabling an extension, or pressing Esc cancels a running Homebrew process tree. In-flight API responses that no longer match the current extension/query/request id are ignored.
@@ -194,10 +196,12 @@ Root search and all non-network features remain local. The first-party GitHub an
 
 | Extension | Endpoint | When | What is sent |
 |---|---|---|---|
+| Extension catalog | `raw.githubusercontent.com/useansa/extensions/main/index.json` and `.../<folder>/extension.json` | Opening **Browse Extensions** or pressing Enter on an uninstalled entry | No user data; a plain GET for the catalog/package JSON. `ANSA_EXTENSIONS_CATALOG_URL` can override the index URL for tests or a mirror (HTTPS or loopback HTTP only) |
 | GitHub | `api.github.com` search and user/notification/repository endpoints | Typing a search in `github ` (after 350 ms) or choosing a fetch row | Search text (and token, if available) in request headers |
 | Spotify login | `accounts.spotify.com/authorize`, loopback `/callback` (browser redirect), `accounts.spotify.com/api/token`, `api.spotify.com/v1/me` | Choosing **Log in with Spotify** | Public client id, PKCE challenge, requested scopes and state in the browser URL; authorization code + PKCE verifier to the token endpoint; bearer token to `/v1/me` to read the display name |
 | Spotify search | `api.spotify.com/v1/search`; `accounts.spotify.com/api/token` for refresh/app tokens | Typing a non-link search in `spotify ` when logged in or client credentials are set | Search text; bearer user token (or Client Credentials token); refresh token only when refreshing an expired login |
 
+- Catalog responses are bounded (256 KiB index, 32 KiB package), validated as strict JSON with unknown fields denied, and never executed. Package paths must be exactly `<folder>/extension.json` with a single lowercase folder name; a package cannot reference another extension's files. Installed packages are stored as plain JSON under `extensions/catalog/`.
 - GitHub token sources: `ANSA_GITHUB_TOKEN`, otherwise the output of `gh auth token`. The token is held in process memory only; a CLI token is cached for 5 minutes.
 - Spotify login uses Authorization Code + PKCE with a public `ANSA_SPOTIFY_CLIENT_ID`, no client secret, and an explicit `127.0.0.1` loopback HTTP redirect on an ephemeral port with the configured path. The callback server accepts only that path, requires the exact one-time state, and is dropped after success, failure or the 3-minute timeout.
 - Spotify login tokens are sealed by `ansa-vault` in `<data_dir>/vault/secrets/ansa-spotify-oauth.sealed` (DPAPI/Keychain/Secret Service; no plaintext fallback). Logout deletes that secret. The extension host itself stores only the non-secret display label in memory.
@@ -211,10 +215,11 @@ Root search and all non-network features remain local. The first-party GitHub an
 | Path | Contents |
 |---|---|
 | `<data_dir>/extensions/*.json` | User manifests you place there; ansa reads them but never modifies or deletes them. |
+| `<data_dir>/extensions/catalog/<id>.json` | Installed official package manifests downloaded from `useansa/extensions`; ansa writes these when you install and reads them on startup. |
 | `<data_dir>/extensions/state.json` | `{ "schema_version": 1, "enabled": { "<id>": true/false }, "saved_colors": [{ "hex": "#FF6600", "name": "Orangered" }], "spotify_login_prompted": true }`. |
 | `<data_dir>/vault/` | Shared OS-sealed vault; Spotify login tokens live under the `ansa-spotify-oauth` secret alias only after an explicit login. |
 
-Built-in extensions need no files. They are enabled until you turn them off.
+Official extensions are installed only when you choose them; user manifests load disabled until enabled.
 
 ## Platform requirements
 
@@ -229,11 +234,11 @@ Built-in extensions need no files. They are enabled until you turn them off.
 
 ## Code map
 
-- `crates/extensions/` (`ansa-extensions`): manifest schema/validation, template helpers, Color Picker parser/conversions/names, GitHub URL builder and API parsers, Spotify URL/search/OAuth token/profile parsers, Homebrew argv builder and output parsers, extension host, state/favorites persistence and root-search commands. No UI or platform dependencies.
-- `crates/ui-rune/src/extensions.rs`: desktop mode state, triggers, manager/detail actions, Spotify login/logout lifecycle, section filtering, OS/app/media handoff, clipboard copy, supervised Homebrew runs, loader/console handling, debounced remote scheduling and result application.
-- `crates/ui-rune/src/extensions_remote.rs`: bounded GitHub/Spotify API workers (reqwest blocking on spawned threads), PKCE generation, loopback OAuth callback listener, vault-sealed Spotify token storage/refresh/logout, token resolution and caching.
+- `crates/extensions/` (`ansa-extensions`): catalog/package schema and validation, user manifest schema/validation, template helpers, Color Picker parser/conversions/names, GitHub URL builder and API parsers, Spotify URL/search/OAuth token/profile parsers, Homebrew argv builder and output parsers, extension host, catalog install/uninstall, state/favorites persistence and root-search commands. No UI or platform dependencies.
+- `crates/ui-rune/src/extensions.rs`: desktop mode state, triggers, manager/detail/store actions, catalog install lifecycle, Spotify login/logout lifecycle, section filtering, OS/app/media handoff, clipboard copy, supervised Homebrew runs, loader/console handling, debounced remote scheduling and result application.
+- `crates/ui-rune/src/extensions_remote.rs`: bounded catalog/package downloads, GitHub/Spotify API workers (reqwest blocking on spawned threads), PKCE generation, loopback OAuth callback listener, vault-sealed Spotify token storage/refresh/logout, token resolution and caching.
 - `crates/ui-rune/src/views/extension_ui.rs`: Raycast-style extension rows, section headers/counts, header filter menu, footer primary/Actions pills and Homebrew detail pane.
-- `crates/ui-rune/src/views/launcher.rs`: extension manager preview, shell layout, search pill, overlays and host surfaces.
+- `crates/ui-rune/src/views/launcher.rs`: extension manager/store surfaces, manager preview, shell layout, search pill, overlays and host surfaces.
 - `crates/platform-api/src/lib.rs` + `mac_native.rs` / `linux_native.rs` / `platform-windows/src/lib.rs` + `win32.rs`: allowlisted `open_uri` app-link handoff and `media_control` playback commands on all three platforms.
 - `crates/core/src/action_panel.rs`: `ActionId::ToggleExtension` and `ActionId::ExtensionAction(u8)`.
 
@@ -248,4 +253,4 @@ cargo check -p ansa-platform-api --target x86_64-unknown-linux-gnu --locked
 cargo check -p ansa-platform-api --target aarch64-apple-darwin --locked
 ```
 
-The interaction smoke (`ansa-desktop.exe --interaction-smoke-test`) opens the Extensions manager, checks the `extensions` prefix, exercises `color #ff6600` plus section filters, verifies that the Actions popup exposes **Save Color**, executes it, confirms the favorite is stored, checks that the first Spotify open shows the login prompt, verifies dismissal persists, checks the login row and verifies the hub updates from logged-in state. External network calls and a real Spotify account are not part of the smoke; PKCE, callback parsing, loopback listener and vault round-trip helpers have unit tests.
+The interaction smoke (`ansa-desktop.exe --interaction-smoke-test`) starts with no extensions installed, installs test packages through the validated catalog-package path, checks the manager store row, opens the Extensions manager, checks the `extensions` prefix, exercises `color #ff6600` plus section filters, verifies that the Actions popup exposes **Save Color**, executes it, confirms the favorite is stored, checks that the first Spotify open shows the login prompt, verifies dismissal persists, checks the login row and verifies the hub updates from logged-in state. External network calls and a real Spotify account are not part of the smoke; catalog/package validation, PKCE, callback parsing, loopback listener and vault round-trip helpers have unit tests.

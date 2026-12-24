@@ -11,16 +11,17 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ansa_extensions::{
-    ExtensionAction, ExtensionHost, ExtensionOutput, ExtensionResult, InstalledExtension,
-    RemoteLoad, RunOutcome,
+    CatalogEntry, CatalogPackage, ExtensionAction, ExtensionHost, ExtensionOutput, ExtensionResult,
+    InstalledExtension, RemoteLoad, RunOutcome,
 };
 use ansa_scripts::{RunId, Script, ScriptEvent, ScriptId};
 use rune::{TextEdit, Tx};
 
 use crate::Launcher;
 use crate::extensions_remote::{
-    RemoteOutcome, SpotifyLoginOutcome, complete_spotify_login, fetch_remote,
-    prepare_spotify_login, spotify_logout,
+    CatalogLoadOutcome, RemoteOutcome, SpotifyLoginOutcome, complete_spotify_login,
+    download_catalog_package, fetch_extension_catalog, fetch_remote, prepare_spotify_login,
+    spotify_logout,
 };
 use crate::features::FeatureMode;
 
@@ -72,6 +73,17 @@ pub(crate) enum ExtensionView {
     Detail { id: String },
 }
 
+/// Remote extension catalog state shown when browsing official extensions.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ExtensionStore {
+    pub(crate) entries: Vec<CatalogEntry>,
+    pub(crate) base_url: String,
+    pub(crate) selected: usize,
+    pub(crate) loading: bool,
+    pub(crate) pending_install: Option<String>,
+    pub(crate) notice: Option<String>,
+}
+
 /// How the root query should enter the extension surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExtensionEntry {
@@ -97,6 +109,7 @@ pub(crate) struct ExtensionMode {
     pub(crate) active_remote: Option<ActiveRemote>,
     pub(crate) login_pending: bool,
     pub(crate) login_prompt: bool,
+    pub(crate) store: Option<Box<ExtensionStore>>,
     next_request_id: u64,
     pub(crate) run_completion: Option<RunOutcome>,
     pub(crate) run_program: Option<PathBuf>,
@@ -121,6 +134,7 @@ impl ExtensionMode {
             active_remote: None,
             login_pending: false,
             login_prompt: false,
+            store: None,
             next_request_id: 0,
             run_completion: None,
             run_program: None,
@@ -145,6 +159,7 @@ impl ExtensionMode {
             active_remote: None,
             login_pending: false,
             login_prompt: false,
+            store: None,
             next_request_id: 0,
             run_completion: None,
             run_program: None,
@@ -348,7 +363,10 @@ impl Launcher {
 
     fn manager_mode(&self, filter: &str) -> ExtensionMode {
         let mut mode = ExtensionMode::manager(filter.to_owned());
-        mode.row_count = self.extensions.filter(filter).len();
+        let installed = self.extensions.filter(filter).len();
+        // Row 0 is always the "Browse Extensions" store entry.
+        mode.row_count = installed + 1;
+        mode.selected = if installed > 0 { 1 } else { 0 };
         mode
     }
 
@@ -443,7 +461,11 @@ impl Launcher {
         };
         mode.query = query;
         if mode.is_manager() {
-            mode.row_count = extensions.filter(&mode.query).len();
+            mode.row_count = if let Some(store) = &mode.store {
+                store.entries.len()
+            } else {
+                extensions.filter(&mode.query).len() + 1
+            };
             mode.notice = None;
             mode.pending_remote = None;
             mode.active_remote = None;
@@ -495,13 +517,22 @@ impl Launcher {
         let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_ref() else {
             return None;
         };
-        if !mode.is_manager() {
+        if !mode.is_manager() || mode.store.is_some() || mode.selected == 0 {
             return None;
         }
         self.extensions
             .filter(&mode.query)
-            .get(mode.selected)
+            .get(mode.selected - 1)
             .map(|extension| (*extension).clone())
+    }
+
+    /// Currently selected entry in the remote extension store.
+    pub(crate) fn selected_catalog_entry(&self) -> Option<CatalogEntry> {
+        let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_ref() else {
+            return None;
+        };
+        let store = mode.store.as_ref()?;
+        store.entries.get(store.selected).cloned()
     }
 
     pub(crate) fn extension_copy_value(&self) -> Option<String> {
@@ -529,8 +560,18 @@ impl Launcher {
             self.cancel_extension_run();
             return;
         }
-        match mode.view.clone() {
+        if mode.store.is_some() {
+            self.activate_store_entry(tx);
+            return;
+        }
+        let view = mode.view.clone();
+        let selected = mode.selected;
+        match view {
             ExtensionView::Manager => {
+                if selected == 0 {
+                    self.open_extension_store();
+                    return;
+                }
                 let Some(extension) = self.selected_manager_extension() else {
                     self.status = "No extension selected".to_owned();
                     return;
@@ -542,8 +583,14 @@ impl Launcher {
                 }
             }
             ExtensionView::Detail { .. } => {
-                let Some(result) = mode.selected_result().cloned() else {
-                    if let Some(notice) = mode.notice.clone() {
+                let result = match self.local.mode.as_ref() {
+                    Some(FeatureMode::Extensions(mode)) => mode.selected_result().cloned(),
+                    _ => None,
+                };
+                let Some(result) = result else {
+                    if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_ref()
+                        && let Some(notice) = mode.notice.clone()
+                    {
                         self.status = notice;
                     }
                     return;
@@ -657,6 +704,180 @@ impl Launcher {
                 format!(" · {} warning(s)", warnings.len())
             }
         );
+    }
+
+    // ----- Official extension catalog -------------------------------------
+
+    /// Opens the remote extension store and starts loading its catalog index.
+    pub(crate) fn open_extension_store(&mut self) {
+        let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() else {
+            return;
+        };
+        if !mode.is_manager() {
+            return;
+        }
+        mode.store = Some(Box::new(ExtensionStore {
+            loading: true,
+            ..ExtensionStore::default()
+        }));
+        mode.row_count = 0;
+        mode.selected = 0;
+        mode.notice = None;
+        mode.filter_open = false;
+        self.status = "Loading extension catalog from useansa/extensions…".to_owned();
+        let handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let outcome = fetch_extension_catalog();
+            handle.update(move |launcher, _tx| launcher.finish_catalog_load(outcome));
+        });
+    }
+
+    fn finish_catalog_load(&mut self, outcome: CatalogLoadOutcome) {
+        let status = {
+            let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() else {
+                return;
+            };
+            let Some(store) = mode.store.as_mut() else {
+                return;
+            };
+            match outcome {
+                CatalogLoadOutcome::Loaded { entries, base_url } => {
+                    let count = entries.len();
+                    store.entries = entries;
+                    store.base_url = base_url;
+                    store.loading = false;
+                    store.notice = None;
+                    store.pending_install = None;
+                    store.selected = 0;
+                    mode.row_count = count;
+                    mode.selected = 0;
+                    format!("Extension catalog · {count} available")
+                }
+                CatalogLoadOutcome::Failed { message } => {
+                    store.entries.clear();
+                    store.base_url.clear();
+                    store.loading = false;
+                    store.notice = Some(message.clone());
+                    store.pending_install = None;
+                    store.selected = 0;
+                    mode.row_count = 0;
+                    mode.selected = 0;
+                    message
+                }
+            }
+        };
+        self.status = status;
+    }
+
+    /// Returns from the extension store to the installed Extensions manager.
+    pub(crate) fn close_extension_store(&mut self) {
+        let query = match self.local.mode.as_mut() {
+            Some(FeatureMode::Extensions(mode)) if mode.store.is_some() => {
+                mode.store = None;
+                mode.query.clone()
+            }
+            _ => return,
+        };
+        let installed = self.extensions.filter(&query).len();
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.row_count = installed + 1;
+            mode.selected = if installed > 0 { 1 } else { 0 };
+            mode.notice = None;
+        }
+        self.status = format!(
+            "Extensions · {} installed",
+            self.extensions.extensions().len()
+        );
+    }
+
+    fn activate_store_entry(&mut self, tx: &mut Tx) {
+        let Some(entry) = self.selected_catalog_entry() else {
+            self.status = "No extension selected".to_owned();
+            return;
+        };
+        if self.extensions.extension(&entry.id).is_some() {
+            self.enter_extension_detail(&entry.id, "", tx);
+        } else {
+            self.install_catalog_entry(entry);
+        }
+    }
+
+    fn install_catalog_entry(&mut self, entry: CatalogEntry) {
+        let base_url = match self.local.mode.as_ref() {
+            Some(FeatureMode::Extensions(mode)) => match mode.store.as_ref() {
+                Some(store) if store.pending_install.is_some() => {
+                    self.status = "An extension install is already in progress".to_owned();
+                    return;
+                }
+                Some(store) if !store.base_url.is_empty() => store.base_url.clone(),
+                _ => {
+                    self.status = "The extension catalog is not loaded yet".to_owned();
+                    return;
+                }
+            },
+            _ => return,
+        };
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut()
+            && let Some(store) = mode.store.as_mut()
+        {
+            store.pending_install = Some(entry.id.clone());
+            store.notice = Some(format!("Installing {}…", entry.name));
+        }
+        self.status = format!("Downloading {}…", entry.name);
+        let handle = self.handle.clone();
+        let id = entry.id.clone();
+        std::thread::spawn(move || {
+            let outcome = download_catalog_package(&base_url, &entry);
+            handle.update(move |launcher, _tx| {
+                launcher.finish_catalog_install(&id, outcome);
+            });
+        });
+    }
+
+    fn finish_catalog_install(
+        &mut self,
+        id: &str,
+        outcome: Result<(CatalogPackage, String), String>,
+    ) {
+        let result = match outcome {
+            Ok((_package, raw)) => self.extensions.install_catalog_package(&raw),
+            Err(message) => Err(message),
+        };
+        match result {
+            Ok(package) => {
+                self.rebuild_feature_providers();
+                self.resync_search();
+                if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut()
+                    && let Some(store) = mode.store.as_mut()
+                    && store.pending_install.as_deref() == Some(id)
+                {
+                    store.pending_install = None;
+                    store.notice = Some(format!(
+                        "Installed {} v{} from useansa/extensions.",
+                        package.name, package.version
+                    ));
+                    if let Some(index) = store
+                        .entries
+                        .iter()
+                        .position(|entry| entry.id == package.id)
+                    {
+                        store.selected = index;
+                        mode.selected = index;
+                    }
+                }
+                self.status = format!("Installed {} v{}", package.name, package.version);
+            }
+            Err(message) => {
+                if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut()
+                    && let Some(store) = mode.store.as_mut()
+                    && store.pending_install.as_deref() == Some(id)
+                {
+                    store.pending_install = None;
+                    store.notice = Some(message.clone());
+                }
+                self.status = message;
+            }
+        }
     }
 
     // ----- Homebrew supervised runs -------------------------------------

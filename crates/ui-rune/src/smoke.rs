@@ -11,6 +11,36 @@ pub(crate) fn startup_marker() {
     println!("{STARTUP_MARKER}");
 }
 
+const SMOKE_COLOR_PACKAGE: &str = r#"{
+    "schema_version": 1,
+    "id": "color",
+    "name": "Color Picker",
+    "version": "2.0.0",
+    "description": "Convert, name and save colors.",
+    "author": "ansa",
+    "icon": "palette",
+    "keywords": ["color", "colour", "colors", "hex", "palette"],
+    "placeholder": "Enter a color like #ff6600",
+    "runtime": "color",
+    "permissions": ["clipboard"],
+    "commands": [{ "title": "Convert colors", "subtitle": "HEX, RGB, HSL and CSS names" }]
+}"#;
+
+const SMOKE_SPOTIFY_PACKAGE: &str = r#"{
+    "schema_version": 1,
+    "id": "spotify",
+    "name": "Spotify",
+    "version": "2.0.0",
+    "description": "Control playback and search Spotify.",
+    "author": "ansa",
+    "icon": "play",
+    "keywords": ["spotify"],
+    "placeholder": "Search Spotify",
+    "runtime": "spotify",
+    "permissions": ["open_links", "open_app_links", "network", "media_controls"],
+    "commands": [{ "title": "Account login", "subtitle": "Log in with Spotify" }]
+}"#;
+
 /// Runs deterministic in-process checks against the real launcher state.
 pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
     s.setup = None;
@@ -28,6 +58,22 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
         !s.home.model.rows.is_empty() || s.demo,
     );
     check("theme tokens present", s.theme().text.a > 0.0);
+    // Catalog extensions start absent; install test fixtures through the same
+    // validated package path the UI store uses.
+    let initially_empty = s.extensions.extensions().is_empty();
+    let installed = s
+        .extensions
+        .install_catalog_package(SMOKE_COLOR_PACKAGE)
+        .is_ok()
+        && s.extensions
+            .install_catalog_package(SMOKE_SPOTIFY_PACKAGE)
+            .is_ok();
+    s.rebuild_feature_providers();
+    s.resync_search();
+    check(
+        "catalog extensions install on demand",
+        initially_empty && installed && s.extensions.extensions().len() == 2,
+    );
     // Open each feature surface and return to root.
     for (kind, name) in [
         (crate::features::FeatureKind::Clipboard, "clipboard"),
@@ -135,7 +181,8 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
         s.active_feature_kind() == Some(crate::features::FeatureKind::Extensions)
             && matches!(
                 s.local.mode.as_ref(),
-                Some(crate::features::FeatureMode::Extensions(mode)) if mode.is_manager()
+                Some(crate::features::FeatureMode::Extensions(mode))
+                    if mode.is_manager() && mode.row_count == 3
             ),
     );
     s.leave_feature(tx);

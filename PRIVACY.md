@@ -41,10 +41,10 @@ or copied.
 ## What leaves the device
 
 Several paths inside Ansa can make outbound requests: **link previews**,
-the first-party **GitHub** and **Spotify** extensions (including optional
-Spotify login), and — only when you explicitly enable and configure them —
-**AI providers, web search, MCP servers and CLI providers**. Everything else is
-local.
+the **extension catalog** and official **GitHub** and **Spotify** extensions
+(including optional Spotify login), and — only when you explicitly enable and
+configure them — **AI providers, web search, MCP servers and CLI providers**.
+Everything else is local.
 
 ### Link previews
 
@@ -64,10 +64,19 @@ browser would contact — and is bounded:
 Fetched strings are treated as untrusted display text. Preview images are
 decoded, resized and re-encoded locally.
 
-### GitHub and Spotify extension APIs
+### Extension catalog, GitHub and Spotify extension APIs
 
-These requests happen only from inside the corresponding built-in extension:
+These requests happen only from inside the Extensions surface or the
+corresponding installed official extension:
 
+- **Extension catalog** (`raw.githubusercontent.com/useansa/extensions`): when
+  you open **Extensions → Browse Extensions** or choose an extension to install,
+  Ansa fetches `index.json` and the selected `<folder>/extension.json` package
+  from the public `useansa/extensions` repository. No user data, query or token
+  is sent. Responses are bounded (256 KiB index, 32 KiB package) and validated
+  as metadata only; installed packages are stored as plain JSON under
+  `extensions/catalog/`. `ANSA_EXTENSIONS_CATALOG_URL` can point at an HTTPS
+  mirror or a loopback test server.
 - **GitHub** (`api.github.com`): extension searches you type in `github ` are
   sent after a short debounce; the hub's My Pull Requests, My Issues,
   Notifications and My Repositories rows fetch your data when chosen. The
@@ -77,7 +86,7 @@ These requests happen only from inside the corresponding built-in extension:
   cached in memory for up to 5 minutes. Without a token, public searches still
   go to GitHub unauthenticated and are rate-limited by GitHub.
 - **Spotify** (`accounts.spotify.com` and `api.spotify.com`): runs only
-  from the built-in Spotify surface.
+  from the installed official Spotify surface.
   - **Optional login:** the first time you open Spotify, ansa asks whether to
     log in; you can answer **Not now** and the choice is remembered. When you
     choose **Log in with Spotify**, ansa binds an ephemeral loopback listener on
@@ -114,7 +123,7 @@ by Ansa.**
 
 Some actions hand off to other software, which then applies its own network
 policy: extensions open URLs or app URIs in your browser or registered app, and
-the built-in Homebrew extension runs your installed `brew` executable when you
+the official Homebrew extension runs your installed `brew` executable when you
 press Enter on a shown command. `brew` can download package definitions and
 packages from the network. Third-party extension manifests are inert JSON and
 cannot make requests from inside Ansa.
@@ -203,18 +212,21 @@ script you wrote does.
 
 ## Extensions
 
-Extensions are disabled where they require a capability you have not approved:
-built-ins are enabled on first run and can be disabled per extension;
-third-party manifests loaded from `extensions/*.json` are disabled until you
-enable them from the Extensions surface. Manifests can only describe opening an
-HTTPS URL or copying text and are never executed as code. Extension queries and
-results are not persisted or logged. The extension state written to disk is the
-enabled/disabled map, saved Color Picker favorites and the one-time Spotify
-login-prompt dismissal flag in `extensions/state.json`. A Spotify login adds one
-sealed secret under `vault/secrets/ansa-spotify-oauth.sealed`. Built-in GitHub
-and Spotify API and login requests are described above; see
-[docs/extensions.md](docs/extensions.md) for the full schema, network table and
-trust model.
+Official extensions are not preinstalled: you install them on demand from
+`useansa/extensions` through **Extensions → Browse Extensions**, and can
+disable them per extension. Each extension is a self-contained folder in that
+repository with metadata for a reviewed Ansa host runtime; packages cannot
+contain code or new action types. Third-party manifests loaded from
+`extensions/*.json` are disabled until you enable them from the Extensions
+surface; manifests can only describe opening an HTTPS URL or copying text and
+are never executed as code. Extension queries and results are not persisted or
+logged. The extension state written to disk is the enabled/disabled map, saved
+Color Picker favorites and the one-time Spotify login-prompt dismissal flag in
+`extensions/state.json`; installed official packages are stored as JSON under
+`extensions/catalog/`. A Spotify login adds one sealed secret under
+`vault/secrets/ansa-spotify-oauth.sealed`. Catalog, GitHub and Spotify API and
+login requests are described above; see [docs/extensions.md](docs/extensions.md)
+for the full schema, network table and trust model.
 
 ## Quicklinks
 
@@ -262,5 +274,5 @@ This file is versioned with the code. Material changes are listed in
 
 ## Questions
 
-Open an issue at <https://github.com/abhiroopc84/ansa/issues>. Do not include
+Open an issue at <https://github.com/useansa/ansa/issues>. Do not include
 clipboard contents, secrets or private paths in a public issue.

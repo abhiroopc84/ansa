@@ -7,8 +7,8 @@ paid tier, no support contract and no response-time guarantee. What exists:
 |---|---|
 | Build and run Ansa | [README.md](README.md#build-and-run) |
 | Learn a shortcut or a feature | [README.md](README.md#quick-start) |
-| Report a bug | [open a bug report](https://github.com/abhiroopc84/ansa/issues/new/choose) |
-| Ask for a feature | [open a feature request](https://github.com/abhiroopc84/ansa/issues/new/choose) |
+| Report a bug | [open a bug report](https://github.com/useansa/ansa/issues/new/choose) |
+| Ask for a feature | [open a feature request](https://github.com/useansa/ansa/issues/new/choose) |
 | Report a security issue | [SECURITY.md](SECURITY.md) — privately, never in a public issue |
 | Contribute code or docs | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | See what is planned | [ROADMAP.md](ROADMAP.md) |

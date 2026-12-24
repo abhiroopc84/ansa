@@ -142,6 +142,9 @@ fn list_shell(children: Vec<El>) -> El {
 pub(crate) fn search_pill(s: &Launcher) -> (Icon, String) {
     match s.local.mode.as_ref() {
         Some(FeatureMode::Extensions(mode)) => match &mode.view {
+            ExtensionView::Manager if mode.store.is_some() => {
+                (Icon::Layers, "Extension Store".to_owned())
+            }
             ExtensionView::Manager => (Icon::Layers, "Extensions".to_owned()),
             ExtensionView::Detail { id } => s
                 .extensions
@@ -237,7 +240,19 @@ fn footer_primary(s: &Launcher) -> Option<String> {
     if mode.active_remote.is_some() || mode.login_pending {
         return None;
     }
+    if let Some(store) = &mode.store {
+        if store.loading || store.pending_install.is_some() {
+            return None;
+        }
+        let entry = store.entries.get(store.selected)?;
+        return Some(if s.extensions.extension(&entry.id).is_some() {
+            "Open Extension".to_owned()
+        } else {
+            "Install".to_owned()
+        });
+    }
     match &mode.view {
+        ExtensionView::Manager if mode.selected == 0 => Some("Browse Extensions".to_owned()),
         ExtensionView::Manager => s.selected_manager_extension().map(|extension| {
             if extension.enabled {
                 "Open Extension".to_owned()

@@ -1522,9 +1522,247 @@ fn extension_section_label(label: &str, t: &Theme) -> El {
 
 fn extensions_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
     match &mode.view {
+        ExtensionView::Manager if mode.store.is_some() => extension_store_surface(s, mode, t),
         ExtensionView::Manager => extension_manager_surface(s, mode, t),
         ExtensionView::Detail { .. } => crate::views::extension_ui::detail_surface(s, mode, t),
     }
+}
+
+fn catalog_glyph(icon: Option<&str>) -> Icon {
+    match icon {
+        Some("palette" | "color" | "theme") => Icon::Theme,
+        Some("play" | "music" | "spotify") => Icon::Play,
+        Some("code" | "github") => Icon::Code,
+        Some("terminal" | "brew") => Icon::Terminal,
+        Some("link" | "web") => Icon::Link,
+        Some("copy") => Icon::Copy,
+        Some("doc") => Icon::Doc,
+        Some("search") => Icon::Search,
+        Some("info") => Icon::Info,
+        _ => Icon::Layers,
+    }
+}
+
+fn extension_store_preview(t: &Theme) -> El {
+    col()
+        .key("extension-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .padding(20.0)
+        .gap(12.0)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .items_center()
+                .child(glyph_tile(Icon::Layers, 44.0, *t, false))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text("Extension Store")
+                                .font(sans(18.0, 650.0))
+                                .color(t.text),
+                        )
+                        .child(
+                            text("github.com/useansa/extensions")
+                                .font(mono(11.0, 500.0))
+                                .color(t.muted_text),
+                        ),
+                ),
+        )
+        .child(
+            text(
+                "Install official extensions when you need them. Each package is a self-contained folder in useansa/extensions with metadata for ansa's reviewed runtimes — no third-party code runs inside ansa.",
+            )
+            .font(sans(13.0, 450.0))
+            .color(t.muted_text)
+            .wrap(),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(extension_section_label("How it works", t))
+                .child(
+                    text("Press Enter or click Browse Extensions to load the catalog.")
+                        .font(sans(12.0, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                )
+                .child(
+                    text("Choose an extension and press Enter to download and install it.")
+                        .font(sans(12.0, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                )
+                .child(
+                    text("Installed extensions appear in this manager, where you can enable, disable or open them.")
+                        .font(sans(12.0, 450.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                ),
+        )
+}
+
+fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+    let Some(store) = mode.store.as_ref() else {
+        return list_shell(Vec::new());
+    };
+    let mut rows = Vec::new();
+    let toolbar = row()
+        .w_full()
+        .h(30.0)
+        .px(10.0)
+        .items_center()
+        .gap(6.0)
+        .child(
+            text("Official extensions · github.com/useansa/extensions".to_owned())
+                .font(mono(10.5, 450.0))
+                .color(t.muted_text)
+                .truncate()
+                .grow(1.0),
+        )
+        .child(chip_button("store-back", "Back", *t, |s, tx| {
+            s.close_extension_store();
+            tx.focus("feature-search", false);
+        }))
+        .child(chip_button("store-refresh", "Refresh", *t, |s, _tx| {
+            s.open_extension_store();
+        }));
+    rows.push(toolbar);
+    if store.loading {
+        rows.push(
+            row()
+                .w_full()
+                .h(34.0)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .child(icon(Icon::Search.rune(), 14.0).color(t.muted_text))
+                .child(
+                    text("Loading extension catalog from useansa/extensions…".to_owned())
+                        .font(sans(12.0, 500.0))
+                        .color(t.muted_text)
+                        .truncate(),
+                ),
+        );
+    }
+    if let Some(notice) = &store.notice {
+        rows.push(
+            el().w_full().min_w(0.0).px(12.0).pt(4.0).pb(2.0).child(
+                text(notice.clone())
+                    .w_full()
+                    .font(sans(11.5, 450.0))
+                    .color(t.muted_text)
+                    .wrap(),
+            ),
+        );
+    }
+    if !store.loading && !store.entries.is_empty() {
+        rows.push(
+            row()
+                .w_full()
+                .h(28.0)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .child(
+                    text("Available".to_owned())
+                        .font(sans(11.5, 500.0))
+                        .color(t.muted_text),
+                )
+                .child(
+                    text(store.entries.len().to_string())
+                        .font(sans(11.5, 450.0))
+                        .color(t.faint),
+                ),
+        );
+    }
+    for (index, entry) in store.entries.iter().enumerate() {
+        let selected = store.selected == index;
+        let installed = s.extensions.extension(&entry.id).is_some();
+        let installing = store.pending_install.as_deref() == Some(entry.id.as_str());
+        let accessory = if installing {
+            "Installing…"
+        } else if installed {
+            "Installed"
+        } else {
+            "Install"
+        };
+        rows.push(
+            row()
+                .key(format!("extension-store-row-{index}"))
+                .role("button")
+                .label(entry.name.clone())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(44.0)
+                .px(12.0)
+                .gap(10.0)
+                .items_center()
+                .radius(ROW_RADIUS)
+                .fill(selection_fill(*t, s.glass, selected))
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                    s.select_feature_row(index);
+                    tx.focus("feature-search", false);
+                    s.activate_extension(tx);
+                })
+                .child(el().w(24.0).center().child(
+                    icon(catalog_glyph(entry.icon.as_deref()).rune(), 17.0).color(if selected {
+                        t.text
+                    } else {
+                        t.muted_text
+                    }),
+                ))
+                .child(
+                    row()
+                        .gap(8.0)
+                        .items_center()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .child(
+                            text(entry.name.clone())
+                                .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
+                                .color(t.text)
+                                .truncate()
+                                .max_w(220.0),
+                        )
+                        .child(
+                            text(entry.description.clone())
+                                .font(sans(12.0, 450.0))
+                                .color(t.faint)
+                                .truncate()
+                                .grow(1.0)
+                                .min_w(0.0),
+                        ),
+                )
+                .child(
+                    text(accessory.to_owned())
+                        .font(sans(11.5, 450.0))
+                        .color(if installed { t.text } else { t.muted_text })
+                        .truncate()
+                        .max_w(140.0),
+                ),
+        );
+    }
+    if !store.loading && store.entries.is_empty() {
+        rows.push(empty_state(
+            "Extension catalog unavailable",
+            store
+                .notice
+                .as_deref()
+                .unwrap_or("No official extensions are listed yet. Press Refresh to try again."),
+            t,
+        ));
+    }
+    list_shell(rows)
 }
 
 fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
@@ -1550,12 +1788,60 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                 .truncate()
                 .grow(1.0),
         )
+        .child(chip_button("extensions-browse", "Browse", *t, |s, _tx| {
+            s.open_extension_store();
+        }))
         .child(chip_button("extensions-reload", "Reload", *t, |s, tx| {
             s.reload_extensions(tx);
         }));
     rows.push(toolbar);
+    let store_selected = mode.selected == 0;
+    rows.push(
+        row()
+            .key("extension-row-0")
+            .role("button")
+            .label("Browse Extensions")
+            .focusable(true)
+            .hit()
+            .w_full()
+            .h(48.0)
+            .px(10.0)
+            .gap(11.0)
+            .items_center()
+            .radius(ROW_RADIUS)
+            .fill(selection_fill(*t, s.glass, store_selected))
+            .hover(t.hover)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+                s.select_feature_row(0);
+                tx.focus("feature-search", false);
+                s.open_extension_store();
+            })
+            .child(glyph_tile(Icon::Layers, 28.0, *t, store_selected))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(1.0)
+                    .justify_center()
+                    .child(
+                        text("Browse Extensions".to_owned())
+                            .font(sans(13.5, if store_selected { 600.0 } else { 500.0 }))
+                            .color(t.text)
+                            .truncate(),
+                    )
+                    .child(
+                        text("Install official extensions from useansa/extensions".to_owned())
+                            .font(sans(11.0, 450.0))
+                            .color(t.faint)
+                            .truncate(),
+                    ),
+            )
+            .child(extension_state_chip("Store", false, t)),
+    );
     for (index, extension) in filtered.iter().enumerate() {
-        let selected = mode.selected == index;
+        let row_index = index + 1;
+        let selected = mode.selected == row_index;
         let subtitle = format!(
             "{} · {}",
             if extension.enabled {
@@ -1567,7 +1853,7 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         );
         rows.push(
             row()
-                .key(format!("extension-row-{index}"))
+                .key(format!("extension-row-{row_index}"))
                 .role("button")
                 .label(extension.name.clone())
                 .focusable(true)
@@ -1582,7 +1868,7 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut Launcher, tx: &mut Tx| {
-                    s.select_feature_row(index);
+                    s.select_feature_row(row_index);
                     tx.focus("feature-search", false);
                     s.activate_extension(tx);
                 })
@@ -1618,29 +1904,42 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         );
     }
     if filtered.is_empty() {
-        rows.push(empty_state(
-            "No extensions match",
-            "Try another filter, or Reload to pick up manifests from disk.",
-            t,
-        ));
+        rows.push(if total == 0 {
+            empty_state(
+                "No extensions installed",
+                "Choose Browse Extensions to install official extensions from useansa/extensions, or drop a JSON manifest into the extensions folder.",
+                t,
+            )
+        } else {
+            empty_state(
+                "No extensions match",
+                "Try another filter, or Reload to pick up manifests from disk.",
+                t,
+            )
+        });
     }
     if let Some(notice) = &mode.notice {
         rows.push(
-            el().w_full().px(12.0).py(6.0).child(
+            el().w_full().min_w(0.0).px(12.0).py(6.0).child(
                 text(notice.clone())
+                    .w_full()
                     .font(sans(11.0, 450.0))
                     .color(t.muted_text)
                     .wrap(),
             ),
         );
     }
-    let pane = match filtered.get(mode.selected).copied() {
-        Some(extension) => extension_manager_preview(extension, t),
-        None => empty_state(
-            "Select an extension",
-            "Pick an extension to see its commands and permissions.",
-            t,
-        ),
+    let pane = if mode.selected == 0 {
+        extension_store_preview(t)
+    } else {
+        match filtered.get(mode.selected - 1).copied() {
+            Some(extension) => extension_manager_preview(extension, t),
+            None => empty_state(
+                "Select an extension",
+                "Pick an extension to see its commands and permissions.",
+                t,
+            ),
+        }
     };
     split_layout(list_shell(rows), pane, t)
 }
@@ -1718,7 +2017,7 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
             .child(permissions)
             .child(
                 text(if extension.is_builtin() {
-                    "Built-in extension: reviewed first-party behavior shipped with ansa."
+                    "Official extension: installed from useansa/extensions; reviewed first-party runtime behavior."
                 } else {
                     "User manifest: declarative JSON only — no code, processes or network access."
                 })
@@ -1760,7 +2059,7 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
                                         "v{} · {}",
                                         extension.version,
                                         if extension.is_builtin() {
-                                            "built-in"
+                                            "official"
                                         } else {
                                             "user manifest"
                                         }
