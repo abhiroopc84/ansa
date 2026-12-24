@@ -1,9 +1,9 @@
-//! Runtime window icon switching for the embedded dark/light ANSA icons.
+//! Runtime window icon switching for the embedded ANSA icons.
 //!
-//! Resource ids are fixed by \`apps/desktop/build.rs\`: \`1\` is the dark
-//! rounded app icon and \`2\` is the light rounded app icon. Both are loaded as
-//! shared module icons and sent to the window as its small and big icons so the
-//! taskbar / Alt+Tab artwork follows the active ANSA theme.
+//! Resource ids are fixed by \`apps/desktop/build.rs\`: \`1\` is the dark app
+//! icon, \`2\` the light one, \`3\` the dev build icon and \`4\` the alpha icon.
+//! They are loaded as shared module icons and sent to the window as its small
+//! and big icons so the taskbar / Alt+Tab artwork follows the build and theme.
 
 use std::ffi::c_void;
 

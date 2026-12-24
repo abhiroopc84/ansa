@@ -78,10 +78,36 @@ pub fn about_text() -> String {
     )
 }
 
+/// The Windows icon resource for this build (ids fixed by `apps/desktop/build.rs`):
+/// development builds use the blueprint dev icon, prerelease builds the alpha
+/// icon, and stable builds the dark/light theme tile.
+#[cfg(any(windows, test))]
+fn app_icon_resource(version: &str, development: bool, light: bool) -> u16 {
+    const DARK: u16 = 1;
+    const LIGHT: u16 = 2;
+    const DEV: u16 = 3;
+    const ALPHA: u16 = 4;
+    if development {
+        DEV
+    } else if version.contains('-') {
+        ALPHA
+    } else if light {
+        LIGHT
+    } else {
+        DARK
+    }
+}
+
 /// Run the desktop launcher.
 pub fn run() -> Result<(), String> {
     rune::set_app_id("dev.ansa.launcher");
     let args = app::LaunchArgs::from_env();
+    #[cfg(windows)]
+    rune::set_app_icon_resource(app_icon_resource(
+        release_version(),
+        cfg!(debug_assertions),
+        args.light,
+    ));
     rune::run_windows(move |_displays| {
         let spec = app::main_spec();
         let app = rune::App::new(spec).keep_running().modifier_keys();
@@ -159,5 +185,16 @@ mod tests {
         assert!(text.contains("https://github.com/ansalabs/ansa"));
         assert!(text.contains("Apache-2.0"));
         assert!(!text.contains("Foundation prototype"));
+    }
+
+    #[test]
+    fn app_icon_resource_follows_channel_and_appearance() {
+        use super::app_icon_resource;
+
+        assert_eq!(app_icon_resource("0.1.0-alpha.1", true, false), 3);
+        assert_eq!(app_icon_resource("0.1.0-alpha.1", true, true), 3);
+        assert_eq!(app_icon_resource("0.1.0-alpha.1", false, false), 4);
+        assert_eq!(app_icon_resource("0.1.0", false, false), 1);
+        assert_eq!(app_icon_resource("0.1.0", false, true), 2);
     }
 }

@@ -33,22 +33,38 @@ fn main() {
 
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     println!("cargo:rerun-if-changed=../../VERSION");
-    let icon = manifest_dir.join("../../assets/branding/ansa.ico");
-    let icon_light = manifest_dir.join("../../assets/branding/ansa-light.ico");
-    println!("cargo:rerun-if-changed={}", icon.display());
-    println!("cargo:rerun-if-changed={}", icon_light.display());
-    if !icon.is_file() {
+    // Icon resource ids consumed by `ansa_ui_rune::app_icon_resource`: 1 dark,
+    // 2 light, 3 development build, 4 alpha channel.
+    let icons = [
+        (1_u16, manifest_dir.join("../../assets/branding/ansa.ico")),
+        (
+            2_u16,
+            manifest_dir.join("../../assets/branding/ansa-light.ico"),
+        ),
+        (
+            3_u16,
+            manifest_dir.join("../../assets/branding/ansa-dev.ico"),
+        ),
+        (
+            4_u16,
+            manifest_dir.join("../../assets/branding/ansa-alpha.ico"),
+        ),
+    ];
+    for (id, icon) in &icons {
+        println!("cargo:rerun-if-changed={}", icon.display());
+        if !icon.is_file() {
+            println!(
+                "cargo:warning=missing {}; icon resource {id} will be unavailable",
+                icon.display()
+            );
+        }
+    }
+    if !icons[0].1.is_file() {
         println!(
             "cargo:warning=missing {}; the executable will have no icon",
-            icon.display()
+            icons[0].1.display()
         );
         return;
-    }
-    if !icon_light.is_file() {
-        println!(
-            "cargo:warning=missing {}; light-theme window icon will reuse the dark icon",
-            icon_light.display()
-        );
     }
 
     let version = release_version(&manifest_dir);
@@ -57,7 +73,7 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
     let rc_path = out_dir.join("ansa.resource.rc");
     let res_path = out_dir.join("ansa.resource.res");
-    let source = resource_script(&icon, &icon_light, &numbers, &version);
+    let source = resource_script(&icons, &numbers, &version);
     if let Err(error) = std::fs::write(&rc_path, source) {
         println!("cargo:warning=could not write the resource script: {error}");
         return;
@@ -116,21 +132,22 @@ fn windows_version(version: &str) -> [u16; 4] {
     numbers
 }
 
-fn resource_script(icon: &Path, icon_light: &Path, numbers: &[u16; 4], version: &str) -> String {
+fn resource_script(icons: &[(u16, PathBuf)], numbers: &[u16; 4], version: &str) -> String {
     // `1` is the icon group Windows uses for Explorer, the taskbar and Alt+Tab.
-    // `2` is loaded at runtime for the light theme.
-    let light_resource = if icon_light.is_file() {
-        format!(
-            "2 ICON \"{}\"\r\n",
-            icon_light.display().to_string().replace('\\', "\\\\")
-        )
-    } else {
-        String::new()
-    };
+    // `2`..`4` are loaded at runtime by Rune (`set_app_icon_resource`) for the
+    // light appearance, development builds and alpha builds.
+    let resources = icons
+        .iter()
+        .filter(|(_, path)| path.is_file())
+        .map(|(id, path)| {
+            format!(
+                "{id} ICON \"{}\"\r\n",
+                path.display().to_string().replace('\\', "\\\\")
+            )
+        })
+        .collect::<String>();
     format!(
-        "1 ICON \"{icon}\"\r\n\
-         {light_resource}\
-         \r\n\
+        "{resources}\r\n\
          1 VERSIONINFO\r\n\
          FILEVERSION {a},{b},{c},{d}\r\n\
          PRODUCTVERSION {a},{b},{c},{d}\r\n\
@@ -160,8 +177,7 @@ fn resource_script(icon: &Path, icon_light: &Path, numbers: &[u16; 4], version: 
          \x20       VALUE \"Translation\", 0x409, 0x4b0\r\n\
          \x20   END\r\n\
          END\r\n",
-        icon = icon.display().to_string().replace('\\', "\\\\"),
-        light_resource = light_resource,
+        resources = resources,
         a = numbers[0],
         b = numbers[1],
         c = numbers[2],
