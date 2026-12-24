@@ -36,7 +36,7 @@ GitHub Actions.
 | Asset | Source | License |
 |---|---|---|
 | Geist Sans / Geist Mono (v1.9.2) | <https://github.com/vercel/geist-font/releases/tag/v1.9.2> | SIL Open Font License 1.1 — `crates/ui-rune/assets/fonts/OFL.txt` |
-| Micro 5 (v1.001) | <https://github.com/scfried/soft-type-micro> | SIL Open Font License 1.1 — same OFL text; used only for the `>>` wordmark |
+| Micro 5 (v1.001) | <https://github.com/scfried/soft-type-micro> | SIL Open Font License 1.1 — same OFL text; used for the `{}` app mark and wordmark |
 
 ## Bundled icons
 
@@ -61,7 +61,7 @@ dependency inventory above.
 ## Application icon and brand assets
 
 `assets/branding/` contains artwork created for this project. The Ansa mark is the
-`>>` glyph of **Micro 5** (Soft Type Project, SIL Open Font License 1.1 — the same
+`{}` glyphs of **Micro 5** set touching (Soft Type Project, SIL Open Font License 1.1 — the same
 `OFL.txt` that covers the bundled fonts), rendered as the application icon and
 social card. The OFL permits rendering glyphs into artwork, including logos; see
 [`assets/branding/README.md`](assets/branding/README.md) for the geometry and the

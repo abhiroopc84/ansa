@@ -1,29 +1,34 @@
 #!/usr/bin/env python3
-"""Render Ansa's brand mark into the shipped PNG/ICO assets.
+"""Build Ansa's shipped brand assets from the exported icon artwork.
 
-The mark is the `>>` glyph of Micro 5 (`crates/ui-rune/assets/fonts/Micro5-Regular.ttf`),
-the same glyph the launcher paints via `visual::logo_mark`. Micro 5 is a pixel
-typeface, so the glyph is an exact 7x3 grid of unit blocks:
+The mark is the `{}` braces of Micro 5 set with no gap between the glyphs: the
+two 3x6 glyphs meet edge to edge and form an exact 6x6 grid of unit blocks:
 
-    ##..##.
-    ..#...#        (the arrow tip sits in the middle row)
-    ##..##.
+    .####.
+    .#..#.
+    #....#
+    #....#
+    .#..#.
+    .####.
 
-That geometry was measured from the reference art, block edge to block edge, and
-is expressed here in units rather than in pixels, so every raster size is the
-same drawing.
+The launcher paints the same drawing in its search bar (Micro 5 with one grid
+unit of negative tracking closes the font's trailing side bearing). The four
+exported app icons carry the coloured tiles around that mark:
+
+    dark-icon.png   dark tile, light mark       (stable, dark appearance)
+    light-icon.png  light tile, dark mark       (stable, light appearance)
+    dev-icon.png    blue blueprint tile         (development builds)
+    alpha-icon.png  orange blueprint tile       (alpha builds)
 
 Run from the repository root:
 
     python scripts/brand/render-icons.py
-
-Writes to assets/branding/: the PNG ladder, the multi-size .ico, and the
-transparent mark variants. The SVG masters are hand-maintained and must match
-this grid; `--check` fails when the rendered geometry disagrees with the table
-below, which is the only realistic way the two drift apart.
+    python scripts/brand/render-icons.py --source C:/Users/abhir/design/assets
+    python scripts/brand/render-icons.py --check
 
 Requires Pillow (development-time only; the product itself has no Python
-dependency).
+dependency). `--source` defaults to the sibling design checkout
+`../design/assets`.
 """
 
 from __future__ import annotations
@@ -36,113 +41,170 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "branding"
+DEFAULT_SOURCE = ROOT.parent / "design" / "assets"
 
-# Grid geometry, in units. (x, y, width, height)
+# Grid geometry of the "{}" mark, in units. (x, y, width, height)
 MARK_UNITS = (
-    (0, 0, 2, 1),
-    (4, 0, 2, 1),
-    (2, 1, 1, 1),
-    (6, 1, 1, 1),
-    (0, 2, 2, 1),
-    (4, 2, 2, 1),
+    (1, 0, 4, 1),
+    (1, 1, 1, 1),
+    (4, 1, 1, 1),
+    (0, 2, 1, 2),
+    (5, 2, 1, 2),
+    (1, 4, 1, 1),
+    (4, 4, 1, 1),
+    (1, 5, 4, 1),
 )
-GRID_W, GRID_H = 7, 3
+GRID_W, GRID_H = 6, 6
+MARK_CELLS = 16
 
-# App-icon proportions: mark width as a fraction of the tile, tile corner radius.
-# A 7:3 wordmark loses too much height at 16-48 px, so the mark grows slightly as
-# the canvas shrinks — the usual optical correction for a wide glyph in a square.
-MARK_FRACTION = 0.74
+# Tile artwork. The exported sources are 3000x3000 RGBA PNGs with the rounded
+# tile silhouette already baked in; resizing is the only per-size difference.
+SOURCES = {
+    "dark": "dark-icon.png",
+    "light": "light-icon.png",
+    "dev": "dev-icon.png",
+    "alpha": "alpha-icon.png",
+}
 
+ICO_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)]
+DARK_LADDER = (1024, 512, 256, 128, 64, 32)
+THEMED_LADDER = (256, 128, 64, 32)
+ROUNDED_ICON_SIZE = 512
+MARK_SIZE = 560
 
-def mark_fraction(size: int) -> float:
-    if size <= 16:
-        return 0.90
-    if size <= 32:
-        return 0.86
-    if size <= 64:
-        return 0.81
-    if size <= 128:
-        return 0.77
-    return MARK_FRACTION
-TILE_RADIUS_FRACTION = 0.2237  # Windows 11 tile-ish squircle
-TILE_TOP = (38, 38, 38, 255)
-TILE_BOTTOM = (16, 16, 16, 255)
-EDGE = (74, 74, 74, 255)
 MARK_LIGHT = (247, 247, 247, 255)
 MARK_DARK = (17, 17, 17, 255)
 
-SUPERSAMPLE = 4
+
+def load_source(source: Path, key: str) -> Image.Image:
+    path = source / SOURCES[key]
+    if not path.is_file():
+        raise FileNotFoundError(f"missing source artwork {path}")
+    return Image.open(path).convert("RGBA")
 
 
-def _mark_rects(size: int, mark_width: float, origin: tuple[float, float]):
-    unit = mark_width / GRID_W
-    ox, oy = origin
-    return [
-        (ox + x * unit, oy + y * unit, ox + (x + w) * unit, oy + (y + h) * unit)
-        for x, y, w, h in MARK_UNITS
-    ]
+def resized(image: Image.Image, size: int) -> Image.Image:
+    return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def draw_tile(size: int) -> Image.Image:
-    """Dark rounded tile with the light mark, for the taskbar and Explorer."""
-    s = size * SUPERSAMPLE
-    image = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-
-    # Vertical gradient inside the tile, then a rounded-rect mask.
-    gradient = Image.new("RGBA", (s, s))
-    draw = ImageDraw.Draw(gradient)
-    for y in range(s):
-        t = y / max(s - 1, 1)
-        colour = tuple(
-            round(TILE_TOP[i] + (TILE_BOTTOM[i] - TILE_TOP[i]) * t) for i in range(3)
-        )
-        draw.line([(0, y), (s, y)], fill=(*colour, 255))
-    mask = Image.new("L", (s, s), 0)
-    radius = TILE_RADIUS_FRACTION * s
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=radius, fill=255)
-    image.paste(gradient, (0, 0), mask)
-
-    border = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    ImageDraw.Draw(border).rounded_rectangle(
-        [0, 0, s - 1, s - 1], radius=radius, outline=EDGE, width=max(1, s // 170)
-    )
-    image.alpha_composite(border)
-
-    mark_w = mark_fraction(size) * s
-    mark_h = mark_w * GRID_H / GRID_W
-    rects = _mark_rects(s, mark_w, ((s - mark_w) / 2, (s - mark_h) / 2))
-    layer = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    pen = ImageDraw.Draw(layer)
-    for rect in rects:
-        pen.rectangle(rect, fill=MARK_LIGHT)
-    image.alpha_composite(layer)
-    # Area averaging keeps the pixel blocks hard; Lanczos rings around them.
-    return image.resize((size, size), Image.Resampling.BOX)
+def write_ico(image: Image.Image, path: Path) -> None:
+    base = resized(image, 256)
+    base.save(path, format="ICO", sizes=ICO_SIZES)
 
 
 def draw_mark(size: int, colour: tuple[int, int, int, int]) -> Image.Image:
-    """Transparent, mark only: 7:3 canvas. Used by headers and social art."""
-    w = size
-    h = max(1, round(size * GRID_H / GRID_W))
-    s = w * SUPERSAMPLE
-    sh = h * SUPERSAMPLE
-    image = Image.new("RGBA", (s, sh), (0, 0, 0, 0))
+    """Transparent mark only: 1:1 canvas, exact 6x6 unit grid."""
+    unit = size / GRID_W
+    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
-    for rect in _mark_rects(s, float(s), (0.0, 0.0)):
-        pen.rectangle(rect, fill=colour)
-    return image.resize((w, h), Image.Resampling.LANCZOS)
+    for x, y, w, h in MARK_UNITS:
+        pen.rectangle(
+            (
+                round(x * unit),
+                round(y * unit),
+                round((x + w) * unit) - 1,
+                round((y + h) * unit) - 1,
+            ),
+            fill=colour,
+        )
+    return image
 
 
-def write_svgs() -> None:
+def mark_svg_group(indent: str = "  ") -> str:
+    return "\n".join(
+        f'{indent}<rect x="{x}" y="{y}" width="{w}" height="{h}"/>'
+        for x, y, w, h in MARK_UNITS
+    )
+
+
+def write_mark_svg() -> None:
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" '
+        'viewBox="0 0 6 6" role="img" aria-label="Ansa">\n'
+        f'  <g fill="currentColor">\n{mark_svg_group("    ")}\n  </g>\n</svg>\n'
+    )
+    (OUT / "ansa-mark.svg").write_text(svg, encoding="utf-8")
+
+
+def write_icon_svgs() -> None:
+    # Tile 512 px, corner radius 22.37 %, mark 56.8 % of the tile width (= 6 units
+    # of 48.469 px), centred at (110.59, 110.59).
+    unit = 48.469333
+    origin = (512.0 - 6 * unit) / 2
     rects = "\n".join(
-        f'  <rect x="{x}" y="{y}" width="{w}" height="{h}"/>' for x, y, w, h in MARK_UNITS
+        f'    <rect x="{origin + x * unit:.2f}" y="{origin + y * unit:.2f}" '
+        f'width="{w * unit:.2f}" height="{h * unit:.2f}"/>'
+        for x, y, w, h in MARK_UNITS
     )
-    mark = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="140" height="60" '
-        'viewBox="0 0 7 3" role="img" aria-label="Ansa">\n'
-        f'  <g fill="currentColor">\n{rects}\n  </g>\n</svg>\n'
+    icon = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" '
+        'viewBox="0 0 512 512" role="img" aria-label="Ansa">\n'
+        "  <title>Ansa</title>\n"
+        '  <desc>Pixel braces: the "{}" mark, set touching in Micro 5, on a dark rounded tile.</desc>\n'
+        "  <defs>\n"
+        '    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">\n'
+        '      <stop offset="0" stop-color="#262626"/>\n'
+        '      <stop offset="1" stop-color="#101010"/>\n'
+        "    </linearGradient>\n"
+        '    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">\n'
+        '      <stop offset="0" stop-color="#4a4a4a"/>\n'
+        '      <stop offset="1" stop-color="#0a0a0a"/>\n'
+        "    </linearGradient>\n"
+        "  </defs>\n\n"
+        "  <!-- Tile: 22.37% corner radius, the Windows 11 square-tile proportion. -->\n"
+        '  <rect x="0" y="0" width="512" height="512" rx="114.5" fill="url(#tile)"/>\n'
+        '  <rect x="0" y="0" width="512" height="512" rx="114.5" fill="none" stroke="url(#edge)" stroke-width="4"/>\n\n'
+        "  <!-- The mark: a 6x6 unit grid, mark width 56.8% of the tile, centred. -->\n"
+        '  <g fill="#f7f7f7">\n'
+        f"{rects}\n"
+        "  </g>\n"
+        "</svg>\n"
     )
-    (OUT / "ansa-mark.svg").write_text(mark, encoding="utf-8")
+    (OUT / "ansa-icon.svg").write_text(icon, encoding="utf-8")
+
+    # Social card: same tile geometry, reused at 192 px. Replace whatever mark
+    # rects sit in the tile-mark group so the rewrite stays idempotent.
+    social_path = OUT / "ansa-social.svg"
+    social = social_path.read_text(encoding="utf-8")
+    group = social.index('<g fill="#f7f7f7">')
+    start = social.index("\n", group) + 1
+    end = social.index("      </g>", start)
+    social = (
+        social[:start]
+        + "\n".join(
+            f'        <rect x="{origin + x * unit:.2f}" y="{origin + y * unit:.2f}" '
+            f'width="{w * unit:.2f}" height="{h * unit:.2f}"/>'
+            for x, y, w, h in MARK_UNITS
+        )
+        + "\n"
+        + social[end:]
+    )
+    social = social.replace("&gt;&gt;", "{}")
+    social_path.write_text(social, encoding="utf-8")
+
+
+def check_mark() -> bool:
+    covered = sum(w * h for _, _, w, h in MARK_UNITS)
+    ok = True
+    if covered != MARK_CELLS:
+        print(
+            f"mark table covers {covered} of {MARK_CELLS} inked units", file=sys.stderr
+        )
+        ok = False
+    cells = set()
+    for x, y, w, h in MARK_UNITS:
+        if not (0 <= x and 0 <= y and x + w <= GRID_W and y + h <= GRID_H):
+            print(f"unit rect {(x, y, w, h)} leaves the grid", file=sys.stderr)
+            ok = False
+        for cx in range(x, x + w):
+            for cy in range(y, y + h):
+                if (cx, cy) in cells:
+                    print(f"unit rect {(x, y, w, h)} overlaps another rect", file=sys.stderr)
+                    ok = False
+                cells.add((cx, cy))
+    if ok:
+        print(f"mark geometry ok: {len(MARK_UNITS)} rects, {covered}/{GRID_W * GRID_H} grid units inked")
+    return ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -150,33 +212,58 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="verify the mark table still covers the 7x3 grid without overlap",
+        help="verify the mark table still covers the 6x6 grid without overlap",
+    )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        default=DEFAULT_SOURCE,
+        help="directory holding dark-icon.png, light-icon.png, dev-icon.png and alpha-icon.png",
     )
     args = parser.parse_args(argv)
 
-    covered = sum(w * h for _, _, w, h in MARK_UNITS)
-    if covered != 10:
-        print(f"mark table covers {covered} of 10 inked units", file=sys.stderr)
+    if not check_mark():
         return 1
-    for x, y, w, h in MARK_UNITS:
-        if not (0 <= x and 0 <= y and x + w <= GRID_W and y + h <= GRID_H):
-            print(f"unit rect {(x, y, w, h)} leaves the grid", file=sys.stderr)
-            return 1
     if args.check:
-        print(f"mark geometry ok: {len(MARK_UNITS)} rects, {covered}/21 grid units inked")
         return 0
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for size in (1024, 512, 256, 128, 64, 32):
-        draw_tile(size).save(OUT / f"ansa-{size}.png")
-    draw_tile(256).save(
-        OUT / "ansa.ico",
-        sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (24, 24), (16, 16)],
+    icons = {key: load_source(args.source, key) for key in SOURCES}
+
+    # Neutral stable icons: dark is the executable's primary icon, light is the
+    # light-appearance variant.
+    for size in DARK_LADDER:
+        resized(icons["dark"], size).save(OUT / f"ansa-{size}.png", optimize=True)
+    write_ico(icons["dark"], OUT / "ansa.ico")
+
+    for size in THEMED_LADDER:
+        resized(icons["light"], size).save(OUT / f"ansa-light-{size}.png", optimize=True)
+    write_ico(icons["light"], OUT / "ansa-light.ico")
+
+    # Channel icons: dev (blueprint blue) and alpha (blueprint orange).
+    for key in ("dev", "alpha"):
+        for size in THEMED_LADDER:
+            resized(icons[key], size).save(OUT / f"ansa-{key}-{size}.png", optimize=True)
+        write_ico(icons[key], OUT / f"ansa-{key}.ico")
+
+    # Rounded tile variants used by docs/brand surfaces.
+    resized(icons["dark"], ROUNDED_ICON_SIZE).save(
+        OUT / "ansa-icon-dark-rounded.png", optimize=True
     )
-    draw_mark(560, MARK_LIGHT).save(OUT / "ansa-mark-dark.png")
-    draw_mark(560, MARK_DARK).save(OUT / "ansa-mark-light.png")
-    write_svgs()
-    print("wrote the icon ladder, ansa.ico, mark variants and ansa-mark.svg")
+    resized(icons["light"], ROUNDED_ICON_SIZE).save(
+        OUT / "ansa-icon-light-rounded.png", optimize=True
+    )
+
+    draw_mark(MARK_SIZE, MARK_LIGHT).save(OUT / "ansa-mark-dark.png")
+    draw_mark(MARK_SIZE, MARK_DARK).save(OUT / "ansa-mark-light.png")
+
+    write_mark_svg()
+    write_icon_svgs()
+
+    print(
+        "wrote the icon ladders, ansa.ico, ansa-light.ico, ansa-dev.ico, "
+        "ansa-alpha.ico, rounded tiles, mark variants and SVGs"
+    )
     return 0
 
 

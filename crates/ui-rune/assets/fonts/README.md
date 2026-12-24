@@ -11,4 +11,4 @@ The bundled desktop fonts come from Vercel's [Geist v1.9.2 release](https://gith
 
 It is licensed under the SIL Open Font License, Version 1.1
 (<https://openfontlicense.org>) — the same license file that covers the Geist
-faces. It is used only for the ANSA `>>` mark (`visual::logo_mark`).
+faces. It is used for the ANSA `{}` mark in the search header and the app icon.
