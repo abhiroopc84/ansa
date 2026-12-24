@@ -293,9 +293,9 @@ impl FeatureForm {
 
     pub(crate) fn tab_order(&self) -> &'static [usize] {
         if self.is_snippet() {
-            &[3, 0, 1, 2]
+            &[0, 3, 1, 2]
         } else {
-            &[2, 3, 4, 0, 1, 5]
+            &[0, 5, 2, 3, 4, 1]
         }
     }
 

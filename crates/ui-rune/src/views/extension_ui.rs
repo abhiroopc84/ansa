@@ -11,6 +11,7 @@ use crate::Launcher;
 use crate::extensions::{ExtensionMode, ExtensionView};
 use crate::features::FeatureMode;
 use crate::icons::Icon;
+use crate::platform_ui;
 use crate::theme::{CARD_RADIUS, CHIP_RADIUS, CLEAR, FLOATING_FOOTER_INSET, ROW_RADIUS, Theme};
 
 fn sans(size: f32, weight: f32) -> TextStyle {
@@ -84,6 +85,37 @@ fn section_label(label: &str, t: &Theme) -> El {
         .color(t.faint)
 }
 
+fn empty_detail(glyph: Icon, title: &str, body: &str, t: &Theme) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .center()
+        .gap(8.0)
+        .padding(24.0)
+        .child(
+            el().size(48.0, 48.0)
+                .center()
+                .radius(14.0)
+                .fill(t.tile)
+                .border(1.0, t.border)
+                .child(icon(glyph.rune(), 24.0).color(t.faint)),
+        )
+        .child(
+            text(title.to_owned())
+                .font(sans(15.0, 600.0))
+                .color(t.text)
+                .align(rune::Align::Center),
+        )
+        .child(
+            text(body.to_owned())
+                .font(sans(12.0, 450.0).lh(18.0))
+                .color(t.muted_text)
+                .wrap()
+                .align(rune::Align::Center)
+                .max_w(430.0),
+        )
+}
+
 fn split_layout(list: El, right: El, t: &Theme) -> El {
     row()
         .key("split")
@@ -142,9 +174,7 @@ fn list_shell(children: Vec<El>) -> El {
 pub(crate) fn search_pill(s: &Launcher) -> (Icon, String) {
     match s.local.mode.as_ref() {
         Some(FeatureMode::Extensions(mode)) => match &mode.view {
-            ExtensionView::Manager if mode.store.is_some() => {
-                (Icon::Layers, "Extension Store".to_owned())
-            }
+            ExtensionView::Manager if mode.store.is_some() => (Icon::Layers, "Store".to_owned()),
             ExtensionView::Manager => (Icon::Layers, "Extensions".to_owned()),
             ExtensionView::Detail { id } => s
                 .extensions
@@ -325,7 +355,7 @@ pub(crate) fn floating_footer(s: &Launcher, t: &Theme) -> El {
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut Launcher, tx: &mut Tx| s.activate_extension(tx))
                 .child(text(primary).font(sans(12.0, 500.0).lh(18.0)).color(t.text))
-                .child(keycap("Enter", *t)),
+                .child(keycap(platform_ui::enter_key(), *t)),
         );
     }
     right.child(
@@ -356,8 +386,8 @@ pub(crate) fn floating_footer(s: &Launcher, t: &Theme) -> El {
                 row()
                     .gap(4.0)
                     .items_center()
-                    .child(keycap("Ctrl", *t))
-                    .child(keycap("K", *t)),
+                    .child(keycap(platform_ui::action_keycaps()[0], *t))
+                    .child(keycap(platform_ui::action_keycaps()[1], *t)),
             ),
     )
 }
@@ -650,7 +680,7 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         .unwrap_or_else(|| "Extension".to_owned());
     let is_brew = extension_id == Some("brew");
     let mut rows = Vec::new();
-    if mode.login_pending {
+    if mode.login_pending && !mode.results.is_empty() {
         rows.push(
             row()
                 .w_full()
@@ -667,7 +697,9 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                 ),
         );
     }
-    if let Some(active) = &mode.active_remote {
+    if let Some(active) = &mode.active_remote
+        && !mode.results.is_empty()
+    {
         rows.push(
             row()
                 .w_full()
@@ -808,26 +840,42 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                 ),
         );
     }
-    if mode.results.is_empty() && !mode.is_running() && mode.active_remote.is_none() {
-        rows.push(
-            col()
-                .w_full()
-                .grow(1.0)
-                .center()
-                .gap(6.0)
-                .padding(24.0)
-                .child(text(title.clone()).font(sans(15.0, 600.0)).color(t.text))
-                .child(
-                    text(
-                        mode.notice
-                            .clone()
-                            .unwrap_or_else(|| "No results. Type a query above.".to_owned()),
-                    )
-                    .font(sans(12.0, 450.0))
-                    .color(t.muted_text)
-                    .wrap(),
-                ),
-        );
+    if mode.results.is_empty() && mode.is_running() {
+        let label = mode
+            .active_run
+            .as_ref()
+            .map(|run| run.label.clone())
+            .unwrap_or_else(|| "the command".to_owned());
+        rows.push(empty_detail(
+            Icon::Terminal,
+            "Running…",
+            &format!("Waiting for {label} to finish. Esc cancels."),
+            t,
+        ));
+    }
+    if mode.results.is_empty() && !mode.is_running() {
+        let (glyph, heading, body) = if let Some(active) = &mode.active_remote {
+            (
+                Icon::Search,
+                "Loading…".to_owned(),
+                format!("Fetching {}…", active.label),
+            )
+        } else if mode.login_pending {
+            (
+                Icon::Open,
+                "Waiting for Spotify login…".to_owned(),
+                "Finish signing in in your browser. Esc returns to search.".to_owned(),
+            )
+        } else {
+            (
+                Icon::Search,
+                title.clone(),
+                mode.notice
+                    .clone()
+                    .unwrap_or_else(|| "Type a query above to use this extension.".to_owned()),
+            )
+        };
+        rows.push(empty_detail(glyph, &heading, &body, t));
     }
     if is_brew {
         let show_console = mode.is_running() || !mode.console.is_empty();

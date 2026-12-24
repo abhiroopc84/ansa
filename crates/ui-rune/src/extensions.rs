@@ -420,6 +420,9 @@ impl Launcher {
     pub(crate) fn extension_placeholder(&self) -> String {
         match self.local.mode.as_ref() {
             Some(FeatureMode::Extensions(mode)) => match &mode.view {
+                ExtensionView::Manager if mode.store.is_some() => {
+                    "Search Store for extensions…".to_owned()
+                }
                 ExtensionView::Manager => "Search extensions…".to_owned(),
                 ExtensionView::Detail { id } => self
                     .extensions

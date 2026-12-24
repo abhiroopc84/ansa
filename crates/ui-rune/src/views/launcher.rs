@@ -509,7 +509,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
 
 fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
     let placeholder: String = if s.ai.quick.open {
-        "Ask AI… (Enter or Tab to send)".to_owned()
+        format!("Ask AI… ({} or Tab to send)", platform_ui::enter_key())
     } else if s.setup.is_some() {
         "Setup".to_owned()
     } else if s.local.form.is_some() {
@@ -551,6 +551,11 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
         icon_button("ai-back", "Close Quick AI", Icon::Back, *t, |s, tx| {
             s.close_quick_ai(tx);
         })
+    } else if s.local.form.is_some() {
+        icon_button("form-back", "Back", Icon::Back, *t, |s, tx| {
+            s.close_form();
+            tx.focus("search", false);
+        })
     } else if s.active_feature_kind().is_some() {
         icon_button("header-back", "Back", Icon::Back, *t, |s, tx| {
             if s.window.editor.is_some() {
@@ -575,6 +580,8 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
     bar = bar.child(leading);
     if s.setup.is_none() && s.local.mode.is_none() {
         bar = bar.child(input);
+    } else if s.local.form.is_some() {
+        bar = bar.child(spacer());
     } else if let Some(kind) = s.active_feature_kind() {
         let catalog = s
             .local
@@ -607,8 +614,6 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
         bar = bar.child(
             text(if s.setup.is_some() {
                 "ansa"
-            } else if s.local.form.is_some() {
-                s.local.form.as_ref().map_or("Editing", |form| form.title())
             } else {
                 "ansa settings"
             })
@@ -690,6 +695,37 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
                         .color(t.muted_text),
                 )
                 .child(icon(Icon::ChevronDown.rune(), 12.0).color(t.faint)),
+        );
+    }
+    if s.setup.is_none()
+        && s.local.mode.is_none()
+        && s.local.form.is_none()
+        && s.detail.is_none()
+        && s.emoji_query.is_none()
+        && s.window.editor.is_none()
+        && !s.ai.quick.open
+        && s.ai.config.enabled
+    {
+        bar = bar.child(
+            row()
+                .key("header-ask-ai")
+                .role("button")
+                .label("Ask AI")
+                .focusable(true)
+                .hit()
+                .h(30.0)
+                .px(8.0)
+                .gap(6.0)
+                .center()
+                .radius(CONTROL_RADIUS)
+                .fill(CLEAR)
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(|s: &mut Launcher, tx: &mut Tx| {
+                    s.open_quick_ai("", tx);
+                })
+                .child(text("Ask AI").font(sans(12.0, 500.0)).color(t.muted_text))
+                .child(keycap("Tab", *t)),
         );
     }
     bar = bar.child(icon_button(
@@ -802,7 +838,7 @@ fn home_view(s: &Launcher, t: &Theme) -> El {
     if rows.is_empty() {
         rows.push(empty_state(
             "No commands yet",
-            "Press Ctrl+, to open Settings or type to search.",
+            &platform_ui::open_settings_hint(),
             t,
         ));
     }
@@ -1088,9 +1124,9 @@ fn calculator_view(
         )
         .child(
             text(if is_error {
-                "Check the expression and try again."
+                "Check the expression and try again.".to_owned()
             } else {
-                "Press Enter to copy the result"
+                format!("Press {} to copy the result", platform_ui::enter_key())
             })
             .font(sans(12.5, 450.0))
             .color(t.muted_text),
@@ -1118,7 +1154,7 @@ fn emoji_view(s: &Launcher, t: &Theme) -> El {
             )
             .child(spacer())
             .child(
-                text("Enter copies · Esc clears")
+                text(format!("{} copies · Esc clears", platform_ui::enter_key()))
                     .font(mono(10.5, 500.0))
                     .color(t.faint),
             ),
@@ -1321,25 +1357,43 @@ fn floating_actions(s: &Launcher, t: &Theme) -> El {
             row()
                 .gap(4.0)
                 .items_center()
-                .child(keycap("Ctrl", *t))
-                .child(keycap("K", *t)),
+                .child(keycap(platform_ui::action_keycaps()[0], *t))
+                .child(keycap(platform_ui::action_keycaps()[1], *t)),
         )
 }
 
 fn empty_state(title: &str, body: &str, t: &Theme) -> El {
+    empty_state_with_icon(Icon::Search, title, body, t)
+}
+
+fn empty_state_with_icon(glyph: Icon, title: &str, body: &str, t: &Theme) -> El {
     col()
         .w_full()
         .grow(1.0)
         .center()
-        .gap(6.0)
+        .gap(8.0)
         .padding(24.0)
-        .child(text(title.to_owned()).font(sans(15.0, 600.0)).color(t.text))
+        .child(
+            el().size(48.0, 48.0)
+                .center()
+                .radius(14.0)
+                .fill(t.tile)
+                .border(1.0, t.border)
+                .child(icon(glyph.rune(), 24.0).color(t.faint)),
+        )
+        .child(
+            text(title.to_owned())
+                .font(sans(15.0, 600.0))
+                .color(t.text)
+                .align(rune::Align::Center),
+        )
         .child(
             text(body.to_owned())
-                .font(sans(12.0, 450.0))
+                .font(sans(12.0, 450.0).lh(18.0))
                 .color(t.muted_text)
                 .wrap()
-                .align(rune::Align::Center),
+                .align(rune::Align::Center)
+                .max_w(430.0),
         )
 }
 
@@ -1471,13 +1525,19 @@ fn extension_store_preview(t: &Theme) -> El {
                 .gap(6.0)
                 .child(extension_section_label("How it works", t))
                 .child(
-                    text("Press Enter or click Browse Extensions to load the catalog.")
+                    text(format!(
+                        "Press {} or click Browse Extensions to load the catalog.",
+                        platform_ui::enter_key()
+                    ))
                         .font(sans(12.0, 450.0))
                         .color(t.muted_text)
                         .wrap(),
                 )
                 .child(
-                    text("Choose an extension and press Enter to download and install it.")
+                    text(format!(
+                        "Choose an extension and press {} to download and install it.",
+                        platform_ui::enter_key()
+                    ))
                         .font(sans(12.0, 450.0))
                         .color(t.muted_text)
                         .wrap(),
@@ -1584,9 +1644,9 @@ fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El 
                 .focusable(true)
                 .hit()
                 .w_full()
-                .h(44.0)
-                .px(12.0)
-                .gap(10.0)
+                .h(52.0)
+                .px(10.0)
+                .gap(11.0)
                 .items_center()
                 .radius(ROW_RADIUS)
                 .fill(selection_fill(*t, s.glass, selected))
@@ -1597,46 +1657,53 @@ fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El 
                     tx.focus("feature-search", false);
                     s.activate_extension(tx);
                 })
-                .child(el().w(24.0).center().child(
-                    icon(catalog_glyph(entry.icon.as_deref()).rune(), 17.0).color(if selected {
-                        t.text
-                    } else {
-                        t.muted_text
-                    }),
+                .child(glyph_tile(
+                    catalog_glyph(entry.icon.as_deref()),
+                    28.0,
+                    *t,
+                    selected,
                 ))
                 .child(
-                    row()
-                        .gap(8.0)
-                        .items_center()
+                    col()
                         .grow(1.0)
                         .min_w(0.0)
+                        .gap(1.0)
+                        .justify_center()
                         .child(
                             text(entry.name.clone())
                                 .font(sans(13.5, if selected { 600.0 } else { 500.0 }))
                                 .color(t.text)
-                                .truncate()
-                                .max_w(220.0),
+                                .truncate(),
                         )
                         .child(
                             text(entry.description.clone())
-                                .font(sans(12.0, 450.0))
+                                .font(sans(11.0, 450.0))
                                 .color(t.faint)
-                                .truncate()
-                                .grow(1.0)
-                                .min_w(0.0),
+                                .truncate(),
                         ),
                 )
                 .child(
-                    text(accessory.to_owned())
-                        .font(sans(11.5, 450.0))
-                        .color(if installed { t.text } else { t.muted_text })
-                        .truncate()
-                        .max_w(140.0),
+                    col()
+                        .items_end()
+                        .gap(2.0)
+                        .child(
+                            text(accessory.to_owned())
+                                .font(sans(11.5, 450.0))
+                                .color(if installed { t.text } else { t.muted_text })
+                                .truncate()
+                                .max_w(140.0),
+                        )
+                        .child(
+                            text(format!("v{}", entry.version))
+                                .font(mono(10.0, 450.0))
+                                .color(t.faint),
+                        ),
                 ),
         );
     }
     if !store.loading && store.entries.is_empty() {
-        rows.push(empty_state(
+        rows.push(empty_state_with_icon(
+            Icon::Layers,
             "Extension catalog unavailable",
             store
                 .notice
@@ -1788,13 +1855,15 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
     }
     if filtered.is_empty() {
         rows.push(if total == 0 {
-            empty_state(
+            empty_state_with_icon(
+                Icon::Layers,
                 "No extensions installed",
                 "Choose Browse Extensions to install official extensions from useansa/extensions, or drop a JSON manifest into the extensions folder.",
                 t,
             )
         } else {
-            empty_state(
+            empty_state_with_icon(
+                Icon::Layers,
                 "No extensions match",
                 "Try another filter, or Reload to pick up manifests from disk.",
                 t,
@@ -2007,8 +2076,9 @@ fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El
             .unwrap_or_else(|| "No results".to_owned())
     } else {
         format!(
-            "{} result(s) · Enter to {}",
+            "{} result(s) · {} to {}",
             mode.results.len(),
+            platform_ui::enter_key(),
             mode.selected_result()
                 .map(|result| result.action.primary_label().to_lowercase())
                 .unwrap_or_default()
@@ -2555,7 +2625,8 @@ fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
         rows.push(item);
     }
     if rows.len() == 1 {
-        rows.push(empty_state(
+        rows.push(empty_state_with_icon(
+            Icon::Clipboard,
             "No clipboard entries",
             mode.type_filter().empty_hint(),
             t,
@@ -3109,7 +3180,8 @@ fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme) -> El {
         rows.push(item);
     }
     if mode.rows().is_empty() {
-        rows.push(empty_state(
+        rows.push(empty_state_with_icon(
+            Icon::Documents,
             "No snippets yet",
             "Create a snippet to expand saved text with placeholders.",
             t,
@@ -3292,7 +3364,8 @@ fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme) -> El {
         rows.push(item);
     }
     if mode.rows().is_empty() {
-        rows.push(empty_state(
+        rows.push(empty_state_with_icon(
+            Icon::Code,
             "No script commands yet",
             "Register a program and arguments as a searchable command.",
             t,
@@ -3795,7 +3868,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
     for (index, (label, on)) in editor.toggles.iter().enumerate() {
         fields = fields.child(window_toggle_row(
             format!("window-toggle-{index}"),
-            &format!("{} · Alt+{}", label, index + 1),
+            &format!("{label} · {}+{}", platform_ui::alt_modifier(), index + 1),
             *on,
             t,
             move |s, _tx| s.window_toggle(index),
@@ -3896,9 +3969,12 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
                         .grow(1.0),
                 )
                 .child(
-                    text("Ctrl S save · Esc close")
-                        .font(mono(10.0, 450.0))
-                        .color(t.faint),
+                    text(format!(
+                        "{} S save · Esc close",
+                        platform_ui::primary_modifier()
+                    ))
+                    .font(mono(10.0, 450.0))
+                    .color(t.faint),
                 ),
         )
         .child(
@@ -4011,7 +4087,12 @@ fn windows_surface(s: &Launcher, mode: &crate::views::windows::WindowMode, t: &T
         } else {
             "No matching windows or layouts".to_owned()
         };
-        rows.push(empty_state("Window management", &message, t));
+        rows.push(empty_state_with_icon(
+            Icon::WindowLayout,
+            "Window management",
+            &message,
+            t,
+        ));
     }
 
     let tab = |key: &'static str, label: &'static str, active: bool, query: &'static str| {
@@ -4226,25 +4307,8 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .padding(20.0)
+        .padding(24.0)
         .gap(12.0);
-    pane = pane.child(
-        row()
-            .w_full()
-            .items_center()
-            .gap(10.0)
-            .child(text(form.title()).font(sans(18.0, 600.0)).color(t.text))
-            .child(spacer())
-            .child(
-                text(if form.is_snippet() {
-                    "Snippets"
-                } else {
-                    "Scripts"
-                })
-                .font(mono(10.5, 500.0))
-                .color(t.faint),
-            ),
-    );
     if let Some(error) = &form.error {
         pane = pane.child(
             row()
@@ -4266,13 +4330,19 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
     let placeholders = form.placeholders();
     let mut fields = col()
         .w_full()
+        .max_w(640.0)
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .gap(10.0);
-    for index in 0..form.field_count() {
+        .gap(12.0);
+    let order: &[usize] = if form.is_snippet() {
+        &[0, 3, 1, 2]
+    } else {
+        &[0, 5, 2, 3, 4, 1]
+    };
+    for index in order.iter().copied().take(form.field_count()) {
         let label = labels.get(index).copied().unwrap_or("");
         let placeholder = placeholders.get(index).copied().unwrap_or("");
         let multiline = form.visible_lines(index) > 1;
@@ -4320,12 +4390,27 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
                     .font(sans(11.5, 500.0))
                     .color(if focused { t.text } else { t.muted_text })
                     .pt(10.0)
-                    .w(118.0),
+                    .w(116.0)
+                    .align(rune::Align::End),
             )
             .child(col().grow(1.0).min_w(0.0).child(input));
         fields = fields.child(field);
         if index == 3 && form.is_snippet() {
-            let mut picker = row().w_full().gap(5.0).flex_wrap().pl(130.0);
+            fields = fields.child(
+                row()
+                    .w_full()
+                    .pl(128.0)
+                    .child(
+                        text(
+                            "Include {Dynamic Placeholders} for context like the copied text or the current date.",
+                        )
+                        .font(sans(11.0, 450.0).lh(16.0))
+                        .color(t.muted_text)
+                        .wrap()
+                        .grow(1.0),
+                    ),
+            );
+            let mut picker = row().w_full().gap(5.0).flex_wrap().pl(128.0);
             for token in ["{date}", "{time}", "{datetime}", "{clipboard}", "{uuid}"] {
                 picker = picker.child(chip_button("form-placeholder", token, *t, move |s, _tx| {
                     if let Some(form) = s.local.form.as_mut()
@@ -4338,7 +4423,24 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
             fields = fields.child(picker);
         }
     }
-    pane = pane.child(fields);
+    pane = pane.child(
+        row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .justify_center()
+            .child(fields),
+    );
+    let save_label = if form.is_snippet() {
+        "Save Snippet"
+    } else {
+        "Save Script"
+    };
+    let breadcrumb_glyph = if form.is_snippet() {
+        Icon::Documents
+    } else {
+        Icon::Code
+    };
     pane = pane.child(
         row()
             .w_full()
@@ -4348,20 +4450,70 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
             .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
             .border_layout()
             .child(
-                text("Ctrl S saves · Esc cancels")
-                    .font(mono(10.5, 450.0))
-                    .color(t.faint)
-                    .grow(1.0),
+                row()
+                    .gap(7.0)
+                    .items_center()
+                    .grow(1.0)
+                    .child(icon(breadcrumb_glyph.rune(), 15.0).color(t.muted_text))
+                    .child(
+                        text(form.title().to_owned())
+                            .font(sans(12.0, 550.0))
+                            .color(t.text),
+                    ),
+            )
+            .child(
+                text(format!(
+                    "Esc cancels · {} saves · click Save or press {}",
+                    platform_ui::shortcut_label("Ctrl+S"),
+                    platform_ui::enter_key()
+                ))
+                .font(mono(10.0, 450.0))
+                .color(t.faint),
             )
             .child(ghost_button("form-cancel", "Cancel", *t, |s, tx| {
                 s.close_form();
                 tx.focus("search", false);
             }))
-            .child(action_button("form-save", "Save", *t, true, |s, tx| {
-                if s.save_form() {
-                    tx.focus("feature-search", false);
-                }
-            })),
+            .child(
+                row()
+                    .key("form-save")
+                    .role("button")
+                    .label(save_label)
+                    .focusable(true)
+                    .hit()
+                    .h(30.0)
+                    .px(11.0)
+                    .gap(8.0)
+                    .center()
+                    .radius(CONTROL_RADIUS)
+                    .fill(t.accent_fill())
+                    .hover(t.accent_strong)
+                    .cursor(Cursor::Pointer)
+                    .on_press(|s: &mut Launcher, tx: &mut Tx| {
+                        if s.save_form() {
+                            tx.focus("feature-search", false);
+                        }
+                    })
+                    .child(
+                        text(save_label.to_owned())
+                            .font(sans(12.0, 600.0))
+                            .color(t.on_accent),
+                    )
+                    .child(
+                        row()
+                            .h(20.0)
+                            .min_w(20.0)
+                            .px(5.0)
+                            .center()
+                            .radius(KEYCAP_RADIUS)
+                            .fill(t.on_accent.alpha(0.16))
+                            .child(
+                                text(platform_ui::enter_key())
+                                    .font(mono(10.0, 500.0))
+                                    .color(t.on_accent),
+                            ),
+                    ),
+            ),
     );
     pane
 }
@@ -4469,9 +4621,15 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                         .grow(1.0),
                 )
                 .child(
-                    text(entry.shortcut.clone().unwrap_or_default())
-                        .font(mono(10.0, 500.0).lh(18.0))
-                        .color(t.faint),
+                    text(
+                        entry
+                            .shortcut
+                            .as_deref()
+                            .map(platform_ui::shortcut_label)
+                            .unwrap_or_default(),
+                    )
+                    .font(mono(10.0, 500.0).lh(18.0))
+                    .color(t.faint),
                 ),
         );
     }
@@ -5443,9 +5601,12 @@ fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme) -> El {
         ));
     }
     footer = footer.child(spacer()).child(
-        text("↑↓ navigate · Enter select · Esc back")
-            .font(mono(10.0, 450.0))
-            .color(t.faint),
+        text(format!(
+            "↑↓ navigate · {} select · Esc back",
+            platform_ui::enter_key()
+        ))
+        .font(mono(10.0, 450.0))
+        .color(t.faint),
     );
     card.child(footer)
 }

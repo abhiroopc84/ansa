@@ -470,6 +470,17 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
             }
             true
         }
+        Key::Tab
+            if s.ai.config.enabled
+                && !ev.mods.shift
+                && !ev.mods.ctrl
+                && !ev.mods.alt
+                && !ev.mods.cmd
+                && !ev.mods.logo =>
+        {
+            s.open_quick_ai("", tx);
+            true
+        }
         Key::Down => {
             navigate(s, 1, tx);
             true
