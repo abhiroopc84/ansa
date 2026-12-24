@@ -48,14 +48,13 @@ pub fn application_identifier(pid: u32) -> Option<String> {
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSRunningApplication;
     let pid = i32::try_from(pid).ok()?;
-    autoreleasepool(|pool| {
+    autoreleasepool(|_| {
         let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
         if let Some(bundle) = app.bundleIdentifier() {
-            return Some(unsafe { bundle.to_str(pool) }.to_owned());
+            return Some(bundle.to_string());
         }
         let url = app.executableURL()?;
-        url.lastPathComponent()
-            .map(|name| unsafe { name.to_str(pool) }.to_owned())
+        url.lastPathComponent().map(|name| name.to_string())
     })
 }
 
