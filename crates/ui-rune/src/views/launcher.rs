@@ -36,9 +36,14 @@ fn mono(size: f32, weight: f32) -> TextStyle {
 }
 
 fn logo_style(size: f32) -> TextStyle {
+    // Micro 5 advances every glyph by 4 grid units while the brace ink is 3
+    // units wide, leaving one unit of trailing space. One unit is 1/11 em
+    // (150/1650 font units); cancelling it and overlapping slightly closes the
+    // antialiased seam so "{}" reads as the 6x6 app-icon mark.
     TextStyle::new(size, 400.0)
         .family(rune::Family::Named("Micro 5"))
         .lh(34.0)
+        .tracking(-(size / 11.0 + 0.9))
 }
 
 /// Upper bound on rendered search result rows. Short single-character queries can
@@ -91,7 +96,7 @@ where
     F: Fn(&mut Launcher, &mut Tx) + 'static,
 {
     let label = label.into();
-    let fill = if primary { t.accent } else { t.tile };
+    let fill = if primary { t.accent_fill() } else { t.tile };
     let ink = if primary { t.on_accent } else { t.text };
     let border = if primary { CLEAR } else { t.border };
     row()
@@ -394,8 +399,8 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         {
             params = params
                 .tint(t.background)
-                .tint_opacity(if t.dark { 0.74 } else { 0.42 })
-                .luminosity_opacity(if t.dark { 0.62 } else { 0.90 });
+                .tint_opacity(if t.dark { 0.74 } else { 0.06 })
+                .luminosity_opacity(if t.dark { 0.62 } else { 0.38 });
         }
         #[cfg(not(windows))]
         {
@@ -565,15 +570,9 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
             }
         })
     } else {
-        el().size(34.0, 34.0).center().child(
-            text("<>")
-                .font(logo_style(36.0))
-                .color(t.text)
-                .text_gradient(rune::Gradient::vertical(
-                    if t.dark { Color::WHITE } else { t.text },
-                    t.muted_text,
-                )),
-        )
+        el().size(34.0, 34.0)
+            .center()
+            .child(text("{}").font(logo_style(36.0)).color(t.muted_text))
     };
     let mut bar = row()
         .key("header")
@@ -870,7 +869,8 @@ fn list_shell(children: Vec<El>) -> El {
             stick_bottom: false,
         })
         .padding(8.0)
-        .pb(FLOATING_FOOTER_INSET + 44.0)
+        .pt(2.0)
+        .pb(FLOATING_FOOTER_INSET + 48.0)
         .gap(2.0);
     for child in children {
         list = list.child(child);
@@ -886,7 +886,7 @@ fn home_view(s: &Launcher, t: &Theme) -> El {
                 row()
                     .key(format!("home-head-{index}"))
                     .w_full()
-                    .h(28.0)
+                    .h(24.0)
                     .px(10.0)
                     .items_center()
                     .child(
@@ -1313,11 +1313,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
         (Icon::Search, "Search ansa".to_owned())
     };
     let panel_open = s.panel.is_some();
-    let fill = if panel_open {
-        t.surface_raised.alpha(if s.glass { 0.80 } else { 1.0 })
-    } else {
-        t.surface.alpha(if s.glass { 0.74 } else { 1.0 })
-    };
+    let fill = t.floating_fill(panel_open);
     let sheen_top = if t.dark {
         Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
     } else {
@@ -1335,12 +1331,13 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
             None,
             Some(FLOATING_FOOTER_INSET),
         )
-        .h(32.0)
+        .h(36.0)
         .px(12.0)
         .gap(7.0)
         .center()
-        .radius(16.0)
+        .radius(18.0)
         .fill(fill)
+        .backdrop_blur(t.glass_blur(16.0))
         .gradient(sheen_top, Color::WHITE.alpha(0.0))
         .border(
             1.0,
@@ -1375,11 +1372,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
 
 fn floating_actions(s: &Launcher, t: &Theme) -> El {
     let panel_open = s.panel.is_some() || (s.ai.quick.open && s.ai.quick.menu.is_some());
-    let fill = if panel_open {
-        t.surface_raised.alpha(if s.glass { 0.80 } else { 1.0 })
-    } else {
-        t.surface.alpha(if s.glass { 0.74 } else { 1.0 })
-    };
+    let fill = t.floating_fill(panel_open);
     let sheen_top = if t.dark {
         Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
     } else {
@@ -1397,12 +1390,13 @@ fn floating_actions(s: &Launcher, t: &Theme) -> El {
             Some(FLOATING_FOOTER_INSET),
             Some(FLOATING_FOOTER_INSET),
         )
-        .h(32.0)
+        .h(36.0)
         .px(12.0)
         .gap(7.0)
         .center()
-        .radius(16.0)
+        .radius(18.0)
         .fill(fill)
+        .backdrop_blur(t.glass_blur(16.0))
         .gradient(sheen_top, Color::WHITE.alpha(0.0))
         .border(
             1.0,
@@ -2528,7 +2522,8 @@ fn clipboard_type_menu(s: &Launcher, t: &Theme) -> El {
                 .gap(2.0)
                 .radius(CARD_RADIUS)
                 .continuous_corners()
-                .fill(t.surface)
+                .fill(t.modal_fill())
+                .backdrop_blur(t.glass_blur(16.0))
                 .border(1.0, t.border_strong)
                 .box_shadow(rune::Shadow {
                     x: 0.0,
@@ -4642,7 +4637,8 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
         .gap(0.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
@@ -4723,7 +4719,8 @@ fn clipboard_editor(s: &Launcher, t: &Theme) -> El {
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
@@ -4908,7 +4905,8 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme) -> El {
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
@@ -5035,7 +5033,8 @@ fn clipboard_confirm(s: &Launcher, t: &Theme) -> El {
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
@@ -5085,7 +5084,8 @@ fn alias_editor(s: &Launcher, t: &Theme) -> El {
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
@@ -5275,11 +5275,7 @@ fn setup_control_row(
         .gap(12.0)
         .items_center()
         .radius(ROW_RADIUS)
-        .fill(if focused {
-            t.selected(glass)
-        } else {
-            t.tile.alpha(0.32)
-        })
+        .fill(if focused { t.selected(glass) } else { t.tile })
         .border(1.0, if focused { t.border_strong } else { t.border })
         .hover(t.hover)
         .cursor(Cursor::Pointer)

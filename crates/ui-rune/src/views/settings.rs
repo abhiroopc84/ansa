@@ -29,7 +29,7 @@ fn keycap(label: &str, t: &Theme) -> El {
         .px(6.0)
         .center()
         .radius(7.0)
-        .fill(t.surface_raised.alpha(0.5))
+        .fill(t.surface_raised)
         .border(1.0, t.border)
         .child(
             text(label.to_owned())
@@ -953,7 +953,7 @@ where
         .px(12.0)
         .center()
         .radius(9.0)
-        .fill(if primary { t.accent } else { t.tile })
+        .fill(if primary { t.accent_fill() } else { t.tile })
         .border(1.0, if primary { CLEAR } else { t.border })
         .hover(if primary { t.accent_strong } else { t.hover })
         .cursor(Cursor::Pointer)
@@ -1020,7 +1020,8 @@ fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &The
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,

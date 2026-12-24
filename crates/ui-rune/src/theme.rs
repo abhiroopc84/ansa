@@ -88,6 +88,8 @@ pub(crate) struct Theme {
     pub glass_tint: Color,
     /// Specular highlight along the glass rim.
     pub glass_rim: Color,
+    /// Whether translucent glass surfaces are active.
+    pub glass: bool,
     /// Whether the palette is dark.
     pub dark: bool,
 }
@@ -97,8 +99,16 @@ impl Theme {
         if light {
             Self {
                 background: rgb(0xffffff),
-                surface: rgb(0xf1f1f1),
-                surface_raised: rgb(0xe4e4e4),
+                surface: if glass {
+                    rgb(0xf1f1f1).alpha(0.42)
+                } else {
+                    rgb(0xf1f1f1)
+                },
+                surface_raised: if glass {
+                    rgb(0xe4e4e4).alpha(0.55)
+                } else {
+                    rgb(0xe4e4e4)
+                },
                 text: rgb(0x171717),
                 muted_text: if glass { rgb(0x3f3f3f) } else { rgb(0x4b4b4b) },
                 faint: rgb(0x717171),
@@ -132,15 +142,24 @@ impl Theme {
                 } else {
                     rgb(0xf2f2f2)
                 },
-                glass_tint: rgb(0xf8f8f8).alpha(0.64),
+                glass_tint: rgb(0xf8f8f8).alpha(0.24),
                 glass_rim: Color::WHITE.alpha(0.65),
+                glass,
                 dark: false,
             }
         } else {
             Self {
                 background: rgb(0x121212),
-                surface: rgb(0x1c1c1c),
-                surface_raised: rgb(0x2b2b2b),
+                surface: if glass {
+                    Color::WHITE.alpha(0.055)
+                } else {
+                    rgb(0x1c1c1c)
+                },
+                surface_raised: if glass {
+                    Color::WHITE.alpha(0.11)
+                } else {
+                    rgb(0x2b2b2b)
+                },
                 text: rgb(0xf5f5f5),
                 muted_text: if glass { rgb(0xc9c9c9) } else { rgb(0xbdbdbd) },
                 faint: if glass { rgb(0x9c9c9c) } else { rgb(0x8c8c8c) },
@@ -176,8 +195,52 @@ impl Theme {
                 },
                 glass_tint: rgb(0x121212).alpha(0.64),
                 glass_rim: Color::WHITE.alpha(0.20),
+                glass,
                 dark: true,
             }
+        }
+    }
+
+    /// In-window backdrop blur radius when glass is active; `0.0` disables it.
+    pub(crate) fn glass_blur(self, sigma: f32) -> f32 {
+        if self.glass { sigma } else { 0.0 }
+    }
+
+    /// Floating footer button fill: a slightly denser glass tint than inner cards.
+    pub(crate) fn floating_fill(self, raised: bool) -> Color {
+        if self.glass {
+            match (self.dark, raised) {
+                (true, true) => Color::WHITE.alpha(0.14),
+                (true, false) => Color::WHITE.alpha(0.09),
+                (false, true) => rgb(0xe4e4e4).alpha(0.66),
+                (false, false) => rgb(0xf1f1f1).alpha(0.58),
+            }
+        } else if raised {
+            self.surface_raised
+        } else {
+            self.surface
+        }
+    }
+
+    /// Filled primary button glass; slightly translucent so the backdrop reads through.
+    pub(crate) fn accent_fill(self) -> Color {
+        if self.glass {
+            self.accent.alpha(if self.dark { 0.86 } else { 0.84 })
+        } else {
+            self.accent
+        }
+    }
+
+    /// Overlay/menu surface: denser than inner cards so blurred content never clashes with text.
+    pub(crate) fn modal_fill(self) -> Color {
+        if self.glass {
+            if self.dark {
+                rgb(0x1e1e1e).alpha(0.62)
+            } else {
+                rgb(0xf4f4f4).alpha(0.68)
+            }
+        } else {
+            self.surface
         }
     }
 

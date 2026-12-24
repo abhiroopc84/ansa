@@ -31,7 +31,7 @@ pub(crate) fn keycap(label: &str, t: &Theme) -> El {
         .px(5.0)
         .center()
         .radius(6.0)
-        .fill(t.surface_raised.alpha(0.5))
+        .fill(t.surface_raised)
         .border(1.0, t.border)
         .child(
             text(label.to_owned())
@@ -54,7 +54,7 @@ where
         .px(10.0)
         .center()
         .radius(CONTROL_RADIUS)
-        .fill(if primary { t.accent } else { t.tile })
+        .fill(if primary { t.accent_fill() } else { t.tile })
         .border(1.0, if primary { CLEAR } else { t.border })
         .hover(if primary { t.accent_strong } else { t.hover })
         .cursor(Cursor::Pointer)
@@ -919,7 +919,8 @@ pub(crate) fn quick_menu_overlay(s: &Launcher, t: &Theme) -> El {
         .gap(0.0)
         .radius(CARD_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
@@ -1000,7 +1001,7 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .key("ai-chat-root")
         .w_full()
         .h_full()
-        .fill(t.background);
+        .fill(if t.glass { CLEAR } else { t.background });
 
     let meter_label = selected_chat
         .map(|chat| chat.context_meter(&s.ai.config, 0).label())
@@ -1158,7 +1159,8 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                     .padding(6.0)
                     .gap(1.0)
                     .radius(CARD_RADIUS)
-                    .fill(t.surface)
+                    .fill(t.modal_fill())
+                    .backdrop_blur(t.glass_blur(16.0))
                     .border(1.0, t.border_strong);
                 let entries = [
                     "Pin / Unpin chat",
@@ -1209,7 +1211,8 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                     .padding(6.0)
                     .gap(1.0)
                     .radius(CARD_RADIUS)
-                    .fill(t.surface)
+                    .fill(t.modal_fill())
+                    .backdrop_blur(t.glass_blur(16.0))
                     .border(1.0, t.border_strong)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
@@ -1540,7 +1543,7 @@ pub(crate) fn quick_action_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
             .w_full()
             .h_full()
             .center()
-            .fill(t.background)
+            .fill(if t.glass { CLEAR } else { t.background })
             .child(
                 text("No Quick Action running")
                     .font(sans(13.0, 500.0))
@@ -1552,7 +1555,7 @@ pub(crate) fn quick_action_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .key("qa-root")
         .w_full()
         .h_full()
-        .fill(t.background)
+        .fill(if t.glass { CLEAR } else { t.background })
         .padding(16.0)
         .gap(10.0);
     root = root.child(
