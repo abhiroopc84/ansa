@@ -49,14 +49,6 @@ pub struct LauncherPreferences {
     /// A single tap of the Windows key opens the launcher. Implemented with a
     /// low-level hook rather than `RegisterHotKey`, which cannot take the key.
     pub bare_win: bool,
-    /// Show the quick scope bar under the search header.
-    pub quick_bar: bool,
-    /// Quick bar items, individually toggleable from Settings.
-    pub quick_bar_clipboard: bool,
-    pub quick_bar_calculator: bool,
-    pub quick_bar_snippets: bool,
-    pub quick_bar_scripts: bool,
-    pub quick_bar_windows: bool,
 }
 
 impl Default for LauncherPreferences {
@@ -72,12 +64,6 @@ impl Default for LauncherPreferences {
             learn_usage: true,
             reset: RootReset::Immediate,
             bare_win: true,
-            quick_bar: true,
-            quick_bar_clipboard: true,
-            quick_bar_calculator: true,
-            quick_bar_snippets: true,
-            quick_bar_scripts: true,
-            quick_bar_windows: true,
         }
     }
 }
@@ -125,6 +111,17 @@ pub struct LauncherUse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_quick_bar_preferences_are_ignored_without_losing_other_settings() {
+        let prefs: LauncherPreferences = serde_json::from_str(
+            r#"{"quick_bar":false,"quick_bar_clipboard":false,"show_favorites":false,"window_mode":"compact"}"#,
+        )
+        .unwrap();
+        assert!(!prefs.show_favorites);
+        assert_eq!(prefs.window_mode, WindowMode::Compact);
+        assert!(LauncherPreferences::default().show_favorites);
+    }
 
     #[test]
     fn reset_policy_honors_the_dismissal_deadline() {

@@ -744,19 +744,19 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                     text("On macOS the panel uses NSGlassEffectView. On Windows 11 it requests the documented HostBackdropBrush acrylic recipe; on Linux Wayland compositor blur is used where advertised. Elsewhere the translucent fill is the fallback.").font(sans(11.5, 450.0).lh(17.0)).color(t.muted_text).wrap(),
                 ], t));
         }
-        3..=5 => {
+        3..=4 => {
             let (title, subtitle) = match s.settings.section {
                 3 => (
                     "Home",
                     "Favorites, suggestions, commands and active runs on the home surface.",
                 ),
-                4 => (
-                    "Quick bar",
-                    "Choose which scopes appear under the search header.",
-                ),
                 _ => (
                     "Behavior",
-                    "Usage learning, Windows key tap and reset policy.",
+                    if cfg!(windows) {
+                        "Usage learning, Windows key tap and reset policy."
+                    } else {
+                        "Usage learning and reset policy."
+                    },
                 ),
             };
             let mut rows = Vec::new();
@@ -791,7 +791,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                 .child(section_title(title, subtitle, t))
                 .child(card(rows, t));
         }
-        6 => {
+        5 => {
             pane = pane
                 .child(section_title(
                     "Integration",
@@ -837,10 +837,10 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                 );
             }
         }
-        7 => {
+        6 => {
             pane = pane.child(crate::views::ai_settings::ai_settings_view(s, t));
         }
-        8 => {
+        7 => {
             pane = pane.child(crate::views::ai_settings::quick_actions_settings_view(s, t));
         }
         _ => {
@@ -905,12 +905,6 @@ fn preference_on(control: PreferenceControl, prefs: &LauncherPreferences) -> boo
         PreferenceControl::Suggestions => prefs.show_suggestions,
         PreferenceControl::Commands => prefs.show_commands,
         PreferenceControl::Runs => prefs.show_active_runs,
-        PreferenceControl::QuickBar => prefs.quick_bar,
-        PreferenceControl::QuickClipboard => prefs.quick_bar_clipboard,
-        PreferenceControl::QuickCalculator => prefs.quick_bar_calculator,
-        PreferenceControl::QuickSnippets => prefs.quick_bar_snippets,
-        PreferenceControl::QuickScripts => prefs.quick_bar_scripts,
-        PreferenceControl::QuickWindows => prefs.quick_bar_windows,
         PreferenceControl::Usage => prefs.learn_usage,
         PreferenceControl::WindowsKey => prefs.bare_win,
         _ => false,

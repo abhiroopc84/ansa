@@ -9,9 +9,9 @@ use ansa_domain::{Command, CommandId, CommandKind, SearchRole};
 use ansa_search::SearchSignals;
 use ansa_storage::{LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode};
 
-use crate::theme::{CONTENT_HEIGHT, HEADER_HEIGHT, QUICKBAR_HEIGHT};
+use crate::theme::{CONTENT_HEIGHT, HEADER_HEIGHT};
 
-pub(crate) const EXPANDED_HEIGHT: f32 = HEADER_HEIGHT + QUICKBAR_HEIGHT + CONTENT_HEIGHT;
+pub(crate) const EXPANDED_HEIGHT: f32 = HEADER_HEIGHT + CONTENT_HEIGHT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Presentation {
@@ -255,12 +255,6 @@ pub(crate) enum PreferenceControl {
     Suggestions,
     Commands,
     Runs,
-    QuickBar,
-    QuickClipboard,
-    QuickCalculator,
-    QuickSnippets,
-    QuickScripts,
-    QuickWindows,
     Usage,
     WindowsKey,
     Reset,
@@ -280,12 +274,6 @@ impl PreferenceControl {
             Self::Suggestions => ("Suggestions section", toggle(prefs.show_suggestions)),
             Self::Commands => ("Commands section", toggle(prefs.show_commands)),
             Self::Runs => ("Active runs section", toggle(prefs.show_active_runs)),
-            Self::QuickBar => ("Quick access bar", toggle(prefs.quick_bar)),
-            Self::QuickClipboard => ("Quick bar: Clipboard", toggle(prefs.quick_bar_clipboard)),
-            Self::QuickCalculator => ("Quick bar: Calculator", toggle(prefs.quick_bar_calculator)),
-            Self::QuickSnippets => ("Quick bar: Snippets", toggle(prefs.quick_bar_snippets)),
-            Self::QuickScripts => ("Quick bar: Scripts", toggle(prefs.quick_bar_scripts)),
-            Self::QuickWindows => ("Quick bar: Windows", toggle(prefs.quick_bar_windows)),
             Self::Usage => ("Learn from usage", toggle(prefs.learn_usage)),
             Self::WindowsKey => ("Windows key tap", toggle(prefs.bare_win)),
             Self::Reset => (

@@ -12,12 +12,11 @@ use crate::home::PreferenceControl;
 use crate::hotkeys::ShortcutKind;
 use crate::views::settings::settings_view;
 
-pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 10] = [
+pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 9] = [
     ("General", "general"),
     ("Clipboard", "clipboard"),
     ("Appearance", "appearance"),
     ("Home", "home"),
-    ("Quick bar", "quick-bar"),
     ("Behavior", "behavior"),
     ("Integration", "integration"),
     ("AI", "ai"),
@@ -530,16 +529,14 @@ pub(crate) fn section_controls(launcher: &Launcher) -> Vec<PreferenceControl> {
     use PreferenceControl::*;
     match launcher.settings.section {
         3 => vec![Strip, Favorites, Suggestions, Commands, Runs, Navigation],
-        4 => vec![
-            QuickBar,
-            QuickClipboard,
-            QuickCalculator,
-            QuickSnippets,
-            QuickScripts,
-            QuickWindows,
-        ],
-        5 => vec![Usage, WindowsKey, Reset],
-        9 => vec![ClearUsage, RemoveMissing],
+        4 => {
+            let mut controls = vec![Usage, Reset];
+            if cfg!(windows) {
+                controls.insert(1, WindowsKey);
+            }
+            controls
+        }
+        8 => vec![ClearUsage, RemoveMissing],
         _ => Vec::new(),
     }
 }

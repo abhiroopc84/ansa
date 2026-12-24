@@ -284,12 +284,6 @@ fn seed_settings(driver: &DailyDriver, now: u64) -> Result<(), String> {
         show_active_runs: true,
         learn_usage: true,
         bare_win: false,
-        quick_bar: true,
-        quick_bar_clipboard: true,
-        quick_bar_calculator: true,
-        quick_bar_snippets: true,
-        quick_bar_scripts: true,
-        quick_bar_windows: true,
         ..Default::default()
     };
     driver

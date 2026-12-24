@@ -241,42 +241,6 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         }
     }
 
-    // Quick scopes: Alt+1..5.
-    if ev.mods.alt && !ctrl && !ev.mods.logo {
-        let digit = match &ev.key {
-            Key::Text(text) if text.len() == 1 => text.as_bytes()[0],
-            Key::Command(ch) => *ch as u8,
-            _ => 0,
-        };
-        match digit {
-            b'1' => {
-                s.enter_feature(FeatureKind::Clipboard, "", tx);
-                return true;
-            }
-            b'2' => {
-                s.leave_feature(tx);
-                s.query = rune::TextEdit::new("= ");
-                s.query.focused = true;
-                s.on_query_changed(tx);
-                tx.focus("search", false);
-                return true;
-            }
-            b'3' => {
-                s.enter_feature(FeatureKind::Snippets, "", tx);
-                return true;
-            }
-            b'4' => {
-                s.enter_feature(FeatureKind::Scripts, "", tx);
-                return true;
-            }
-            b'5' => {
-                s.enter_feature(FeatureKind::Windows, "", tx);
-                return true;
-            }
-            _ => {}
-        }
-    }
-
     // Action panel.
     if s.panel.is_some() {
         match &ev.key {

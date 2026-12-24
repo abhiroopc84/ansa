@@ -804,18 +804,6 @@ impl Launcher {
             PreferenceControl::Suggestions => prefs.show_suggestions = !prefs.show_suggestions,
             PreferenceControl::Commands => prefs.show_commands = !prefs.show_commands,
             PreferenceControl::Runs => prefs.show_active_runs = !prefs.show_active_runs,
-            PreferenceControl::QuickBar => prefs.quick_bar = !prefs.quick_bar,
-            PreferenceControl::QuickClipboard => {
-                prefs.quick_bar_clipboard = !prefs.quick_bar_clipboard
-            }
-            PreferenceControl::QuickCalculator => {
-                prefs.quick_bar_calculator = !prefs.quick_bar_calculator
-            }
-            PreferenceControl::QuickSnippets => {
-                prefs.quick_bar_snippets = !prefs.quick_bar_snippets
-            }
-            PreferenceControl::QuickScripts => prefs.quick_bar_scripts = !prefs.quick_bar_scripts,
-            PreferenceControl::QuickWindows => prefs.quick_bar_windows = !prefs.quick_bar_windows,
             PreferenceControl::Usage => prefs.learn_usage = !prefs.learn_usage,
             PreferenceControl::WindowsKey => prefs.bare_win = !prefs.bare_win,
             PreferenceControl::Reset => {

@@ -14,11 +14,12 @@ use crate::Launcher;
 use crate::extensions::{ExtensionConsoleKind, ExtensionMode, ExtensionView};
 use crate::features::{FeatureKind, FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS, quote_arguments};
 use crate::icons::Icon;
+use crate::platform_ui;
 use crate::setup::{step_body, step_title};
 use crate::theme::{
     self, CAPTURE_CORNER_RADIUS, CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, CORNER_RADIUS,
     FLOATING_FOOTER_FADE, FLOATING_FOOTER_INSET, HEADER_HEIGHT, KEYCAP_RADIUS, MODAL_RADIUS,
-    QUICKBAR_HEIGHT, ROW_HEIGHT, ROW_RADIUS, SHELL_MARGIN, Theme, WIDTH,
+    ROW_HEIGHT, ROW_RADIUS, SHELL_MARGIN, Theme, WIDTH,
 };
 use crate::views::clipboard::{
     ClipboardKind, ClipboardMode, ClipboardStatus, ClipboardTypeFilter, ImagePreview, LinkPreview,
@@ -416,17 +417,6 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .h(content_height)
         .min_h(0.0)
         .child(header(s, &t, insets));
-    if s.setup.is_none()
-        && s.local.mode.is_none()
-        && s.detail.is_none()
-        && s.local.form.is_none()
-        && !s.ai.quick.open
-        && s.home.preferences.quick_bar
-        && s.emoji_query.is_none()
-        && s.window.editor.is_none()
-    {
-        content = content.child(quick_bar(s, &t));
-    }
 
     let body = if let Some(setup) = &s.setup {
         setup_card(s, setup, &t)
@@ -711,107 +701,6 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
     ));
     let _ = insets;
     bar
-}
-
-fn quick_bar(s: &Launcher, t: &Theme) -> El {
-    let scope = |key: &'static str,
-                 label: &'static str,
-                 hint: &'static str,
-                 active: bool,
-                 f: fn(&mut Launcher, &mut Tx)| {
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .hit()
-            .h(28.0)
-            .px(11.0)
-            .gap(8.0)
-            .center()
-            .radius(CHIP_RADIUS)
-            .fill(if active { t.selected(s.glass) } else { CLEAR })
-            .hover(t.hover)
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
-            .child(
-                text(label)
-                    .font(sans(12.5, if active { 600.0 } else { 500.0 }))
-                    .color(if active { t.text } else { t.muted_text }),
-            )
-            .child(text(hint).font(mono(10.0, 450.0)).color(if active {
-                t.muted_text
-            } else {
-                t.faint
-            }))
-    };
-    let active = s.active_feature_kind();
-    let is_calc = matches!(
-        ansa_core::query::route_query(&s.query.text),
-        ansa_core::query::QueryRoute::Calculator(_)
-    );
-    let mut bar = row()
-        .key("quick-bar")
-        .w_full()
-        .h(QUICKBAR_HEIGHT)
-        .px(8.0)
-        .gap(2.0)
-        .items_center();
-    if s.home.preferences.quick_bar_clipboard {
-        bar = bar.child(scope(
-            "quick-clipboard",
-            "Clipboard",
-            "Alt 1",
-            active == Some(FeatureKind::Clipboard),
-            |s, tx| s.enter_feature(FeatureKind::Clipboard, "", tx),
-        ));
-    }
-    if s.home.preferences.quick_bar_calculator {
-        bar = bar.child(scope(
-            "quick-calculator",
-            "Calculator",
-            "Alt 2",
-            is_calc,
-            |s, tx| {
-                if s.active_feature_kind().is_some() {
-                    s.leave_feature(tx);
-                }
-                s.query = rune::TextEdit::new("= ");
-                s.query.focused = true;
-                s.on_query_changed(tx);
-                tx.focus("search", false);
-            },
-        ));
-    }
-    if s.home.preferences.quick_bar_snippets {
-        bar = bar.child(scope(
-            "quick-snippets",
-            "Snippets",
-            "Alt 3",
-            active == Some(FeatureKind::Snippets),
-            |s, tx| s.enter_feature(FeatureKind::Snippets, "", tx),
-        ));
-    }
-    if s.home.preferences.quick_bar_scripts {
-        bar = bar.child(scope(
-            "quick-scripts",
-            "Scripts",
-            "Alt 4",
-            active == Some(FeatureKind::Scripts),
-            |s, tx| s.enter_feature(FeatureKind::Scripts, "", tx),
-        ));
-    }
-    if s.home.preferences.quick_bar_windows {
-        bar = bar.child(scope(
-            "quick-windows",
-            "Windows",
-            "Alt 5",
-            active == Some(FeatureKind::Windows),
-            |s, tx| s.enter_feature(FeatureKind::Windows, "", tx),
-        ));
-    }
-    bar.child(spacer())
-        .child(text("Alt 1–5 scope").font(mono(10.0, 450.0)).color(t.faint))
 }
 
 fn root_surface(s: &Launcher, t: &Theme) -> El {

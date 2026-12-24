@@ -6,8 +6,6 @@ use rune::{Color, Shadow};
 pub(crate) const WIDTH: f32 = 860.0;
 /// Search / breadcrumb header height.
 pub(crate) const HEADER_HEIGHT: f32 = 54.0;
-/// Scope bar height.
-pub(crate) const QUICKBAR_HEIGHT: f32 = 38.0;
 /// Results + preview region height.
 pub(crate) const CONTENT_HEIGHT: f32 = 440.0;
 /// Inset of the floating footer buttons from the launcher border.
