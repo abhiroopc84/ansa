@@ -19,6 +19,22 @@ const LINK_KINDS: &[&str] = &[
     "audiobook",
 ];
 
+/// Default loopback redirect URI for desktop OAuth. It must be registered
+/// verbatim in the Spotify developer dashboard, or overridden with
+/// `ANSA_SPOTIFY_REDIRECT_URI`.
+pub const DEFAULT_SPOTIFY_REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
+/// Minimal scopes used by the built-in Spotify login (profile label only).
+pub const SPOTIFY_LOGIN_SCOPES: &str = "user-read-private user-read-email";
+
+/// Successful Authorization Code + PKCE token response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpotifyAuthTokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_in: u64,
+    pub scope: Option<String>,
+}
+
 fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
@@ -28,14 +44,63 @@ fn valid_id(value: &str) -> bool {
 }
 
 /// True when both Spotify client credentials are present in the environment.
-/// They are used only for catalog search via the Client Credentials flow.
+/// They are used only for catalog search via the Client Credentials flow when
+/// no Spotify user login is stored.
 pub fn credentials_available() -> bool {
-    let non_empty = |key: &str| {
-        std::env::var(key)
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false)
-    };
-    non_empty("ANSA_SPOTIFY_CLIENT_ID") && non_empty("ANSA_SPOTIFY_CLIENT_SECRET")
+    login_client_id().is_some() && non_empty_env("ANSA_SPOTIFY_CLIENT_SECRET")
+}
+
+fn non_empty_env(key: &str) -> bool {
+    std::env::var(key)
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// Public OAuth client id from `ANSA_SPOTIFY_CLIENT_ID`. Desktop login uses
+/// Authorization Code + PKCE and does not need the client secret.
+pub fn login_client_id() -> Option<String> {
+    let value = std::env::var("ANSA_SPOTIFY_CLIENT_ID").ok()?;
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || !trimmed
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+/// Loopback redirect URI from `ANSA_SPOTIFY_REDIRECT_URI`, or the default.
+pub fn login_redirect_uri() -> String {
+    std::env::var("ANSA_SPOTIFY_REDIRECT_URI")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_SPOTIFY_REDIRECT_URI.to_owned())
+}
+
+/// True when a Spotify OAuth client id is configured.
+pub fn login_configured() -> bool {
+    login_client_id().is_some()
+}
+
+/// Builds the Spotify authorization URL for Authorization Code + PKCE.
+pub fn spotify_authorize_url(
+    client_id: &str,
+    redirect_uri: &str,
+    state: &str,
+    code_challenge: &str,
+) -> String {
+    format!(
+        "https://accounts.spotify.com/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&code_challenge_method=S256&code_challenge={}",
+        percent_encode(client_id),
+        percent_encode(redirect_uri),
+        percent_encode(SPOTIFY_LOGIN_SCOPES),
+        percent_encode(state),
+        percent_encode(code_challenge),
+    )
 }
 
 fn open_app(
@@ -216,8 +281,12 @@ pub fn spotify_search_url(search: &SpotifySearch) -> String {
     )
 }
 
-/// Extracts an access token from a Spotify Client Credentials token response.
-pub fn parse_spotify_token(body: &str) -> Result<String, String> {
+fn valid_bearer_token(token: &str) -> bool {
+    !token.is_empty() && token.len() <= 1024 && token.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// Parses an Authorization Code + PKCE (or refresh) token response.
+pub fn parse_spotify_auth_tokens(body: &str) -> Result<SpotifyAuthTokens, String> {
     if body.len() > 64 * 1024 {
         return Err("Spotify token response was too large.".to_owned());
     }
@@ -233,18 +302,66 @@ pub fn parse_spotify_token(body: &str) -> Result<String, String> {
             truncate_chars(error, 160)
         ));
     }
-    let token = value
+    let access_token = value
         .get("access_token")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if token.is_empty() || token.len() > 1024 || !token.bytes().all(|byte| byte.is_ascii_graphic())
-    {
+    if !valid_bearer_token(access_token) {
         return Err("Spotify did not return a usable access token.".to_owned());
     }
-    Ok(token.to_owned())
+    let refresh_token = value
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .filter(|token| valid_bearer_token(token))
+        .map(ToOwned::to_owned);
+    let expires_in = value
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .filter(|seconds| (1..=86_400).contains(seconds))
+        .unwrap_or(3600);
+    let scope = value
+        .get("scope")
+        .and_then(Value::as_str)
+        .map(|scope| truncate_chars(scope.trim(), 512))
+        .filter(|scope| !scope.is_empty());
+    Ok(SpotifyAuthTokens {
+        access_token: access_token.to_owned(),
+        refresh_token,
+        expires_in,
+        scope,
+    })
 }
 
-fn search_fallback(input: &str) -> ExtensionOutput {
+/// Extracts an access token from a Spotify token response.
+pub fn parse_spotify_token(body: &str) -> Result<String, String> {
+    parse_spotify_auth_tokens(body).map(|tokens| tokens.access_token)
+}
+
+/// Extracts a bounded display name from Spotify's `/v1/me` response.
+/// Missing display names are valid and return `None`.
+pub fn parse_spotify_profile(body: &str) -> Result<Option<String>, String> {
+    if body.len() > 64 * 1024 {
+        return Err("Spotify profile response was too large and was ignored.".to_owned());
+    }
+    let value: Value = serde_json::from_str(body)
+        .map_err(|_| "Spotify returned an unreadable profile response.".to_owned())?;
+    if let Some(message) = value
+        .get("error")
+        .and_then(|error| error.get("message"))
+        .and_then(Value::as_str)
+    {
+        return Err(format!("Spotify profile: {}", truncate_chars(message, 160)));
+    }
+    let display_name = value
+        .get("display_name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| truncate_chars(name, 64));
+    Ok(display_name)
+}
+
+fn search_fallback(input: &str, account: Option<&str>, catalog_available: bool) -> ExtensionOutput {
     let (_, query) = split_category(input);
     let shown = truncate_chars(query, 52);
     let encoded = percent_encode(query);
@@ -266,11 +383,13 @@ fn search_fallback(input: &str) -> ExtensionOutput {
         format!("Opens {web_url} in your browser."),
     );
     web.section = Some("Open in browser".to_owned());
-    let notice = if credentials_available() {
+    let notice = if account.is_some() || catalog_available {
         None
+    } else if login_configured() {
+        Some("Log in with Spotify to search the catalog here, or set ANSA_SPOTIFY_CLIENT_SECRET for app-only search.".to_owned())
     } else {
         Some(
-            "Tip: set ANSA_SPOTIFY_CLIENT_ID and ANSA_SPOTIFY_CLIENT_SECRET to search tracks, albums, artists and playlists directly in ansa."
+            "Tip: set ANSA_SPOTIFY_CLIENT_ID to log in with Spotify and search tracks, albums, artists and playlists directly in ansa."
                 .to_owned(),
         )
     };
@@ -280,12 +399,72 @@ fn search_fallback(input: &str) -> ExtensionOutput {
     }
 }
 
-fn hub_output() -> ExtensionOutput {
-    let mut rows = vec![
+fn account_row(account: Option<&str>, login_ready: bool) -> ExtensionResult {
+    if let Some(name) = account {
+        return ExtensionResult {
+            id: "spotify-account".to_owned(),
+            title: format!("Signed in as {name}"),
+            subtitle: "Spotify account · manage in browser".to_owned(),
+            badge: "account".to_owned(),
+            detail: format!(
+                "Spotify login is active for {name}. Search uses your account, and the login is sealed in the OS credential vault. Manage your plan and profile at https://www.spotify.com/account/overview/."
+            ),
+            target: "https://www.spotify.com/account/overview/".to_owned(),
+            swatch: None,
+            section: Some("Account".to_owned()),
+            action: ExtensionAction::OpenUrl {
+                url: "https://www.spotify.com/account/overview/".to_owned(),
+            },
+            secondary_actions: Vec::new(),
+        };
+    }
+    let subtitle = if login_ready {
+        "Connect your account in the browser"
+    } else {
+        "Set ANSA_SPOTIFY_CLIENT_ID and add the redirect URI first"
+    };
+    ExtensionResult {
+        id: "spotify-login".to_owned(),
+        title: "Log in with Spotify".to_owned(),
+        subtitle: subtitle.to_owned(),
+        badge: "login".to_owned(),
+        detail: format!(
+            "Starts Spotify Authorization Code + PKCE login in your browser using a loopback callback at {}. The refresh token is stored only in the OS credential vault, and you can log out at any time.",
+            login_redirect_uri()
+        ),
+        target: "Spotify OAuth login (PKCE)".to_owned(),
+        swatch: None,
+        section: Some("Account".to_owned()),
+        action: ExtensionAction::SpotifyLogin,
+        secondary_actions: Vec::new(),
+    }
+}
+
+fn logout_row(account: &str) -> ExtensionResult {
+    ExtensionResult {
+        id: "spotify-logout".to_owned(),
+        title: "Log out of Spotify".to_owned(),
+        subtitle: format!("Remove the stored login for {account}"),
+        badge: "logout".to_owned(),
+        detail: "Deletes the Spotify login tokens from the OS credential vault on this device. Searches fall back to app/web links or client credentials afterward.".to_owned(),
+        target: "Spotify logout".to_owned(),
+        swatch: None,
+        section: Some("Account".to_owned()),
+        action: ExtensionAction::SpotifyLogout,
+        secondary_actions: Vec::new(),
+    }
+}
+
+fn hub_output(account: Option<&str>, credentials: bool, login_ready: bool) -> ExtensionOutput {
+    let mut rows = vec![account_row(account, login_ready)];
+    if let Some(name) = account {
+        rows.push(logout_row(name));
+    }
+    rows.extend([
         media_row(MediaCommand::PlayPause, "Playback"),
         media_row(MediaCommand::Next, "Playback"),
         media_row(MediaCommand::Previous, "Playback"),
-    ];
+    ]);
     let mut open_row =
         |id: &str, title: &str, subtitle: &str, uri: bool, url: &str, detail: String| {
             let mut row = if uri {
@@ -328,22 +507,35 @@ fn hub_output() -> ExtensionOutput {
         "https://open.spotify.com/collection/playlists",
         "Opens your library playlists in the Spotify web player.".to_owned(),
     );
+    let notice = if let Some(name) = account {
+        format!(
+            "Signed in as {name}. Type to search tracks, albums, artists and playlists with your Spotify account."
+        )
+    } else if credentials {
+        "Type to search tracks, albums, artists and playlists. Prefix with tracks, albums, artists or playlists to narrow results. Playback rows use OS media controls."
+            .to_owned()
+    } else if login_ready {
+        "Playback rows use OS media controls. Choose Log in with Spotify to search with your account, or add ANSA_SPOTIFY_CLIENT_SECRET for app-only search."
+            .to_owned()
+    } else {
+        "Playback rows use OS media controls. Type to open in Spotify; set ANSA_SPOTIFY_CLIENT_ID to log in and search the catalog here."
+            .to_owned()
+    };
     ExtensionOutput {
         results: rows,
-        notice: Some(if credentials_available() {
-            "Type to search tracks, albums, artists and playlists. Prefix with tracks, albums, artists or playlists to narrow results. Playback rows use OS media controls."
-                .to_owned()
-        } else {
-            "Playback rows use OS media controls. Type to open in Spotify; set ANSA_SPOTIFY_CLIENT_ID and ANSA_SPOTIFY_CLIENT_SECRET to search the catalog here."
-                .to_owned()
-        }),
+        notice: Some(notice),
     }
 }
 
-fn query_with_credentials(input: &str, _credentials: bool) -> ExtensionOutput {
+fn query_with_state(
+    input: &str,
+    account: Option<&str>,
+    credentials: bool,
+    login_ready: bool,
+) -> ExtensionOutput {
     let input = input.trim();
     if input.is_empty() {
-        return hub_output();
+        return hub_output(account, credentials, login_ready);
     }
     if link_like(input) {
         let Some((uri, web)) = parse_link(input) else {
@@ -387,13 +579,13 @@ fn query_with_credentials(input: &str, _credentials: bool) -> ExtensionOutput {
             notice: None,
         };
     }
-    search_fallback(input)
+    search_fallback(input, account, account.is_some() || credentials)
 }
 
 /// Runs the Spotify extension for `input`. Remote catalog search is scheduled
-/// by the shell when credentials are available.
-pub fn query(input: &str) -> ExtensionOutput {
-    query_with_credentials(input, credentials_available())
+/// by the shell when a Spotify login or client credentials are available.
+pub fn query(input: &str, account: Option<&str>) -> ExtensionOutput {
+    query_with_state(input, account, credentials_available(), login_configured())
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -730,14 +922,17 @@ pub fn parse_spotify_search(
 mod tests {
     use super::*;
 
+    fn sample_query(input: &str) -> ExtensionOutput {
+        query_with_state(input, None, false, false)
+    }
+
     #[test]
     fn empty_query_offers_playback_controls_and_open_rows() {
-        let output = query_with_credentials("", false);
-        assert_eq!(output.results.len(), 7);
+        let output = query_with_state("", None, false, false);
+        assert_eq!(output.results.len(), 8);
         let commands: Vec<MediaCommand> = output
             .results
             .iter()
-            .take(3)
             .filter_map(|row| match &row.action {
                 ExtensionAction::Media { command } => Some(*command),
                 _ => None,
@@ -751,10 +946,77 @@ mod tests {
                 MediaCommand::Previous
             ]
         );
-        assert_eq!(output.results[0].section.as_deref(), Some("Playback"));
+        assert_eq!(output.results[0].section.as_deref(), Some("Account"));
+        let playback = output
+            .results
+            .iter()
+            .find(|row| row.section.as_deref() == Some("Playback"))
+            .unwrap();
+        assert_eq!(playback.title, "Play / Pause");
         assert!(output.results.iter().any(|row| row.id == "open-app"));
         assert!(output.results.iter().any(|row| row.id == "liked-songs"));
+        let login = output
+            .results
+            .iter()
+            .find(|row| row.id == "spotify-login")
+            .expect("login row");
+        assert_eq!(login.action, ExtensionAction::SpotifyLogin);
+        assert_eq!(login.section.as_deref(), Some("Account"));
+        assert_eq!(output.results[0].id, "spotify-login");
         assert!(output.notice.unwrap().contains("OS media controls"));
+    }
+
+    #[test]
+    fn logged_in_hub_shows_account_and_logout_rows() {
+        let output = query_with_state("", Some("Ada"), true, true);
+        assert!(output.results.iter().any(|row| row.id == "spotify-account"
+            && row.title == "Signed in as Ada"
+            && matches!(row.action, ExtensionAction::OpenUrl { .. })));
+        let logout = output
+            .results
+            .iter()
+            .find(|row| row.id == "spotify-logout")
+            .expect("logout row");
+        assert_eq!(logout.action, ExtensionAction::SpotifyLogout);
+        assert!(output.notice.unwrap().contains("Signed in as Ada"));
+        assert!(!output.results.iter().any(|row| row.id == "spotify-login"));
+    }
+
+    #[test]
+    fn oauth_helpers_build_authorize_url_and_parse_tokens() {
+        let url = spotify_authorize_url(
+            "client-123",
+            DEFAULT_SPOTIFY_REDIRECT_URI,
+            "state_abc",
+            "challenge_xyz",
+        );
+        assert!(url.starts_with("https://accounts.spotify.com/authorize?"));
+        assert!(url.contains("response_type=code"));
+        assert!(url.contains("client_id=client-123"));
+        assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A8888%2Fcallback"));
+        assert!(url.contains("code_challenge_method=S256"));
+        assert!(url.contains("code_challenge=challenge_xyz"));
+        assert!(url.contains("scope=user-read-private%20user-read-email"));
+        let tokens = parse_spotify_auth_tokens(
+            r#"{"access_token":"access-1","refresh_token":"refresh-1","expires_in":3600,"scope":"user-read-private"}"#,
+        )
+        .unwrap();
+        assert_eq!(tokens.access_token, "access-1");
+        assert_eq!(tokens.refresh_token.as_deref(), Some("refresh-1"));
+        assert_eq!(tokens.expires_in, 3600);
+        assert_eq!(tokens.scope.as_deref(), Some("user-read-private"));
+        assert!(
+            parse_spotify_auth_tokens(r#"{"access_token":"a","refresh_token":""}"#)
+                .unwrap()
+                .refresh_token
+                .is_none()
+        );
+        assert_eq!(
+            parse_spotify_profile(r#"{"display_name":"  Ada  "}"#).unwrap(),
+            Some("Ada".to_owned())
+        );
+        assert_eq!(parse_spotify_profile("{}").unwrap(), None);
+        assert!(parse_spotify_profile("not json").is_err());
     }
 
     #[test]
@@ -819,7 +1081,7 @@ mod tests {
 
     #[test]
     fn searches_are_percent_encoded_for_app_and_web() {
-        let output = query_with_credentials("Daft Punk", false);
+        let output = sample_query("Daft Punk");
         assert_eq!(
             output.results[0].action,
             ExtensionAction::OpenUri {
@@ -832,7 +1094,7 @@ mod tests {
                 url: "https://open.spotify.com/search/Daft%20Punk".to_owned()
             }
         );
-        let tracks = query_with_credentials("tracks Daft Punk", false);
+        let tracks = sample_query("tracks Daft Punk");
         assert!(matches!(
             &tracks.results[0].action,
             ExtensionAction::OpenUri { uri } if uri == "spotify:search:Daft%20Punk"
@@ -841,10 +1103,7 @@ mod tests {
 
     #[test]
     fn spotify_links_are_normalized() {
-        let output = query_with_credentials(
-            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc",
-            false,
-        );
+        let output = sample_query("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc");
         assert_eq!(
             output.results[0].action,
             ExtensionAction::OpenUri {
@@ -857,12 +1116,12 @@ mod tests {
                 url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT".to_owned()
             }
         );
-        let intl = query_with_credentials("https://open.spotify.com/intl-de/album/abc123", false);
+        let intl = sample_query("https://open.spotify.com/intl-de/album/abc123");
         assert!(matches!(
             &intl.results[0].action,
             ExtensionAction::OpenUri { uri } if uri == "spotify:album:abc123"
         ));
-        let uri = query_with_credentials("spotify:artist:abc123", false);
+        let uri = sample_query("spotify:artist:abc123");
         assert!(matches!(
             &uri.results[1].action,
             ExtensionAction::OpenUrl { url } if url == "https://open.spotify.com/artist/abc123"
@@ -871,10 +1130,10 @@ mod tests {
 
     #[test]
     fn invalid_links_are_not_opened() {
-        let output = query_with_credentials("spotify:file:/etc/passwd", false);
+        let output = sample_query("spotify:file:/etc/passwd");
         assert!(output.results.is_empty());
         assert!(output.notice.is_some());
-        let bad = query_with_credentials("https://open.spotify.com/unknown/abc", false);
+        let bad = sample_query("https://open.spotify.com/unknown/abc");
         assert!(bad.results.is_empty());
     }
 

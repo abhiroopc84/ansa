@@ -52,10 +52,11 @@ tests in this repository show.
     window paths on real hardware, one distribution format per platform.
 13. **Extension or command plugins.** `0.1` ships a declarative extension host:
     built-in Color Picker, Spotify, GitHub and Homebrew plus user-installed JSON
-    manifests limited to HTTPS-open and copy actions. Third-party executable
-    plugins, background refresh, OAuth and Raycast compatibility remain
-    unplanned until a separately reviewed sandbox model exists; see
-    [docs/extensions.md](docs/extensions.md).
+    manifests limited to HTTPS-open and copy actions. Spotify includes
+    first-party Authorization Code + PKCE login with vault-sealed tokens.
+    Third-party executable plugins, background refresh, third-party OAuth and
+    Raycast compatibility remain unplanned until a separately reviewed sandbox
+    model exists; see [docs/extensions.md](docs/extensions.md).
 14. **MCP / agent surfaces — initial opt-in slice landed.** AI providers,
     sealed chat history, Quick AI, AI Chat, web search, MCP servers with an
     explicit trust model and Quick Actions are implemented behind off-by-default

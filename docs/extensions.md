@@ -8,8 +8,8 @@ ansa ships a declarative extension host with four first-party extensions modeled
 |---|---|
 | `extensions` or `ext` | Open the Extensions manager |
 | `color #ff6600`, `color rgb(255, 102, 0)`, `color tomato` | Convert, name and vary a color; Enter copies the selected format |
-| `spotify` | Playback controls (Play/Pause, Next, Previous) plus open rows for Spotify, web player, Liked Songs and Your Library |
-| `spotify Daft Punk` / `spotify tracks Daft Punk` | Search Spotify in the app/web player, or live via the Spotify Web API when credentials are configured |
+| `spotify` | Playback controls, open rows, and **Log in with Spotify** / account / logout rows |
+| `spotify Daft Punk` / `spotify tracks Daft Punk` | Search Spotify in the app/web player, or live via the Spotify Web API when logged in or client credentials are configured |
 | `github` | Your GitHub command hub: My Pull Requests, My Issues, Notifications, My Repositories and browser shortcuts |
 | `github ansalabs/ansa`, `github @user`, `github rust launcher` | Quick-open rows, or a live repository search from the GitHub API |
 | `github issues memory leak`, `github prs fix`, `github users torvalds`, `github code unsafe` | Scoped GitHub searches (auto-fetch via API) |
@@ -21,7 +21,7 @@ The trailing space matters for direct triggers: typing just `spotify` still sear
 
 The Extensions manager lists every installed extension with its enabled state, description, commands and permissions. Press Enter on a disabled extension (or choose **Enable Extension** in Actions) to enable it. **Reload** re-reads manifests and state from disk.
 
-Lists are grouped into Raycast-style sections, rows carry a badge on the right (`HEX`, `OKLCH`, `TRACK`, `REPO`, `PR`, `FORMULA`, `SEARCH`, …), colors show a real swatch, and the preview pane shows detailed metadata, a "More actions" line, and `Ctrl+K` for secondary actions.
+Lists are grouped into Raycast-style sections with counts; rows use a leading icon or color dot, inline metadata and a right-side action/type label (`Copy`, `Open`, `Track`, `Repository`, `Pull Request`, `Login`, …). The footer shows the active extension and primary action plus `Actions`, and `Ctrl+K` opens secondary actions.
 
 ## Built-in extensions
 
@@ -48,11 +48,17 @@ Modeled on [mattisssa/spotify-player](https://www.raycast.com/mattisssa/spotify-
   - Linux: `playerctl play-pause|next|previous`; install `playerctl` and run an MPRIS-compatible player such as Spotify.
 - **Open:** Open Spotify (`spotify:`), Open Spotify web player, Liked Songs and Your Library (web player URLs).
 - **Links:** recognizes `spotify:` URIs and `https://open.spotify.com/...` track, album, playlist, artist, episode, show and audiobook links; offers app, web and copy-URI results.
-- **Catalog search:** set `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` (Spotify Developer app with Client Credentials; no user login). Typing in the surface then searches the Spotify Web API after a short debounce and shows real **Tracks, Albums, Artists and Playlists** rows grouped by section. Enter opens the item in the Spotify app (`spotify:track:…`); `Ctrl+K` offers **Open in Web Player** and **Copy Spotify URL**. Prefix with `tracks`, `albums`, `artists` or `playlists` to narrow the search.
-- Without credentials, searches open the Spotify app or web player search and show a tip about the environment variables.
+- **Login:** the first time you open `spotify ` after installation/enabling, ansa shows a one-time **Log in with Spotify** prompt (with **Log in** and **Not now**). Dismissal/answer is persisted in `extensions/state.json`, while the **Log in with Spotify** row always stays available in the **Account** section.
+  - Create a Spotify Developer app and register a loopback redirect URI such as `http://127.0.0.1:8888/callback`. `127.0.0.1` is required (Spotify does not accept `localhost`). Set `ANSA_SPOTIFY_CLIENT_ID` to that app's public Client ID; the Client Secret is **not** needed for login. `ANSA_SPOTIFY_REDIRECT_URI` can override the configured loopback URI/path (default path `/callback`).
+  - ansa binds an ephemeral port on `127.0.0.1` and sends Spotify the matching loopback `redirect_uri`; Spotify's PKCE loopback rule accepts any port when the path matches your registered URI. It opens Spotify's Authorization Code + PKCE page in your browser (scopes: `user-read-private user-read-email`), validates the one-time `state`, and exchanges the code automatically. No copy/paste of tokens is required.
+  - The access token, refresh token, expiry and display name are sealed in the shared OS credential vault under alias `ansa-spotify-oauth` (DPAPI on Windows, Keychain on macOS, Secret Service on Linux). Tokens are never written to plaintext files, logs or preferences. Access tokens refresh automatically; changing or removing the public client id lets you log out and log in again.
+  - The hub then shows **Signed in as {name}**, **Open Account** and **Log out of Spotify**. Logout deletes the vault secret immediately.
+  - Login runs in the background with a 3-minute callback timeout; Esc leaves the surface while the login listener waits, and a completion notice appears when it finishes.
+- **Catalog search:** typing in the surface searches the Spotify Web API after a short debounce and shows real **Tracks, Albums, Artists and Playlists** rows grouped by section. A stored Spotify login is preferred; without one, set `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` for app-only Client Credentials search. Enter opens the item in the Spotify app (`spotify:track:…`); `Ctrl+K` offers **Open in Web Player** and **Copy Spotify URL**. Prefix with `tracks`, `albums`, `artists` or `playlists` to narrow the search.
+- Without a login or credentials, searches open the Spotify app or web player search and show a tip in the hub.
 - If the app link has no registered handler, ansa reports the error and the web-player row remains available.
 
-Not implemented from the Raycast extension: user OAuth (Your Library listing, Queue, Devices, Like/Dislike, Add to Playlist), in-ansa Now Playing state, Spotify Connect volume/shuffle/repeat controls, lyrics, queue and AI playlist generation. Client Credentials only search public catalog metadata.
+Not implemented from the Raycast extension: in-ansa Your Library/Queue/Devices listings, Like/Dislike, Add to Playlist, Now Playing state, Spotify Connect volume/shuffle/repeat controls, lyrics and AI playlist generation. Login currently unlocks authenticated catalog search and profile display.
 
 ### GitHub (`github`, `gh`)
 
@@ -177,9 +183,9 @@ The extension runtime is deliberately **not** a general-purpose plugin runtime.
 
 - **Third-party extensions are data, not code.** A manifest can only describe `open_url` (HTTPS) and `copy` actions. There is no script engine, no shell, no filesystem API, no network API, no storage access, and no way to construct `Run`, `Remote`, `Media` or `OpenUri` actions. Unknown action types and unknown fields fail validation.
 - **No ambient privilege.** Enabling a manifest cannot cause anything to run automatically. Each command only executes on an explicit Enter or click, and the preview shows the exact URL or text first.
-- **Built-ins are first-party reviewed code.** Only built-ins can use `Run` (Homebrew via direct argv), `OpenUri` (Spotify via an allowlisted scheme), `Media` (fixed OS playback commands) and `Remote` (typed GitHub/Spotify API requests). `open_uri` refuses web, file, script and settings schemes even if a caller lists them, and only allows an explicit allowlist (currently `spotify`).
+- **Built-ins are first-party reviewed code.** Only built-ins can use `Run` (Homebrew via direct argv), `OpenUri` (Spotify via an allowlisted scheme), `Media` (fixed OS playback commands), `Remote` (typed GitHub/Spotify API requests) and the fixed `SpotifyLogin`/`SpotifyLogout` vault actions. `open_uri` refuses web, file, script and settings schemes even if a caller lists them, and only allows an explicit allowlist (currently `spotify`).
 - **No shell interpolation.** Homebrew arguments are validated tokens passed as an argv vector to the supervised process runner. The preview shows the exact command; mutating actions are explicit rows.
-- **Bounded and fail-soft.** Manifests, commands, keywords, titles, URLs, copied text, results, console lines, parsed stdout and queries all have fixed limits. Bad manifests are skipped with warnings. Extension output is truncated before rendering. API responses are bounded (4 MiB), timeouts are short (4 s connect, 10 s request), and API failures keep local fallback rows available.
+- **Bounded and fail-soft.** Manifests, commands, keywords, titles, URLs, copied text, results, console lines, parsed stdout and queries all have fixed limits. Bad manifests are skipped with warnings. Extension output is truncated before rendering. API responses are bounded (4 MiB), token/profile responses are bounded (64 KiB), timeouts are short (4 s connect, 10 s request), callback HTTP requests are capped at 8 KiB with a 2 s read timeout and a 3-minute login deadline, and API failures keep local fallback rows available.
 - **Teardown.** Leaving the Extensions surface, disabling an extension, or pressing Esc cancels a running Homebrew process tree. In-flight API responses that no longer match the current extension/query/request id are ignored.
 
 ### Network requests
@@ -189,20 +195,24 @@ Root search and all non-network features remain local. The first-party GitHub an
 | Extension | Endpoint | When | What is sent |
 |---|---|---|---|
 | GitHub | `api.github.com` search and user/notification/repository endpoints | Typing a search in `github ` (after 350 ms) or choosing a fetch row | Search text (and token, if available) in request headers |
-| Spotify | `accounts.spotify.com/api/token`, `api.spotify.com/v1/search` | Typing a non-link search in `spotify ` when client credentials are set | Client id/secret (to Spotify's token endpoint) and search text |
+| Spotify login | `accounts.spotify.com/authorize`, loopback `/callback` (browser redirect), `accounts.spotify.com/api/token`, `api.spotify.com/v1/me` | Choosing **Log in with Spotify** | Public client id, PKCE challenge, requested scopes and state in the browser URL; authorization code + PKCE verifier to the token endpoint; bearer token to `/v1/me` to read the display name |
+| Spotify search | `api.spotify.com/v1/search`; `accounts.spotify.com/api/token` for refresh/app tokens | Typing a non-link search in `spotify ` when logged in or client credentials are set | Search text; bearer user token (or Client Credentials token); refresh token only when refreshing an expired login |
 
 - GitHub token sources: `ANSA_GITHUB_TOKEN`, otherwise the output of `gh auth token`. The token is held in process memory only; a CLI token is cached for 5 minutes.
-- Spotify credentials: `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET`. The Client Credentials access token is cached in memory for at most 50 minutes and never written to disk.
-- API responses are treated as untrusted display text; only fixed HTTPS API URLs are requested.
+- Spotify login uses Authorization Code + PKCE with a public `ANSA_SPOTIFY_CLIENT_ID`, no client secret, and an explicit `127.0.0.1` loopback HTTP redirect on an ephemeral port with the configured path. The callback server accepts only that path, requires the exact one-time state, and is dropped after success, failure or the 3-minute timeout.
+- Spotify login tokens are sealed by `ansa-vault` in `<data_dir>/vault/secrets/ansa-spotify-oauth.sealed` (DPAPI/Keychain/Secret Service; no plaintext fallback). Logout deletes that secret. The extension host itself stores only the non-secret display label in memory.
+- Client Credentials: `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET`. The app-only access token is cached in memory for at most 50 minutes and never written to disk.
+- API responses are treated as untrusted display text; only fixed HTTPS API URLs are requested (plus the configured loopback callback listener).
 - No query, token, response or result is logged or persisted by the extension host.
-- Third-party manifests cannot make any request; they can only open links when you press Enter.
+- Third-party manifests cannot make any request or start login; they can only open links or copy text when you press Enter.
 
 ## Data written
 
 | Path | Contents |
 |---|---|
 | `<data_dir>/extensions/*.json` | User manifests you place there; ansa reads them but never modifies or deletes them. |
-| `<data_dir>/extensions/state.json` | `{ "schema_version": 1, "enabled": { "<id>": true/false }, "saved_colors": [{ "hex": "#FF6600", "name": "Orangered" }] }`. |
+| `<data_dir>/extensions/state.json` | `{ "schema_version": 1, "enabled": { "<id>": true/false }, "saved_colors": [{ "hex": "#FF6600", "name": "Orangered" }], "spotify_login_prompted": true }`. |
+| `<data_dir>/vault/` | Shared OS-sealed vault; Spotify login tokens live under the `ansa-spotify-oauth` secret alias only after an explicit login. |
 
 Built-in extensions need no files. They are enabled until you turn them off.
 
@@ -213,15 +223,17 @@ Built-in extensions need no files. They are enabled until you turn them off.
 | Open HTTPS links | `ShellExecuteW` | `NSWorkspace` | `xdg-open` after handler check |
 | Open `spotify:` app links | `ShellExecuteW` (Spotify app) | `NSWorkspace` (Spotify app) | `xdg-open` after `x-scheme-handler/spotify` check |
 | Spotify media controls | `keybd_event` media virtual keys | Spotify AppleScript via `osascript` | `playerctl` (install separately) |
+| Spotify login | loopback HTTP listener + default browser + OS vault (DPAPI) | loopback HTTP listener + default browser + Keychain | loopback HTTP listener + default browser + Secret Service |
 | Homebrew | native `brew.exe` on PATH if present | `/opt/homebrew`, `/usr/local`, Homebrew on PATH | `/home/linuxbrew/.linuxbrew`, `~/.linuxbrew`, Homebrew on PATH |
 | GitHub token | `ANSA_GITHUB_TOKEN` or `gh auth token` | same | same |
 
 ## Code map
 
-- `crates/extensions/` (`ansa-extensions`): manifest schema/validation, template helpers, Color Picker parser/conversions/names, GitHub URL builder and API parsers, Spotify URL/search/token parsers, Homebrew argv builder and output parsers, extension host, state/favorites persistence and root-search commands. No UI or platform dependencies; 54 unit tests.
-- `crates/ui-rune/src/extensions.rs`: desktop mode state, triggers, manager/detail actions, OS/app/media handoff, clipboard copy, supervised Homebrew runs, loader/console handling, debounced remote scheduling and result application.
-- `crates/ui-rune/src/extensions_remote.rs`: bounded GitHub/Spotify API workers (reqwest blocking on spawned threads), token resolution and caching.
-- `crates/ui-rune/src/views/launcher.rs`: `extensions_surface`, manager preview, sectioned result list, swatches, result preview and console pane. All per-result actions live in the Actions popup, matching the rest of ansa.
+- `crates/extensions/` (`ansa-extensions`): manifest schema/validation, template helpers, Color Picker parser/conversions/names, GitHub URL builder and API parsers, Spotify URL/search/OAuth token/profile parsers, Homebrew argv builder and output parsers, extension host, state/favorites persistence and root-search commands. No UI or platform dependencies.
+- `crates/ui-rune/src/extensions.rs`: desktop mode state, triggers, manager/detail actions, Spotify login/logout lifecycle, section filtering, OS/app/media handoff, clipboard copy, supervised Homebrew runs, loader/console handling, debounced remote scheduling and result application.
+- `crates/ui-rune/src/extensions_remote.rs`: bounded GitHub/Spotify API workers (reqwest blocking on spawned threads), PKCE generation, loopback OAuth callback listener, vault-sealed Spotify token storage/refresh/logout, token resolution and caching.
+- `crates/ui-rune/src/views/extension_ui.rs`: Raycast-style extension rows, section headers/counts, header filter menu, footer primary/Actions pills and Homebrew detail pane.
+- `crates/ui-rune/src/views/launcher.rs`: extension manager preview, shell layout, search pill, overlays and host surfaces.
 - `crates/platform-api/src/lib.rs` + `mac_native.rs` / `linux_native.rs` / `platform-windows/src/lib.rs` + `win32.rs`: allowlisted `open_uri` app-link handoff and `media_control` playback commands on all three platforms.
 - `crates/core/src/action_panel.rs`: `ActionId::ToggleExtension` and `ActionId::ExtensionAction(u8)`.
 
@@ -236,4 +248,4 @@ cargo check -p ansa-platform-api --target x86_64-unknown-linux-gnu --locked
 cargo check -p ansa-platform-api --target aarch64-apple-darwin --locked
 ```
 
-The interaction smoke (`ansa-desktop.exe --interaction-smoke-test`) opens the Extensions manager, checks the `extensions` prefix, exercises `color #ff6600`, verifies that the Actions popup exposes **Save Color**, executes it, and confirms the favorite is stored. Network calls are not part of the smoke.
+The interaction smoke (`ansa-desktop.exe --interaction-smoke-test`) opens the Extensions manager, checks the `extensions` prefix, exercises `color #ff6600` plus section filters, verifies that the Actions popup exposes **Save Color**, executes it, confirms the favorite is stored, checks that the first Spotify open shows the login prompt, verifies dismissal persists, checks the login row and verifies the hub updates from logged-in state. External network calls and a real Spotify account are not part of the smoke; PKCE, callback parsing, loopback listener and vault round-trip helpers have unit tests.

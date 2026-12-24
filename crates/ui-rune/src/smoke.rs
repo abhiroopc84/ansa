@@ -139,6 +139,44 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
             ),
     );
     s.leave_feature(tx);
+    s.query = rune::TextEdit::new("spotify ");
+    s.on_query_changed(tx);
+    let login_row = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode))
+            if mode.results.iter().any(|result| {
+                result.action == ansa_extensions::ExtensionAction::SpotifyLogin
+            })
+    );
+    check("spotify hub exposes account login", login_row);
+    let prompt_open = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode)) if mode.login_prompt
+    );
+    check("spotify first open asks for login", prompt_open);
+    s.dismiss_spotify_login_prompt();
+    let prompt_closed = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode)) if !mode.login_prompt
+    ) && s.extensions.spotify_login_prompted();
+    check("spotify login prompt dismissal persists", prompt_closed);
+    s.extensions
+        .set_spotify_session(Some("Demo Listener".to_owned()));
+    s.refresh_extension_mode(String::new());
+    let logged_in = matches!(
+        s.local.mode.as_ref(),
+        Some(crate::features::FeatureMode::Extensions(mode))
+            if mode.results.iter().any(|result| {
+                result.action == ansa_extensions::ExtensionAction::SpotifyLogout
+            }) && mode
+                .notice
+                .as_deref()
+                .is_some_and(|notice| notice.contains("Demo Listener"))
+    );
+    check("spotify login state updates hub", logged_in);
+    s.extensions.set_spotify_session(None);
+    s.refresh_extension_mode(String::new());
+    s.leave_feature(tx);
     s.query = rune::TextEdit::new("");
     s.on_query_changed(tx);
     println!(

@@ -73,6 +73,8 @@ fn action_glyph(action: &ExtensionAction) -> Icon {
         ExtensionAction::Remote { .. } => Icon::Search,
         ExtensionAction::SaveColor { .. } => Icon::Pin,
         ExtensionAction::Media { .. } => Icon::Play,
+        ExtensionAction::SpotifyLogin => Icon::Open,
+        ExtensionAction::SpotifyLogout => Icon::Back,
     }
 }
 
@@ -170,6 +172,9 @@ fn accessory_label(badge: &str) -> String {
         "upgrade" => "Upgrade".to_owned(),
         "saved" => "Saved".to_owned(),
         "preset" => "Preset".to_owned(),
+        "login" => "Login".to_owned(),
+        "logout" => "Logout".to_owned(),
+        "account" => "Account".to_owned(),
         "track" => "Track".to_owned(),
         "album" => "Album".to_owned(),
         "artist" => "Artist".to_owned(),
@@ -186,7 +191,7 @@ fn accessory_label(badge: &str) -> String {
     }
 }
 
-fn primary_label(extension_id: &str, action: &ExtensionAction) -> String {
+fn primary_label(extension_id: &str, result_id: &str, action: &ExtensionAction) -> String {
     match action {
         ExtensionAction::Copy { .. } => "Copy to Clipboard".to_owned(),
         ExtensionAction::OpenUrl { .. } => {
@@ -194,6 +199,8 @@ fn primary_label(extension_id: &str, action: &ExtensionAction) -> String {
                 "Open in Browser".to_owned()
             } else if extension_id == "brew" {
                 "Open Page".to_owned()
+            } else if result_id == "spotify-account" {
+                "Open Account".to_owned()
             } else {
                 "Open Link".to_owned()
             }
@@ -215,6 +222,8 @@ fn primary_label(extension_id: &str, action: &ExtensionAction) -> String {
         }
         ExtensionAction::SaveColor { .. } => "Save Color".to_owned(),
         ExtensionAction::Media { command } => command.label().to_owned(),
+        ExtensionAction::SpotifyLogin => "Log in with Spotify".to_owned(),
+        ExtensionAction::SpotifyLogout => "Log out".to_owned(),
     }
 }
 
@@ -225,7 +234,7 @@ fn footer_primary(s: &Launcher) -> Option<String> {
     if mode.is_running() {
         return Some("Cancel Run".to_owned());
     }
-    if mode.active_remote.is_some() {
+    if mode.active_remote.is_some() || mode.login_pending {
         return None;
     }
     match &mode.view {
@@ -238,7 +247,7 @@ fn footer_primary(s: &Launcher) -> Option<String> {
         }),
         ExtensionView::Detail { id } => {
             let result = mode.selected_result()?;
-            Some(primary_label(id, &result.action))
+            Some(primary_label(id, &result.id, &result.action))
         }
     }
 }
@@ -626,6 +635,23 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         .unwrap_or_else(|| "Extension".to_owned());
     let is_brew = extension_id == Some("brew");
     let mut rows = Vec::new();
+    if mode.login_pending {
+        rows.push(
+            row()
+                .w_full()
+                .h(30.0)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .child(icon(Icon::Search.rune(), 14.0).color(t.muted_text))
+                .child(
+                    text("Waiting for Spotify login in your browser…".to_owned())
+                        .font(sans(11.5, 500.0))
+                        .color(t.muted_text)
+                        .truncate(),
+                ),
+        );
+    }
     if let Some(active) = &mode.active_remote {
         rows.push(
             row()
@@ -641,6 +667,22 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                         .color(t.muted_text)
                         .truncate(),
                 ),
+        );
+    }
+    if let Some(notice) = &mode.notice
+        && !mode.results.is_empty()
+        && mode.active_remote.is_none()
+        && !mode.login_pending
+        && !is_brew
+    {
+        rows.push(
+            el().w_full().min_w(0.0).px(12.0).pt(6.0).pb(2.0).child(
+                text(notice.clone())
+                    .w_full()
+                    .font(sans(11.5, 450.0))
+                    .color(t.muted_text)
+                    .wrap(),
+            ),
         );
     }
     let mut section_counts: Vec<(String, usize)> = Vec::new();
@@ -770,20 +812,6 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                     .color(t.muted_text)
                     .wrap(),
                 ),
-        );
-    }
-    if let Some(notice) = &mode.notice
-        && !mode.results.is_empty()
-        && mode.active_remote.is_none()
-        && !is_brew
-    {
-        rows.push(
-            el().w_full().px(12.0).pt(8.0).child(
-                text(notice.clone())
-                    .font(sans(11.0, 450.0))
-                    .color(t.faint)
-                    .wrap(),
-            ),
         );
     }
     if is_brew {

@@ -76,6 +76,8 @@ pub(crate) struct Launcher {
     pub(crate) window: crate::window_editor::WindowConfig,
     pub(crate) icon_pixels: Arc<Mutex<HashMap<String, Option<Arc<rune::Pixels>>>>>,
     pub(crate) icon_pending: Arc<Mutex<HashSet<String>>>,
+    pub(crate) spotify_login: Option<u64>,
+    pub(crate) next_spotify_login: u64,
 }
 
 /// Inputs resolved from the command line before the window exists.
@@ -156,7 +158,10 @@ impl Launcher {
         ));
         registry.register_provider(ansa_alpha::window_provider(&[]));
 
-        let extensions = ansa_extensions::ExtensionHost::load(&args.data_dir);
+        let mut extensions = ansa_extensions::ExtensionHost::load(&args.data_dir);
+        if let Some(label) = crate::extensions_remote::spotify_session_label(&args.data_dir) {
+            extensions.set_spotify_session(Some(label));
+        }
         let mut query = TextEdit::new("");
         query.focused = true;
         let feature_edit = TextEdit::new("");
@@ -219,6 +224,8 @@ impl Launcher {
             window: crate::window_editor::WindowConfig::default(),
             icon_pixels: Arc::new(Mutex::new(HashMap::new())),
             icon_pending: Arc::new(Mutex::new(HashSet::new())),
+            spotify_login: None,
+            next_spotify_login: 0,
         };
         launcher.load(args);
         launcher

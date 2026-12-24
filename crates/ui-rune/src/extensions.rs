@@ -18,7 +18,10 @@ use ansa_scripts::{RunId, Script, ScriptEvent, ScriptId};
 use rune::{TextEdit, Tx};
 
 use crate::Launcher;
-use crate::extensions_remote::{RemoteOutcome, fetch_remote};
+use crate::extensions_remote::{
+    RemoteOutcome, SpotifyLoginOutcome, complete_spotify_login, fetch_remote,
+    prepare_spotify_login, spotify_logout,
+};
 use crate::features::FeatureMode;
 
 /// Maximum console lines retained for one extension run.
@@ -92,6 +95,8 @@ pub(crate) struct ExtensionMode {
     pub(crate) active_run: Option<ExtensionActiveRun>,
     pub(crate) pending_remote: Option<PendingRemote>,
     pub(crate) active_remote: Option<ActiveRemote>,
+    pub(crate) login_pending: bool,
+    pub(crate) login_prompt: bool,
     next_request_id: u64,
     pub(crate) run_completion: Option<RunOutcome>,
     pub(crate) run_program: Option<PathBuf>,
@@ -114,6 +119,8 @@ impl ExtensionMode {
             active_run: None,
             pending_remote: None,
             active_remote: None,
+            login_pending: false,
+            login_prompt: false,
             next_request_id: 0,
             run_completion: None,
             run_program: None,
@@ -136,6 +143,8 @@ impl ExtensionMode {
             active_run: None,
             pending_remote: None,
             active_remote: None,
+            login_pending: false,
+            login_prompt: false,
             next_request_id: 0,
             run_completion: None,
             run_program: None,
@@ -245,7 +254,7 @@ fn refresh_detail(host: &ExtensionHost, mode: &mut ExtensionMode, now: Instant) 
     mode.active_remote = None;
     let plan = mode
         .extension_id()
-        .and_then(|id| ansa_extensions::plan_remote_search(id, &mode.query));
+        .and_then(|id| host.plan_remote_search(id, &mode.query));
     if let Some(load) = plan {
         let id = mode.next_request();
         mode.pending_remote = Some(PendingRemote {
@@ -385,12 +394,18 @@ impl Launcher {
         }
     }
 
-    fn apply_extension_mode(&mut self, mode: ExtensionMode, tx: &mut Tx) {
+    fn apply_extension_mode(&mut self, mut mode: ExtensionMode, tx: &mut Tx) {
         self.leave_feature_mode();
         self.panel = None;
         self.detail = None;
         self.setup = None;
         self.ensure_local_services();
+        if matches!(&mode.view, ExtensionView::Detail { id } if id == "spotify")
+            && self.extensions.spotify_session().is_none()
+            && !self.extensions.spotify_login_prompted()
+        {
+            mode.login_prompt = true;
+        }
         let query = mode.query.clone();
         self.local.mode = Some(FeatureMode::Extensions(mode));
         self.feature_edit = TextEdit::new(query);
@@ -889,8 +904,9 @@ impl Launcher {
 
     fn spawn_remote_request(&self, id: u64, load: RemoteLoad) {
         let handle = self.handle.clone();
+        let data_dir = self.data_dir.clone();
         std::thread::spawn(move || {
-            let outcome = fetch_remote(&load);
+            let outcome = fetch_remote(&load, &data_dir);
             handle.update(move |launcher, _tx| {
                 launcher.finish_remote_load(id, outcome);
             });
@@ -1004,6 +1020,127 @@ impl Launcher {
         }
     }
 
+    // ----- Spotify OAuth login ---------------------------------------------
+
+    pub(crate) fn dismiss_spotify_login_prompt(&mut self) {
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.login_prompt = false;
+        }
+        if let Err(error) = self.extensions.mark_spotify_login_prompted() {
+            self.status = error;
+        }
+    }
+
+    pub(crate) fn accept_spotify_login_prompt(&mut self) {
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.login_prompt = false;
+        }
+        if let Err(error) = self.extensions.mark_spotify_login_prompted() {
+            self.status = error;
+        }
+        self.start_spotify_login();
+    }
+
+    fn start_spotify_login(&mut self) {
+        if self.spotify_login.is_some() {
+            self.status = "Spotify login is already in progress".to_owned();
+            return;
+        }
+        let prepared = match prepare_spotify_login() {
+            Ok(prepared) => prepared,
+            Err(message) => {
+                self.set_extension_notice(message);
+                return;
+            }
+        };
+        if let Err(error) = ansa_platform_api::open_url(prepared.authorize_url()) {
+            self.set_extension_notice(format!("Could not open the Spotify login page: {error}"));
+            return;
+        }
+        self.next_spotify_login = self.next_spotify_login.wrapping_add(1);
+        let id = self.next_spotify_login;
+        self.spotify_login = Some(id);
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.notice = Some(
+                "Complete Spotify login in your browser. Waiting for the loopback callback…"
+                    .to_owned(),
+            );
+            mode.login_pending = true;
+        }
+        self.status = "Opening Spotify login in your browser…".to_owned();
+        let handle = self.handle.clone();
+        let data_dir = self.data_dir.clone();
+        std::thread::spawn(move || {
+            let outcome = complete_spotify_login(&data_dir, prepared);
+            handle.update(move |launcher, _tx| {
+                launcher.finish_spotify_login(id, outcome);
+            });
+        });
+    }
+
+    fn set_extension_notice(&mut self, message: String) {
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.notice = Some(message.clone());
+            mode.login_pending = false;
+        }
+        self.status = message;
+    }
+
+    fn finish_spotify_login(&mut self, id: u64, outcome: SpotifyLoginOutcome) {
+        if self.spotify_login != Some(id) {
+            return;
+        }
+        self.spotify_login = None;
+        if let Some(FeatureMode::Extensions(mode)) = self.local.mode.as_mut() {
+            mode.login_pending = false;
+        }
+        match outcome {
+            SpotifyLoginOutcome::Success { display_name } => {
+                let _ = self.extensions.mark_spotify_login_prompted();
+                self.extensions
+                    .set_spotify_session(Some(display_name.clone()));
+                let query = match self.local.mode.as_ref() {
+                    Some(FeatureMode::Extensions(mode)) => mode.query.clone(),
+                    _ => String::new(),
+                };
+                let on_detail = matches!(
+                    self.local.mode.as_ref(),
+                    Some(FeatureMode::Extensions(mode)) if !mode.is_manager()
+                );
+                if on_detail {
+                    self.refresh_extension_mode(query);
+                }
+                self.set_extension_notice(format!(
+                    "Signed in to Spotify as {display_name}. Type to search with your account."
+                ));
+            }
+            SpotifyLoginOutcome::Failed { message } => self.set_extension_notice(message),
+        }
+    }
+
+    fn logout_spotify(&mut self) {
+        match spotify_logout(&self.data_dir) {
+            Ok(()) => {
+                self.extensions.set_spotify_session(None);
+                let query = match self.local.mode.as_ref() {
+                    Some(FeatureMode::Extensions(mode)) => mode.query.clone(),
+                    _ => String::new(),
+                };
+                let on_detail = matches!(
+                    self.local.mode.as_ref(),
+                    Some(FeatureMode::Extensions(mode)) if !mode.is_manager()
+                );
+                if on_detail {
+                    self.refresh_extension_mode(query);
+                }
+                self.set_extension_notice(
+                    "Logged out of Spotify. The stored login was removed.".to_owned(),
+                );
+            }
+            Err(message) => self.set_extension_notice(message),
+        }
+    }
+
     // ----- Result execution ---------------------------------------------
 
     fn execute_extension_result(&mut self, result: ExtensionResult) {
@@ -1105,6 +1242,8 @@ impl Launcher {
                     Err(error) => self.status = format!("Media control: {error}"),
                 }
             }
+            ExtensionAction::SpotifyLogin => self.start_spotify_login(),
+            ExtensionAction::SpotifyLogout => self.logout_spotify(),
         }
     }
 }

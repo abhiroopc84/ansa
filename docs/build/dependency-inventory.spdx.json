@@ -12574,6 +12574,16 @@
     {
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-base64-0.22.1-dabe318729"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-getrandom-0.4.3-98938cad7c"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-image-0.25.10-4e9befc4d3"
     },
     {
@@ -12585,6 +12595,11 @@
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-serde-json-1.0.154-60c4594312"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-sha2-0.10.9-1bbfbe6ed8"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
@@ -17645,6 +17660,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-0934f1dabcf1a222d7ecfdb35a0cb77a706f711577505396864948d20821bfd8-8cdd6db043340d4091049b9c067daa1c150caee90f689f4194082e617111bb97",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 0934f1dabcf1a222d7ecfdb35a0cb77a706f711577505396864948d20821bfd8. SPDX content digest: 8cdd6db043340d4091049b9c067daa1c150caee90f689f4194082e617111bb97."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-f5358438f3e88e2cac8f9eaf9dbbbc42285476a6b7f747ff656b9c81c7da2183-02369f5ce20c565c7cadaae860f8dcea0232d1fc4bb414db1822a9cf7485cf67",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): f5358438f3e88e2cac8f9eaf9dbbbc42285476a6b7f747ff656b9c81c7da2183. SPDX content digest: 02369f5ce20c565c7cadaae860f8dcea0232d1fc4bb414db1822a9cf7485cf67."
 }

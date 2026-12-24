@@ -408,6 +408,24 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 return true;
             }
         }
+        let login_prompt = matches!(
+            s.local.mode.as_ref(),
+            Some(crate::features::FeatureMode::Extensions(mode)) if mode.login_prompt
+        );
+        if login_prompt {
+            match &ev.key {
+                Key::Escape => {
+                    s.dismiss_spotify_login_prompt();
+                    return true;
+                }
+                Key::Enter => {
+                    s.accept_spotify_login_prompt();
+                    return true;
+                }
+                Key::Down | Key::Up | Key::PageDown | Key::PageUp => return true,
+                _ => {}
+            }
+        }
         match &ev.key {
             Key::Escape => {
                 if matches!(

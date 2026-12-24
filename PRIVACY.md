@@ -40,10 +40,11 @@ or copied.
 
 ## What leaves the device
 
-Four paths inside Ansa can make outbound requests: **link previews**,
-the first-party **GitHub** and **Spotify** extension APIs, and — only when you
-explicitly enable and configure them — **AI providers, web search, MCP servers
-and CLI providers**. Everything else is local.
+Several paths inside Ansa can make outbound requests: **link previews**,
+the first-party **GitHub** and **Spotify** extensions (including optional
+Spotify login), and — only when you explicitly enable and configure them —
+**AI providers, web search, MCP servers and CLI providers**. Everything else is
+local.
 
 ### Link previews
 
@@ -75,15 +76,35 @@ These requests happen only from inside the corresponding built-in extension:
   signed in, and sent in the Authorization header. A successful CLI token is
   cached in memory for up to 5 minutes. Without a token, public searches still
   go to GitHub unauthenticated and are rate-limited by GitHub.
-- **Spotify** (`accounts.spotify.com` and `api.spotify.com`): only when both
-  `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` are set in the
-  environment. The extension exchanges those credentials for a Client
-  Credentials token (cached in memory for at most 50 minutes) and sends your
-  extension search text to the Spotify search endpoint. No Spotify user account
-  login is involved.
-- Responses are bounded (4 MiB) with short timeouts and are treated as display
-  text. Tokens, query text and responses are not logged or written to disk by
-  the extension host. Third-party manifests cannot make requests.
+- **Spotify** (`accounts.spotify.com` and `api.spotify.com`): runs only
+  from the built-in Spotify surface.
+  - **Optional login:** the first time you open Spotify, ansa asks whether to
+    log in; you can answer **Not now** and the choice is remembered. When you
+    choose **Log in with Spotify**, ansa binds an ephemeral loopback listener on
+    `127.0.0.1` (the Spotify redirect path defaults to `/callback`; register
+    `http://127.0.0.1:8888/callback` or another loopback path in your Spotify
+    app), opens Spotify's authorization page in your browser with the public
+    `ANSA_SPOTIFY_CLIENT_ID`, PKCE challenge, state and scopes
+    `user-read-private user-read-email`, then exchanges the returned
+    authorization code for access and refresh tokens.
+    It sends the access token to `api.spotify.com/v1/me` once to read your
+    display name. The tokens and display name are sealed by `ansa-vault` under
+    `vault/secrets/ansa-spotify-oauth.sealed` (DPAPI on Windows, Keychain on
+    macOS, Secret Service on Linux); no plaintext token file is written.
+    Access tokens refresh automatically against `accounts.spotify.com`;
+    **Log out of Spotify** deletes the sealed secret. The callback listener
+    accepts only the configured path with the exact one-time state, caps
+    requests at 8 KiB and stops after success, failure or 3 minutes.
+  - **Catalog search:** with a stored login, your user access token and search
+    text are sent to `api.spotify.com/v1/search`. Without a login, setting both
+    `ANSA_SPOTIFY_CLIENT_ID` and `ANSA_SPOTIFY_CLIENT_SECRET` uses a Client
+    Credentials token (cached in memory for at most 50 minutes) instead. Without
+    either, nothing is sent and searches hand off to the Spotify app or web
+    player.
+  - Response bodies are bounded (4 MiB search, 64 KiB token/profile), timeouts
+    are short, and responses are treated as untrusted display text. Tokens,
+    query text and responses are not logged.
+- Third-party manifests cannot make requests or start login.
 
 Everything else inside Ansa is offline: root search, ranking, application
 discovery, launching, the calculator, emoji search, window actions, snippets,
@@ -188,10 +209,12 @@ third-party manifests loaded from `extensions/*.json` are disabled until you
 enable them from the Extensions surface. Manifests can only describe opening an
 HTTPS URL or copying text and are never executed as code. Extension queries and
 results are not persisted or logged. The extension state written to disk is the
-enabled/disabled map and saved Color Picker favorites in
-`extensions/state.json`. Built-in GitHub and Spotify API requests are described
-above; see [docs/extensions.md](docs/extensions.md) for the full schema, network
-table and trust model.
+enabled/disabled map, saved Color Picker favorites and the one-time Spotify
+login-prompt dismissal flag in `extensions/state.json`. A Spotify login adds one
+sealed secret under `vault/secrets/ansa-spotify-oauth.sealed`. Built-in GitHub
+and Spotify API and login requests are described above; see
+[docs/extensions.md](docs/extensions.md) for the full schema, network table and
+trust model.
 
 ## Quicklinks
 
@@ -221,6 +244,7 @@ and no aggregation of any kind.
 |---|---|
 | Remove everything | Delete `%LOCALAPPDATA%\Ansa\alpha`, then uninstall |
 | Keep settings, drop clipboard history | Delete `blobs/` inside that directory |
+| Remove the Spotify login only | Choose **Log out of Spotify** in the Spotify hub (deletes the vault secret), or delete `vault/secrets/ansa-spotify-oauth.sealed` |
 | Reset ranking only | Settings → Usage → Clear learned data |
 | Full reset without uninstalling | Close Ansa and delete `%LOCALAPPDATA%\Ansa\alpha` |
 

@@ -46,8 +46,12 @@ pub use manifest::{
     ManifestAction, ManifestCommand,
 };
 pub use spotify::{
-    credentials_available as spotify_credentials_available, parse_spotify_search,
-    parse_spotify_token, remote_plan as spotify_remote_plan, spotify_search_url,
+    DEFAULT_SPOTIFY_REDIRECT_URI, SPOTIFY_LOGIN_SCOPES, SpotifyAuthTokens,
+    credentials_available as spotify_credentials_available,
+    login_client_id as spotify_login_client_id, login_configured as spotify_login_configured,
+    login_redirect_uri as spotify_login_redirect_uri, parse_spotify_auth_tokens,
+    parse_spotify_profile, parse_spotify_search, parse_spotify_token,
+    remote_plan as spotify_remote_plan, spotify_authorize_url, spotify_search_url,
 };
 pub use templates::{MAX_QUERY_CHARS, percent_encode, truncate_chars};
 
@@ -321,6 +325,10 @@ pub enum ExtensionAction {
     SaveColor { hex: String, name: String },
     /// Send a playback control to the host's media integration.
     Media { command: MediaCommand },
+    /// Start the first-party Spotify OAuth login in the browser.
+    SpotifyLogin,
+    /// Delete the stored first-party Spotify login.
+    SpotifyLogout,
 }
 
 impl ExtensionAction {
@@ -333,6 +341,8 @@ impl ExtensionAction {
             Self::Remote { .. } => "fetch",
             Self::SaveColor { .. } => "save",
             Self::Media { .. } => "media",
+            Self::SpotifyLogin => "login",
+            Self::SpotifyLogout => "logout",
         }
     }
 
@@ -345,6 +355,8 @@ impl ExtensionAction {
             Self::Remote { .. } => "Fetch from API",
             Self::SaveColor { .. } => "Save Color",
             Self::Media { command } => command.label(),
+            Self::SpotifyLogin => "Log in with Spotify",
+            Self::SpotifyLogout => "Log out of Spotify",
         }
     }
 
@@ -357,6 +369,8 @@ impl ExtensionAction {
             Self::Remote { load } => load.label(),
             Self::SaveColor { hex, .. } => hex.clone(),
             Self::Media { command } => command.wire().to_owned(),
+            Self::SpotifyLogin => "Spotify login".to_owned(),
+            Self::SpotifyLogout => "Spotify logout".to_owned(),
             Self::Run { program, args, .. } => {
                 let name = program
                     .file_name()
@@ -446,6 +460,9 @@ struct ExtensionState {
     enabled: BTreeMap<String, bool>,
     #[serde(default)]
     saved_colors: Vec<SavedColor>,
+    /// Whether the one-time Spotify login prompt has been answered/dismissed.
+    #[serde(default)]
+    spotify_login_prompted: bool,
 }
 
 fn state_schema_version() -> u32 {
@@ -458,6 +475,7 @@ impl Default for ExtensionState {
             schema_version: EXTENSION_STATE_SCHEMA_VERSION,
             enabled: BTreeMap::new(),
             saved_colors: Vec::new(),
+            spotify_login_prompted: false,
         }
     }
 }
@@ -471,6 +489,10 @@ pub struct ExtensionHost {
     state: ExtensionState,
     warnings: Vec<String>,
     brew_path: Option<PathBuf>,
+    /// Non-secret display label for an active Spotify OAuth session, or None
+    /// when logged out. Tokens live in the OS credential vault owned by the
+    /// shell, never in this host state.
+    spotify_session: Option<String>,
 }
 
 impl ExtensionHost {
@@ -509,6 +531,7 @@ impl ExtensionHost {
             state,
             warnings,
             brew_path: brew::discover_brew(),
+            spotify_session: None,
         }
     }
 
@@ -568,9 +591,42 @@ impl ExtensionHost {
             .collect()
     }
 
-    /// Reloads built-ins, manifests and state from disk.
+    /// Reloads built-ins, manifests and state from disk while keeping the
+    /// shell-owned Spotify session label.
     pub fn reload(&mut self) {
+        let session = self.spotify_session.take();
         *self = Self::load(&self.data_dir);
+        self.spotify_session = session;
+    }
+
+    /// Updates the non-secret Spotify account label shown in the hub. The
+    /// shell sets this after reading or clearing the vault-backed session.
+    pub fn set_spotify_session(&mut self, label: Option<String>) {
+        self.spotify_session = label;
+    }
+
+    /// Display label for the active Spotify login, if any.
+    pub fn spotify_session(&self) -> Option<&str> {
+        self.spotify_session.as_deref()
+    }
+
+    /// Whether the one-time Spotify login prompt has already been dismissed or
+    /// answered on this profile.
+    pub fn spotify_login_prompted(&self) -> bool {
+        self.state.spotify_login_prompted
+    }
+
+    /// Persists that the one-time Spotify login prompt was shown and answered.
+    pub fn mark_spotify_login_prompted(&mut self) -> Result<(), String> {
+        if self.state.spotify_login_prompted {
+            return Ok(());
+        }
+        self.state.spotify_login_prompted = true;
+        if let Err(error) = self.save_state() {
+            self.state.spotify_login_prompted = false;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Enables or disables an extension and persists the choice immediately.
@@ -663,12 +719,28 @@ impl ExtensionHost {
         let query = bounded.trim();
         let output = match extension.kind {
             ExtensionKind::Color => color::query(query, &self.state.saved_colors),
-            ExtensionKind::Spotify => spotify::query(query),
+            ExtensionKind::Spotify => spotify::query(query, self.spotify_session.as_deref()),
             ExtensionKind::GitHub => github::query(query),
             ExtensionKind::Brew => brew::query(query, self.brew_path.as_deref()),
             ExtensionKind::Declarative => query_declarative(extension, query),
         };
         Ok(bound_output(output))
+    }
+
+    /// Decides whether typing `query` inside an extension should schedule an
+    /// automatic remote API search. Only first-party built-ins with API
+    /// support participate. Spotify works with a stored login or with client
+    /// credentials in the environment.
+    pub fn plan_remote_search(&self, extension_id: &str, query: &str) -> Option<RemoteLoad> {
+        let bounded: String = query.chars().take(MAX_QUERY_CHARS).collect();
+        let query = bounded.trim();
+        match extension_id {
+            "github" => github::remote_plan(query).map(RemoteLoad::Github),
+            "spotify" if self.spotify_session.is_some() || spotify::credentials_available() => {
+                spotify::remote_plan(query).map(RemoteLoad::Spotify)
+            }
+            _ => None,
+        }
     }
 
     /// Builds the root-search command snapshot: the Extensions manager plus
@@ -741,21 +813,6 @@ fn bound_output(mut output: ExtensionOutput) -> ExtensionOutput {
         }
     }
     output
-}
-
-/// Decides whether typing `query` inside an extension should schedule an
-/// automatic remote API search. Only first-party built-ins with API support
-/// participate; Spotify requires client credentials in the environment.
-pub fn plan_remote_search(extension_id: &str, query: &str) -> Option<RemoteLoad> {
-    let bounded: String = query.chars().take(MAX_QUERY_CHARS).collect();
-    let query = bounded.trim();
-    match extension_id {
-        "github" => github::remote_plan(query).map(RemoteLoad::Github),
-        "spotify" if spotify::credentials_available() => {
-            spotify::remote_plan(query).map(RemoteLoad::Spotify)
-        }
-        _ => None,
-    }
 }
 
 fn canonical_hex(value: &str) -> Option<String> {
@@ -1182,6 +1239,18 @@ mod tests {
             ExtensionAction::OpenUri { uri } if uri.starts_with("spotify:search:")
         ));
         assert!(host.query("missing", "").is_err());
+    }
+
+    #[test]
+    fn spotify_login_prompt_flag_defaults_false_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = ExtensionHost::load(dir.path());
+        assert!(!host.spotify_login_prompted());
+        host.mark_spotify_login_prompted().unwrap();
+        assert!(host.spotify_login_prompted());
+        let reloaded = ExtensionHost::load(dir.path());
+        assert!(reloaded.spotify_login_prompted());
+        assert!(reloaded.spotify_session().is_none());
     }
 
     #[test]

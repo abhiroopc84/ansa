@@ -485,6 +485,12 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     {
         panel = panel.child(crate::views::extension_ui::filter_menu(s, mode, &t));
     }
+    if matches!(
+        s.local.mode.as_ref(),
+        Some(FeatureMode::Extensions(mode)) if mode.login_prompt
+    ) {
+        panel = panel.child(spotify_login_prompt(&t));
+    }
 
     let mut root = el()
         .key("root")
@@ -1488,6 +1494,8 @@ fn extension_action_glyph(action: &ExtensionAction) -> Icon {
         ExtensionAction::Remote { .. } => Icon::Search,
         ExtensionAction::SaveColor { .. } => Icon::Pin,
         ExtensionAction::Media { .. } => Icon::Play,
+        ExtensionAction::SpotifyLogin => Icon::Open,
+        ExtensionAction::SpotifyLogout => Icon::Back,
     }
 }
 
@@ -1971,6 +1979,8 @@ fn extension_result_preview(
         ExtensionAction::Remote { .. } => "Request",
         ExtensionAction::SaveColor { .. } => "Color",
         ExtensionAction::Media { .. } => "Media command",
+        ExtensionAction::SpotifyLogin => "Spotify login",
+        ExtensionAction::SpotifyLogout => "Spotify logout",
     };
     let mut pane = col()
         .key("extension-preview")
@@ -4611,6 +4621,97 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme) -> El {
         })
         .child(header)
         .child(body);
+    modal_overlay(card)
+}
+
+fn spotify_login_prompt(t: &Theme) -> El {
+    let configured = ansa_extensions::spotify_login_configured();
+    let redirect = ansa_extensions::spotify_login_redirect_uri();
+    let mut card = col()
+        .key("spotify-login-prompt")
+        .w(440.0)
+        .padding(20.0)
+        .gap(11.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.surface)
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        })
+        .child(
+            text("Log in with Spotify")
+                .font(sans(18.0, 650.0))
+                .color(t.text),
+        )
+        .child(
+            text(
+                "Connect your Spotify account to search tracks, albums, artists and playlists with your own account. Login opens in your browser using Spotify's PKCE flow; tokens are sealed in the OS credential vault.",
+            )
+            .font(sans(12.5, 450.0))
+            .color(t.muted_text)
+            .wrap(),
+        );
+    if configured {
+        card = card.child(
+            text(format!("Loopback redirect: {redirect}"))
+                .font(mono(10.5, 450.0))
+                .color(t.faint)
+                .wrap(),
+        );
+    } else {
+        card = card.child(
+            col()
+                .w_full()
+                .padding(10.0)
+                .gap(3.0)
+                .radius(10.0)
+                .fill(t.surface_raised.alpha(if t.dark { 0.55 } else { 0.5 }))
+                .border(1.0, t.border)
+                .child(
+                    text("Setup needed before login")
+                        .font(sans(12.0, 600.0))
+                        .color(t.text),
+                )
+                .child(
+                    text(format!(
+                        "Set ANSA_SPOTIFY_CLIENT_ID and add {redirect} as a redirect URI in your Spotify developer app. PKCE accepts any loopback port with the same path."
+                    ))
+                    .font(sans(11.5, 450.0))
+                    .color(t.muted_text)
+                    .wrap(),
+                ),
+        );
+    }
+    card = card.child(
+        row()
+            .w_full()
+            .justify_end()
+            .gap(8.0)
+            .child(ghost_button(
+                "spotify-login-later",
+                "Not now",
+                *t,
+                |s, tx| {
+                    s.dismiss_spotify_login_prompt();
+                    tx.focus("feature-search", false);
+                },
+            ))
+            .child(action_button(
+                "spotify-login-accept",
+                "Log in",
+                *t,
+                true,
+                |s, _tx| {
+                    s.accept_spotify_login_prompt();
+                },
+            )),
+    );
     modal_overlay(card)
 }
 
