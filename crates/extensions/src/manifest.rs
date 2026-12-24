@@ -78,6 +78,8 @@ pub enum ExtensionPermission {
     RunLocalCommands,
     Network,
     MediaControls,
+    State,
+    SpotifyAccount,
 }
 
 impl ExtensionPermission {
@@ -87,15 +89,22 @@ impl ExtensionPermission {
             Self::OpenAppLinks => "Open app links such as spotify:",
             Self::Clipboard => "Copy results to your clipboard",
             Self::RunLocalCommands => "Run first-party local commands (no shell)",
-            Self::Network => "Make user-initiated API requests (GitHub / Spotify)",
+            Self::Network => "Make user-initiated API requests to the extension's allowed hosts",
             Self::MediaControls => "Send media control keys to the operating system",
+            Self::State => "Save extension state in this ansa profile",
+            Self::SpotifyAccount => "Log in with Spotify and use your Spotify account",
         }
     }
 
     pub fn is_builtin_only(self) -> bool {
         matches!(
             self,
-            Self::OpenAppLinks | Self::RunLocalCommands | Self::Network | Self::MediaControls
+            Self::OpenAppLinks
+                | Self::RunLocalCommands
+                | Self::Network
+                | Self::MediaControls
+                | Self::State
+                | Self::SpotifyAccount
         )
     }
 }

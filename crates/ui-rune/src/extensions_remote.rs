@@ -19,12 +19,12 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ansa_extensions::{
-    CatalogEntry, CatalogPackage, ExtensionResult, GithubLoad, MAX_CATALOG_BYTES,
-    MAX_CATALOG_PACKAGE_BYTES, RemoteLoad, SpotifyAuthTokens, SpotifySearch, catalog_base_url,
-    catalog_package_url, extension_catalog_url, github_api_url, github_empty_notice,
-    parse_catalog_package, parse_extension_catalog, parse_github_response,
-    parse_spotify_auth_tokens, parse_spotify_profile, parse_spotify_search, parse_spotify_token,
-    spotify_authorize_url, spotify_login_client_id, spotify_login_redirect_uri, spotify_search_url,
+    CatalogEntry, CatalogPackage, ExtensionResult, MAX_CATALOG_BYTES, MAX_CATALOG_PACKAGE_BYTES,
+    MAX_PLUGIN_WASM_BYTES, PluginAuth, PluginRemoteRequest, RemoteLoad, SpotifyAuthTokens,
+    catalog_base_url, catalog_package_url, catalog_wasm_url, extension_catalog_url,
+    parse_catalog_package, parse_extension_catalog, parse_spotify_auth_tokens,
+    parse_spotify_profile, parse_spotify_token, run_plugin_operation, spotify_authorize_url,
+    spotify_login_client_id, spotify_login_redirect_uri, validate_wasm_bytes, verify_wasm_bytes,
 };
 use ansa_vault::{Vault, VaultError};
 use base64::Engine as _;
@@ -33,7 +33,6 @@ use sha2::{Digest, Sha256};
 use zed_reqwest::blocking::{Client, Response};
 
 const MAX_GITHUB_BODY_BYTES: usize = 4 * 1024 * 1024;
-const MAX_SPOTIFY_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOKEN_BODY_BYTES: usize = 64 * 1024;
 const TOKEN_CACHE_TTL: Duration = Duration::from_secs(3000);
 const GITHUB_TOKEN_CACHE_TTL: Duration = Duration::from_secs(300);
@@ -84,6 +83,19 @@ fn read_bounded(mut response: Response, limit: usize) -> Result<String, String> 
         return Err("The server response was too large and was ignored.".to_owned());
     }
     String::from_utf8(bytes).map_err(|_| "The server returned an unreadable response.".to_owned())
+}
+
+fn read_bounded_bytes(mut response: Response, limit: usize) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    response
+        .by_ref()
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read the response: {error}"))?;
+    if bytes.len() > limit {
+        return Err("The server response was too large and was ignored.".to_owned());
+    }
+    Ok(bytes)
 }
 
 fn friendly_error(context: &str, error: &zed_reqwest::Error) -> String {
@@ -749,68 +761,6 @@ fn valid_token(token: &str) -> bool {
     !token.is_empty() && token.len() <= 1024 && token.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
-fn fetch_github(load: &GithubLoad) -> RemoteOutcome {
-    let url = match github_api_url(load) {
-        Ok(url) => url,
-        Err(message) => return failed(message),
-    };
-    let token = github_token();
-    if load.needs_token() && token.is_none() {
-        return failed(
-            "GitHub token required. Set ANSA_GITHUB_TOKEN, or install GitHub CLI and run `gh auth login`, then try again.",
-        );
-    }
-    let client = match client() {
-        Ok(client) => client,
-        Err(message) => return failed(message),
-    };
-    let mut request = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
-    if let Some(token) = &token {
-        request = request.bearer_auth(token);
-    }
-    let response = match request.send() {
-        Ok(response) => response,
-        Err(error) => return failed(friendly_error("Could not reach GitHub", &error)),
-    };
-    let status = response.status();
-    let body = match read_bounded(response, MAX_GITHUB_BODY_BYTES) {
-        Ok(body) => body,
-        Err(message) => return failed(format!("GitHub: {message}")),
-    };
-    if !status.is_success() {
-        let base = match parse_github_response(load, &body) {
-            Err(message) => message,
-            Ok(_) => format!("GitHub API returned HTTP {}", status.as_u16()),
-        };
-        let guidance = if load.needs_token() && matches!(status.as_u16(), 401 | 403 | 404) {
-            " Check ANSA_GITHUB_TOKEN or `gh auth status`."
-        } else if status.as_u16() == 403 {
-            " GitHub may be rate-limiting unauthenticated searches; try again later or set ANSA_GITHUB_TOKEN."
-        } else {
-            ""
-        };
-        return failed(format!("{base}{guidance}"));
-    }
-    match parse_github_response(load, &body) {
-        Ok(results) => {
-            let notice = if results.is_empty() {
-                Some(github_empty_notice(load))
-            } else {
-                None
-            };
-            RemoteOutcome::Loaded {
-                load: RemoteLoad::Github(load.clone()),
-                results,
-                notice,
-            }
-        }
-        Err(message) => failed(message),
-    }
-}
-
 struct SpotifyCredentials {
     client_id: String,
     client_secret: String,
@@ -904,69 +854,106 @@ fn spotify_access_token(
     )
 }
 
-fn fetch_spotify(search: &SpotifySearch, data_dir: &Path) -> RemoteOutcome {
-    if search.query().trim().is_empty() {
-        return failed("Type a search term for Spotify first.");
+fn parse_plugin_remote_response(
+    data_dir: &Path,
+    load: &PluginRemoteRequest,
+    status: u16,
+    body: &str,
+    error: Option<&str>,
+) -> RemoteOutcome {
+    let request = serde_json::json!({
+        "operation": "remote_parse",
+        "extension_id": load.extension_id,
+        "query": load.query,
+        "remote": {
+            "kind": load.kind,
+            "query": load.query,
+        },
+        "response": {
+            "status": status,
+            "body": body,
+            "error": error,
+        },
+    });
+    match run_plugin_operation(data_dir, &load.extension_id, &request.to_string()) {
+        Ok(output) => RemoteOutcome::Loaded {
+            load: RemoteLoad::Plugin(load.clone()),
+            results: output.results,
+            notice: output.notice,
+        },
+        Err(message) => failed(message),
     }
+}
+
+fn fetch_plugin_remote(load: &PluginRemoteRequest, data_dir: &Path) -> RemoteOutcome {
     let client = match client() {
         Ok(client) => client,
         Err(message) => return failed(message),
     };
-    let url = spotify_search_url(search);
-    let mut last_error = String::new();
+    let mut last_status = 0u16;
+    let mut last_body = String::new();
+    let mut last_error: Option<String> = None;
     for attempt in 0..2 {
-        let (token, source) = match spotify_access_token(&client, data_dir, attempt > 0) {
-            Ok(token) => token,
-            Err(message) => return failed(message),
-        };
-        let response = match client
-            .get(&url)
-            .header("Accept", "application/json")
-            .bearer_auth(&token)
-            .send()
-        {
-            Ok(response) => response,
-            Err(error) => return failed(friendly_error("Could not reach Spotify", &error)),
-        };
-        let status = response.status();
-        let body = match read_bounded(response, MAX_SPOTIFY_BODY_BYTES) {
-            Ok(body) => body,
-            Err(message) => return failed(format!("Spotify: {message}")),
-        };
-        if status.as_u16() == 401 && attempt == 0 {
-            if source == SpotifyTokenSource::Client {
-                clear_spotify_token();
+        let mut request = client.get(&load.url).header(
+            "Accept",
+            load.accept.as_deref().unwrap_or("application/json"),
+        );
+        match load.auth {
+            PluginAuth::None => {}
+            PluginAuth::GithubToken => {
+                if let Some(token) = github_token() {
+                    request = request.bearer_auth(token);
+                }
             }
-            last_error = "Spotify rejected the access token.".to_owned();
+            PluginAuth::SpotifyToken => {
+                match spotify_access_token(&client, data_dir, attempt > 0) {
+                    Ok((token, _source)) => request = request.bearer_auth(&token),
+                    Err(message) => {
+                        return parse_plugin_remote_response(data_dir, load, 0, "", Some(&message));
+                    }
+                }
+            }
+        }
+        let response = match request.send() {
+            Ok(response) => response,
+            Err(error) => {
+                let message = friendly_error("Could not complete the extension request", &error);
+                return parse_plugin_remote_response(data_dir, load, 0, "", Some(&message));
+            }
+        };
+        last_status = response.status().as_u16();
+        last_body = match read_bounded(response, MAX_GITHUB_BODY_BYTES) {
+            Ok(body) => body,
+            Err(message) => {
+                return parse_plugin_remote_response(
+                    data_dir,
+                    load,
+                    last_status,
+                    "",
+                    Some(&message),
+                );
+            }
+        };
+        last_error = None;
+        if last_status == 401 && attempt == 0 && load.auth == PluginAuth::SpotifyToken {
+            clear_spotify_token();
             continue;
         }
-        if !status.is_success() {
-            let message = parse_spotify_search(search, &body)
-                .err()
-                .unwrap_or_else(|| format!("Spotify API returned HTTP {}", status.as_u16()));
-            return failed(message);
-        }
-        return match parse_spotify_search(search, &body) {
-            Ok((results, notice)) => RemoteOutcome::Loaded {
-                load: RemoteLoad::Spotify(search.clone()),
-                results,
-                notice,
-            },
-            Err(message) => failed(message),
-        };
+        break;
     }
-    failed(if last_error.is_empty() {
-        "Spotify search failed.".to_owned()
-    } else {
-        last_error
-    })
+    parse_plugin_remote_response(
+        data_dir,
+        load,
+        last_status,
+        &last_body,
+        last_error.as_deref(),
+    )
 }
 
 /// Performs one remote load synchronously on the calling worker thread.
 pub(crate) fn fetch_remote(load: &RemoteLoad, data_dir: &Path) -> RemoteOutcome {
     match load {
-        RemoteLoad::Github(load) => fetch_github(load),
-        RemoteLoad::Spotify(search) => fetch_spotify(search, data_dir),
+        RemoteLoad::Plugin(load) => fetch_plugin_remote(load, data_dir),
     }
 }
 
@@ -1027,12 +1014,12 @@ pub(crate) fn fetch_extension_catalog() -> CatalogLoadOutcome {
     }
 }
 
-/// Downloads one package folder manifest, validates it against the catalog
-/// entry and returns the parsed package plus the exact JSON to install.
+/// Downloads one package folder manifest and its pinned WASM artifact,
+/// validating both against the catalog entry.
 pub(crate) fn download_catalog_package(
     base_url: &str,
     entry: &CatalogEntry,
-) -> Result<(CatalogPackage, String), String> {
+) -> Result<(CatalogPackage, String, Vec<u8>), String> {
     let url = catalog_package_url(base_url, entry)?;
     let client = client()?;
     let response = client
@@ -1052,7 +1039,25 @@ pub(crate) fn download_catalog_package(
     }
     let package = parse_catalog_package(&body)?;
     package.matches_entry(entry)?;
-    Ok((package, body))
+    let wasm_url = catalog_wasm_url(base_url, entry, &package)?;
+    let response = client
+        .get(&wasm_url)
+        .header("Accept", "application/wasm")
+        .send()
+        .map_err(|error| friendly_error("Could not reach the extension plugin", &error))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!(
+            "Plugin binary for “{}” returned HTTP {}.",
+            entry.name,
+            status.as_u16()
+        ));
+    }
+    let wasm_bytes = read_bounded_bytes(response, MAX_PLUGIN_WASM_BYTES)
+        .map_err(|message| format!("Plugin binary: {message}"))?;
+    verify_wasm_bytes(&wasm_bytes, &package.wasm.sha256)?;
+    validate_wasm_bytes(&wasm_bytes)?;
+    Ok((package, body, wasm_bytes))
 }
 
 #[cfg(test)]

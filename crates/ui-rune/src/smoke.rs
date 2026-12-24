@@ -11,7 +11,12 @@ pub(crate) fn startup_marker() {
     println!("{STARTUP_MARKER}");
 }
 
-const SMOKE_COLOR_PACKAGE: &str = r#"{
+const SMOKE_WASM: &[u8] = include_bytes!("../tests/fixtures/smoke.wasm");
+
+fn smoke_color_package() -> String {
+    let sha = ansa_extensions::sha256_hex(SMOKE_WASM);
+    format!(
+        r#"{{
     "schema_version": 1,
     "id": "color",
     "name": "Color Picker",
@@ -21,12 +26,18 @@ const SMOKE_COLOR_PACKAGE: &str = r#"{
     "icon": "palette",
     "keywords": ["color", "colour", "colors", "hex", "palette"],
     "placeholder": "Enter a color like #ff6600",
-    "runtime": "color",
-    "permissions": ["clipboard"],
-    "commands": [{ "title": "Convert colors", "subtitle": "HEX, RGB, HSL and CSS names" }]
-}"#;
+    "runtime": "wasm",
+    "wasm": {{ "entry": "smoke.wasm", "sha256": "{sha}" }},
+    "permissions": ["clipboard", "state"],
+    "commands": [{{ "title": "Convert colors", "subtitle": "HEX, RGB, HSL and CSS names" }}]
+}}"#
+    )
+}
 
-const SMOKE_SPOTIFY_PACKAGE: &str = r#"{
+fn smoke_spotify_package() -> String {
+    let sha = ansa_extensions::sha256_hex(SMOKE_WASM);
+    format!(
+        r#"{{
     "schema_version": 1,
     "id": "spotify",
     "name": "Spotify",
@@ -36,10 +47,14 @@ const SMOKE_SPOTIFY_PACKAGE: &str = r#"{
     "icon": "play",
     "keywords": ["spotify"],
     "placeholder": "Search Spotify",
-    "runtime": "spotify",
-    "permissions": ["open_links", "open_app_links", "network", "media_controls"],
-    "commands": [{ "title": "Account login", "subtitle": "Log in with Spotify" }]
-}"#;
+    "runtime": "wasm",
+    "wasm": {{ "entry": "smoke.wasm", "sha256": "{sha}" }},
+    "permissions": ["open_links", "open_app_links", "network", "media_controls", "spotify_account"],
+    "allowed_hosts": ["api.spotify.com"],
+    "commands": [{{ "title": "Account login", "subtitle": "Log in with Spotify" }}]
+}}"#
+    )
+}
 
 /// Runs deterministic in-process checks against the real launcher state.
 pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
@@ -63,10 +78,10 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
     let initially_empty = s.extensions.extensions().is_empty();
     let installed = s
         .extensions
-        .install_catalog_package(SMOKE_COLOR_PACKAGE)
+        .install_catalog_package(&smoke_color_package(), SMOKE_WASM)
         .is_ok()
         && s.extensions
-            .install_catalog_package(SMOKE_SPOTIFY_PACKAGE)
+            .install_catalog_package(&smoke_spotify_package(), SMOKE_WASM)
             .is_ok();
     s.rebuild_feature_providers();
     s.resync_search();

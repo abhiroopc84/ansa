@@ -50,16 +50,17 @@ tests in this repository show.
     becomes a claim rather than an adapter.
 12. **macOS and Linux native acceptance.** Lifecycle, focus, clipboard, vault and
     window paths on real hardware, one distribution format per platform.
-13. **Extension or command plugins.** `0.1` ships a declarative extension host
-    with an in-app store that installs official Color Picker, Spotify, GitHub
-    and Homebrew packages on demand from
+13. **Extension or command plugins.** `0.1` ships a sandboxed WebAssembly
+    plugin runtime and an in-app store that installs official Color Picker,
+    Spotify, GitHub and Homebrew code packages on demand from
     [useansa/extensions](https://github.com/useansa/extensions), plus
     user-installed JSON manifests limited to HTTPS-open and copy actions. Each
-    official extension is its own folder in that repository. Spotify includes
+    official extension is its own folder with Rust source, a SHA-256-pinned
+    `extension.wasm`, and no imports in the `wasmi` sandbox. Spotify includes
     first-party Authorization Code + PKCE login with vault-sealed tokens.
-    Third-party executable plugins, background refresh, third-party OAuth and
-    Raycast compatibility remain unplanned until a separately reviewed sandbox
-    model exists; see [docs/extensions.md](docs/extensions.md).
+    Third-party catalog hosting, background refresh, third-party OAuth and
+    Raycast compatibility remain unplanned until a separately reviewed
+    publishing/sandbox model exists; see [docs/extensions.md](docs/extensions.md).
 14. **MCP / agent surfaces — initial opt-in slice landed.** AI providers,
     sealed chat history, Quick AI, AI Chat, web search, MCP servers with an
     explicit trust model and Quick Actions are implemented behind off-by-default

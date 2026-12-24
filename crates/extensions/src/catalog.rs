@@ -33,24 +33,18 @@ pub const MAX_CATALOG_PACKAGE_BYTES: usize = 32 * 1024;
 /// Maximum entries in the catalog index.
 pub const MAX_CATALOG_ENTRIES: usize = 64;
 
-/// Reviewed first-party host runtime selected by a catalog package.
+/// Catalog packages are executable WebAssembly plugins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionRuntime {
-    Color,
-    Spotify,
-    GitHub,
-    Brew,
+    Wasm,
 }
 
 impl ExtensionRuntime {
     pub fn parse(value: &str) -> Result<Self, String> {
         match value {
-            "color" => Ok(Self::Color),
-            "spotify" => Ok(Self::Spotify),
-            "github" => Ok(Self::GitHub),
-            "brew" => Ok(Self::Brew),
+            "wasm" => Ok(Self::Wasm),
             other => Err(format!(
-                "runtime “{}” is not supported by this version of ansa",
+                "runtime “{}” is not supported by this version of ansa; catalog packages must use \"wasm\"",
                 crate::truncate_chars(other, 32)
             )),
         }
@@ -58,21 +52,20 @@ impl ExtensionRuntime {
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Color => "color",
-            Self::Spotify => "spotify",
-            Self::GitHub => "github",
-            Self::Brew => "brew",
+            Self::Wasm => "wasm",
         }
     }
 
     pub fn kind(self) -> ExtensionKind {
-        match self {
-            Self::Color => ExtensionKind::Color,
-            Self::Spotify => ExtensionKind::Spotify,
-            Self::GitHub => ExtensionKind::GitHub,
-            Self::Brew => ExtensionKind::Brew,
-        }
+        ExtensionKind::Wasm
     }
+}
+
+/// SHA-256-pinned WebAssembly artifact inside the extension folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogWasm {
+    pub entry: String,
+    pub sha256: String,
 }
 
 /// One extension entry in the remote catalog index.
@@ -107,7 +100,9 @@ pub struct CatalogPackage {
     pub keywords: Vec<String>,
     pub placeholder: String,
     pub runtime: ExtensionRuntime,
+    pub wasm: CatalogWasm,
     pub permissions: Vec<ExtensionPermission>,
+    pub allowed_hosts: Vec<String>,
     pub commands: Vec<CommandSummary>,
 }
 
@@ -160,9 +155,19 @@ struct CatalogPackageFile {
     keywords: Vec<String>,
     placeholder: String,
     runtime: String,
+    wasm: CatalogWasmFile,
     #[serde(default)]
     permissions: Vec<String>,
+    #[serde(default)]
+    allowed_hosts: Vec<String>,
     commands: Vec<CatalogCommandFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CatalogWasmFile {
+    entry: String,
+    sha256: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -292,11 +297,44 @@ fn parse_permission(value: &str) -> Result<ExtensionPermission, String> {
         "run_local_commands" => Ok(ExtensionPermission::RunLocalCommands),
         "network" => Ok(ExtensionPermission::Network),
         "media_controls" => Ok(ExtensionPermission::MediaControls),
+        "state" => Ok(ExtensionPermission::State),
+        "spotify_account" => Ok(ExtensionPermission::SpotifyAccount),
         other => Err(format!(
             "unknown permission “{}”",
             crate::truncate_chars(other, 32)
         )),
     }
+}
+
+fn valid_wasm_entry(value: &str) -> bool {
+    if value.len() < 6 || value.len() > 64 || !value.ends_with(".wasm") || value.starts_with('.') {
+        return false;
+    }
+    value.bytes().all(|byte| {
+        byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'_' | b'-')
+    })
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+}
+
+fn valid_allowed_host(value: &str) -> bool {
+    if value.is_empty() || value.len() > 253 || value.contains(' ') || value.ends_with('.') {
+        return false;
+    }
+    value.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    })
 }
 
 /// Parses and validates the remote catalog index.
@@ -399,6 +437,15 @@ pub fn parse_catalog_package(body: &str) -> Result<CatalogPackage, String> {
         }
     }
     let runtime = ExtensionRuntime::parse(&file.runtime)?;
+    if !valid_wasm_entry(&file.wasm.entry) {
+        return Err(
+            "wasm.entry must be a single lowercase .wasm file name in the extension folder."
+                .to_owned(),
+        );
+    }
+    if !valid_sha256(&file.wasm.sha256) {
+        return Err("wasm.sha256 must be a 64-character lowercase hex digest.".to_owned());
+    }
     let mut permissions = Vec::with_capacity(file.permissions.len());
     for value in &file.permissions {
         let permission = parse_permission(value)?;
@@ -406,6 +453,28 @@ pub fn parse_catalog_package(body: &str) -> Result<CatalogPackage, String> {
             return Err(format!("permission “{value}” is repeated."));
         }
         permissions.push(permission);
+    }
+    if file.allowed_hosts.len() > 16 {
+        return Err("allowed_hosts allows at most 16 entries.".to_owned());
+    }
+    let mut allowed_hosts = std::collections::BTreeSet::new();
+    for host in &file.allowed_hosts {
+        if !valid_allowed_host(host) {
+            return Err(format!(
+                "allowed host “{}” is invalid.",
+                crate::truncate_chars(host, 64)
+            ));
+        }
+        if !allowed_hosts.insert(host.clone()) {
+            return Err(format!("allowed host “{host}” is repeated."));
+        }
+    }
+    let has_network = permissions.contains(&ExtensionPermission::Network);
+    if has_network && file.allowed_hosts.is_empty() {
+        return Err("network permission requires at least one allowed_hosts entry.".to_owned());
+    }
+    if !has_network && !file.allowed_hosts.is_empty() {
+        return Err("allowed_hosts requires the network permission.".to_owned());
     }
     if file.commands.is_empty() || file.commands.len() > MAX_COMMANDS {
         return Err(format!(
@@ -432,12 +501,49 @@ pub fn parse_catalog_package(body: &str) -> Result<CatalogPackage, String> {
         keywords: file.keywords,
         placeholder: file.placeholder,
         runtime,
+        wasm: CatalogWasm {
+            entry: file.wasm.entry,
+            sha256: file.wasm.sha256,
+        },
         permissions,
+        allowed_hosts: file.allowed_hosts,
         commands,
     })
 }
 
-/// Path of an installed catalog package inside `<data_dir>/extensions/catalog`.
+/// Resolves the pinned WASM artifact URL inside the same extension folder.
+pub fn catalog_wasm_url(
+    base_url: &str,
+    entry: &CatalogEntry,
+    package: &CatalogPackage,
+) -> Result<String, String> {
+    if !valid_catalog_path(&entry.path) {
+        return Err(format!(
+            "catalog entry “{}” has an invalid extension folder path.",
+            entry.id
+        ));
+    }
+    if !valid_wasm_entry(&package.wasm.entry) {
+        return Err("package wasm.entry is invalid.".to_owned());
+    }
+    let folder = entry
+        .path
+        .split_once('/')
+        .map(|(folder, _)| folder)
+        .ok_or_else(|| "catalog entry has no extension folder.".to_owned())?;
+    let base = base_url.trim_end_matches('/');
+    let base_with_slash = format!("{base}/");
+    if !valid_catalog_url(&base_with_slash) {
+        return Err("extension catalog base URL is invalid.".to_owned());
+    }
+    let url = format!("{base_with_slash}{folder}/{}", package.wasm.entry);
+    if url.len() > 512 || !valid_catalog_url(&url) {
+        return Err("resolved extension plugin URL is invalid.".to_owned());
+    }
+    Ok(url)
+}
+
+/// Path of an installed catalog package manifest inside `<data_dir>/extensions/catalog`.
 pub fn catalog_package_path(data_dir: &std::path::Path, id: &str) -> Result<PathBuf, String> {
     if !is_slug(id, MAX_ID_CHARS) {
         return Err("extension id is invalid.".to_owned());
@@ -446,6 +552,17 @@ pub fn catalog_package_path(data_dir: &std::path::Path, id: &str) -> Result<Path
         .join(crate::EXTENSIONS_DIR)
         .join(CATALOG_DIR)
         .join(format!("{id}.json")))
+}
+
+/// Path of the installed WebAssembly artifact stored beside the manifest.
+pub fn catalog_wasm_path(data_dir: &std::path::Path, id: &str) -> Result<PathBuf, String> {
+    if !is_slug(id, MAX_ID_CHARS) {
+        return Err("extension id is invalid.".to_owned());
+    }
+    Ok(data_dir
+        .join(crate::EXTENSIONS_DIR)
+        .join(CATALOG_DIR)
+        .join(format!("{id}.wasm")))
 }
 
 #[cfg(test)]
@@ -460,7 +577,7 @@ mod tests {
             "version": "2.0.0",
             "description": "Convert colors.",
             "icon": "palette",
-            "runtime": "color",
+            "runtime": "wasm",
             "path": "color-picker/extension.json"
         }]
     }"#;
@@ -475,8 +592,9 @@ mod tests {
         "icon": "palette",
         "keywords": ["color", "palette"],
         "placeholder": "Enter a color",
-        "runtime": "color",
-        "permissions": ["clipboard"],
+        "runtime": "wasm",
+        "wasm": { "entry": "extension.wasm", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+        "permissions": ["clipboard", "state"],
         "commands": [{ "title": "Convert colors", "subtitle": "HEX, RGB" }]
     }"#;
 
@@ -484,11 +602,12 @@ mod tests {
     fn parses_catalog_index_and_packages() {
         let catalog = parse_extension_catalog(INDEX).unwrap();
         assert_eq!(catalog.extensions.len(), 1);
-        assert_eq!(catalog.extensions[0].runtime, ExtensionRuntime::Color);
+        assert_eq!(catalog.extensions[0].runtime, ExtensionRuntime::Wasm);
         assert_eq!(catalog.extensions[0].path, "color-picker/extension.json");
         let package = parse_catalog_package(PACKAGE).unwrap();
         assert_eq!(package.id, "color");
-        assert_eq!(package.runtime.kind(), ExtensionKind::Color);
+        assert_eq!(package.runtime.kind(), ExtensionKind::Wasm);
+        assert_eq!(package.wasm.entry, "extension.wasm");
         package.matches_entry(&catalog.extensions[0]).unwrap();
         let base = catalog_base_url(EXTENSION_CATALOG_URL).unwrap();
         assert_eq!(
@@ -516,17 +635,33 @@ mod tests {
             )
             .is_err()
         );
-        assert!(parse_extension_catalog(&INDEX.replace("\"color\"", "\"unknown\"")).is_err());
+        assert!(
+            parse_extension_catalog(
+                &INDEX.replace("\"runtime\": \"wasm\"", "\"runtime\": \"unknown\"")
+            )
+            .is_err()
+        );
         assert!(parse_catalog_package(&PACKAGE.replace("\"clipboard\"", "\"shell\"")).is_err());
         assert!(
             parse_catalog_package(
-                &PACKAGE.replace("\"runtime\": \"color\"", "\"runtime\": \"script\"")
+                &PACKAGE.replace("\"runtime\": \"wasm\"", "\"runtime\": \"script\"")
             )
             .is_err()
         );
         assert!(
             parse_catalog_package(&PACKAGE.replace("\"id\": \"color\"", "\"id\": \"manage\""))
                 .is_err()
+        );
+        assert!(
+            parse_catalog_package(&PACKAGE.replace("extension.wasm", "../escape.wasm")).is_err()
+        );
+        assert!(parse_catalog_package(&PACKAGE.replace(&"a".repeat(64), &"A".repeat(64))).is_err());
+        assert!(
+            parse_catalog_package(&PACKAGE.replace(
+                "\"permissions\": [\"clipboard\", \"state\"]",
+                "\"permissions\": [\"network\"]"
+            ))
+            .is_err()
         );
         assert!(catalog_base_url("http://example.com/index.json").is_err());
         assert!(

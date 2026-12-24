@@ -117,6 +117,7 @@ pub(crate) fn feature_prefix(query: &str) -> Option<(FeatureKind, &str)> {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub(crate) enum FeatureMode {
     Clipboard(ClipboardMode),

@@ -19,13 +19,11 @@
 
 #![forbid(unsafe_code)]
 
-mod brew;
+mod brew_discovery;
 mod catalog;
-mod color;
-mod github;
 mod manifest;
-mod named;
-mod spotify;
+mod plugin;
+mod spotify_auth;
 mod templates;
 
 use std::collections::BTreeMap;
@@ -34,19 +32,16 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use ansa_domain::{Command, CommandId, CommandKind};
+use plugin::parse_plugin_output;
 use serde::{Deserialize, Serialize};
 
-pub use brew::{discover_brew, parse_installed, parse_outdated, parse_search};
+pub use brew_discovery::discover_brew;
 pub use catalog::{
-    CATALOG_DIR, CatalogEntry, CatalogPackage, EXTENSION_CATALOG_URL, EXTENSION_CATALOG_URL_ENV,
-    ExtensionCatalog, ExtensionRuntime, MAX_CATALOG_BYTES, MAX_CATALOG_ENTRIES,
-    MAX_CATALOG_PACKAGE_BYTES, catalog_base_url, catalog_package_path, catalog_package_url,
-    extension_catalog_url, parse_catalog_package, parse_extension_catalog,
-};
-pub use color::{Hsl, Hsv, Rgb, parse_color};
-pub use github::{
-    empty_notice as github_empty_notice, github_api_url, parse_github_response,
-    remote_plan as github_remote_plan,
+    CATALOG_DIR, CatalogEntry, CatalogPackage, CatalogWasm, EXTENSION_CATALOG_URL,
+    EXTENSION_CATALOG_URL_ENV, ExtensionCatalog, ExtensionRuntime, MAX_CATALOG_BYTES,
+    MAX_CATALOG_ENTRIES, MAX_CATALOG_PACKAGE_BYTES, catalog_base_url, catalog_package_path,
+    catalog_package_url, catalog_wasm_path, catalog_wasm_url, extension_catalog_url,
+    parse_catalog_package, parse_extension_catalog,
 };
 pub use manifest::{
     CommandSummary, ExtensionManifest, ExtensionPermission, MAX_AUTHOR_CHARS, MAX_COMMANDS,
@@ -54,13 +49,17 @@ pub use manifest::{
     MAX_NAME_CHARS, MAX_SUBTITLE_CHARS, MAX_TITLE_CHARS, MAX_URL_TEMPLATE_CHARS, MAX_VERSION_CHARS,
     ManifestAction, ManifestCommand, RESERVED_IDS,
 };
-pub use spotify::{
+pub use plugin::{
+    MAX_PLUGIN_FUEL, MAX_PLUGIN_INPUT_BYTES, MAX_PLUGIN_MEMORY_BYTES, MAX_PLUGIN_OUTPUT_BYTES,
+    MAX_PLUGIN_WASM_BYTES, PluginAuth, PluginRemoteRequest, PluginRuntime, sha256_hex,
+    validate_wasm_bytes, verify_wasm_bytes,
+};
+pub use spotify_auth::{
     DEFAULT_SPOTIFY_REDIRECT_URI, SPOTIFY_LOGIN_SCOPES, SpotifyAuthTokens,
     credentials_available as spotify_credentials_available,
     login_client_id as spotify_login_client_id, login_configured as spotify_login_configured,
     login_redirect_uri as spotify_login_redirect_uri, parse_spotify_auth_tokens,
-    parse_spotify_profile, parse_spotify_search, parse_spotify_token,
-    remote_plan as spotify_remote_plan, spotify_authorize_url, spotify_search_url,
+    parse_spotify_profile, parse_spotify_token, spotify_authorize_url,
 };
 pub use templates::{MAX_QUERY_CHARS, percent_encode, truncate_chars};
 
@@ -85,13 +84,12 @@ pub const EXTENSIONS_DIR: &str = "extensions";
 /// State file name inside the extensions directory.
 pub const EXTENSION_STATE_FILE: &str = "state.json";
 
-/// Built-in or user-installed implementation family.
+/// Implementation family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionKind {
-    Color,
-    Spotify,
-    GitHub,
-    Brew,
+    /// WebAssembly plugin installed from the official catalog.
+    Wasm,
+    /// User-supplied declarative JSON manifest.
     Declarative,
 }
 
@@ -120,6 +118,9 @@ pub struct InstalledExtension {
     pub enabled: bool,
     pub permissions: Vec<ExtensionPermission>,
     pub commands: Vec<CommandSummary>,
+    pub(crate) plugin_path: Option<PathBuf>,
+    pub(crate) plugin_sha256: Option<String>,
+    pub(crate) allowed_hosts: Vec<String>,
     manifest: Option<ExtensionManifest>,
 }
 
@@ -129,6 +130,10 @@ impl InstalledExtension {
     /// the installed package.
     pub fn is_builtin(&self) -> bool {
         matches!(self.source, ExtensionSource::Catalog(_))
+    }
+
+    pub fn is_wasm_plugin(&self) -> bool {
+        self.kind == ExtensionKind::Wasm
     }
 
     /// True for an official catalog extension.
@@ -166,125 +171,23 @@ pub enum RunOutcome {
     Search,
 }
 
-/// GitHub API work that the desktop shell performs off the UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GithubLoad {
-    SearchRepositories(String),
-    SearchIssues(String),
-    SearchPullRequests(String),
-    SearchUsers(String),
-    SearchCode(String),
-    MyPullRequests,
-    MyIssues,
-    Notifications,
-    MyRepositories,
-}
-
-impl GithubLoad {
-    pub fn label(&self) -> String {
-        match self {
-            Self::SearchRepositories(query) => format!("repositories matching “{query}”"),
-            Self::SearchIssues(query) => format!("issues matching “{query}”"),
-            Self::SearchPullRequests(query) => format!("pull requests matching “{query}”"),
-            Self::SearchUsers(query) => format!("users matching “{query}”"),
-            Self::SearchCode(query) => format!("code matching “{query}”"),
-            Self::MyPullRequests => "your pull requests".to_owned(),
-            Self::MyIssues => "your issues".to_owned(),
-            Self::Notifications => "notifications".to_owned(),
-            Self::MyRepositories => "your repositories".to_owned(),
-        }
-    }
-
-    pub fn needs_token(&self) -> bool {
-        matches!(
-            self,
-            Self::SearchCode(_)
-                | Self::MyPullRequests
-                | Self::MyIssues
-                | Self::Notifications
-                | Self::MyRepositories
-        )
-    }
-}
-
-/// Spotify catalog search categories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SpotifyCategory {
-    All,
-    Tracks,
-    Albums,
-    Artists,
-    Playlists,
-}
-
-impl SpotifyCategory {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "Spotify",
-            Self::Tracks => "tracks",
-            Self::Albums => "albums",
-            Self::Artists => "artists",
-            Self::Playlists => "playlists",
-        }
-    }
-}
-
-/// Spotify Web API search work performed off the UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpotifySearch {
-    All(String),
-    Tracks(String),
-    Albums(String),
-    Artists(String),
-    Playlists(String),
-}
-
-impl SpotifySearch {
-    pub fn query(&self) -> &str {
-        match self {
-            Self::All(query)
-            | Self::Tracks(query)
-            | Self::Albums(query)
-            | Self::Artists(query)
-            | Self::Playlists(query) => query,
-        }
-    }
-
-    pub fn category(&self) -> SpotifyCategory {
-        match self {
-            Self::All(_) => SpotifyCategory::All,
-            Self::Tracks(_) => SpotifyCategory::Tracks,
-            Self::Albums(_) => SpotifyCategory::Albums,
-            Self::Artists(_) => SpotifyCategory::Artists,
-            Self::Playlists(_) => SpotifyCategory::Playlists,
-        }
-    }
-
-    pub fn label(&self) -> String {
-        format!("Spotify {} for “{}”", self.category().label(), self.query())
-    }
-}
-
-/// Remote catalog work that the shell resolves asynchronously.
+/// Remote host-mediated HTTP request produced by a plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteLoad {
-    Github(GithubLoad),
-    Spotify(SpotifySearch),
+    Plugin(PluginRemoteRequest),
 }
 
 impl RemoteLoad {
     pub fn label(&self) -> String {
         match self {
-            Self::Github(load) => format!("GitHub: {}", load.label()),
-            Self::Spotify(search) => search.label(),
+            Self::Plugin(request) => request.label(),
         }
     }
 
-    /// Built-in extension that owns this request.
-    pub fn extension_id(&self) -> &'static str {
+    /// Extension that owns this request.
+    pub fn extension_id(&self) -> &str {
         match self {
-            Self::Github(_) => "github",
-            Self::Spotify(_) => "spotify",
+            Self::Plugin(request) => &request.extension_id,
         }
     }
 }
@@ -467,6 +370,8 @@ pub struct ExtensionOutput {
     /// Hint or error shown when the list is empty, and as secondary guidance
     /// when results exist.
     pub notice: Option<String>,
+    /// Optional host-mediated remote request to run asynchronously.
+    pub remote: Option<RemoteLoad>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -507,6 +412,7 @@ pub struct ExtensionHost {
     state: ExtensionState,
     warnings: Vec<String>,
     brew_path: Option<PathBuf>,
+    plugins: PluginRuntime,
     /// Non-secret display label for an active Spotify OAuth session, or None
     /// when logged out. Tokens live in the OS credential vault owned by the
     /// shell, never in this host state.
@@ -549,7 +455,8 @@ impl ExtensionHost {
             extensions,
             state,
             warnings,
-            brew_path: brew::discover_brew(),
+            brew_path: brew_discovery::discover_brew(),
+            plugins: PluginRuntime::new(),
             spotify_session: None,
         }
     }
@@ -619,11 +526,17 @@ impl ExtensionHost {
     }
 
     /// Installs or updates one validated official package from
-    /// `useansa/extensions`. The raw JSON is parsed again before writing under
-    /// `<data_dir>/extensions/catalog/<id>.json`; a package can never contain
-    /// code or a new runtime.
-    pub fn install_catalog_package(&mut self, raw_json: &str) -> Result<CatalogPackage, String> {
+    /// `useansa/extensions`. The JSON and WebAssembly bytes are re-validated
+    /// (including the SHA-256 pin) before writing under
+    /// `<data_dir>/extensions/catalog/<id>.json` and `<id>.wasm`.
+    pub fn install_catalog_package(
+        &mut self,
+        raw_json: &str,
+        wasm_bytes: &[u8],
+    ) -> Result<CatalogPackage, String> {
         let package = parse_catalog_package(raw_json)?;
+        verify_wasm_bytes(wasm_bytes, &package.wasm.sha256)?;
+        validate_wasm_bytes(wasm_bytes)?;
         if self
             .extensions
             .iter()
@@ -635,14 +548,32 @@ impl ExtensionHost {
             ));
         }
         let path = catalog_package_path(&self.data_dir, &package.id)?;
+        let wasm_path = catalog_wasm_path(&self.data_dir, &package.id)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| {
                 format!("Could not create the extension catalog directory: {error}")
             })?;
         }
-        fs::write(&path, raw_json)
-            .map_err(|error| format!("Could not save the extension package: {error}"))?;
+        fs::write(&wasm_path, wasm_bytes)
+            .map_err(|error| format!("Could not save the plugin binary: {error}"))?;
+        if let Err(error) = fs::write(&path, raw_json) {
+            let _ = fs::remove_file(&wasm_path);
+            return Err(format!("Could not save the extension package: {error}"));
+        }
         self.reload();
+        let loaded = self
+            .extension(&package.id)
+            .is_some_and(|extension| extension.is_official() && extension.is_wasm_plugin());
+        if !loaded {
+            let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(&wasm_path);
+            self.reload();
+            return Err(format!(
+                "The package “{}” could not be loaded after installation: {}",
+                package.id,
+                self.warnings.join(" · ")
+            ));
+        }
         if self
             .extension(&package.id)
             .is_some_and(|extension| !extension.enabled)
@@ -665,10 +596,14 @@ impl ExtensionHost {
             );
         }
         let path = catalog_package_path(&self.data_dir, id)?;
-        match fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Could not remove the extension package: {error}")),
+        for target in [path, catalog_wasm_path(&self.data_dir, id)?] {
+            match fs::remove_file(&target) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(format!("Could not remove the extension package: {error}"));
+                }
+            }
         }
         self.reload();
         let previous = self.state.enabled.remove(id);
@@ -800,29 +735,116 @@ impl ExtensionHost {
         let bounded: String = input.chars().take(MAX_QUERY_CHARS).collect();
         let query = bounded.trim();
         let output = match extension.kind {
-            ExtensionKind::Color => color::query(query, &self.state.saved_colors),
-            ExtensionKind::Spotify => spotify::query(query, self.spotify_session.as_deref()),
-            ExtensionKind::GitHub => github::query(query),
-            ExtensionKind::Brew => brew::query(query, self.brew_path.as_deref()),
+            ExtensionKind::Wasm => {
+                let request = serde_json::json!({
+                    "operation": "query",
+                    "extension_id": extension.id,
+                    "query": query,
+                    "context": self.plugin_context(),
+                })
+                .to_string();
+                let raw = self.call_plugin(extension, &request)?;
+                let output =
+                    parse_plugin_output(&raw, extension, query, self.brew_path.as_deref())?;
+                if let Some(RemoteLoad::Plugin(remote)) = &output.remote
+                    && remote.extension_id != extension.id
+                {
+                    return Err(
+                        "plugin returned a remote request for another extension.".to_owned()
+                    );
+                }
+                output
+            }
             ExtensionKind::Declarative => query_declarative(extension, query),
         };
         Ok(bound_output(output))
     }
 
-    /// Decides whether typing `query` inside an extension should schedule an
-    /// automatic remote API search. Only first-party built-ins with API
-    /// support participate. Spotify works with a stored login or with client
-    /// credentials in the environment.
-    pub fn plan_remote_search(&self, extension_id: &str, query: &str) -> Option<RemoteLoad> {
-        let bounded: String = query.chars().take(MAX_QUERY_CHARS).collect();
-        let query = bounded.trim();
-        match extension_id {
-            "github" => github::remote_plan(query).map(RemoteLoad::Github),
-            "spotify" if self.spotify_session.is_some() || spotify::credentials_available() => {
-                spotify::remote_plan(query).map(RemoteLoad::Spotify)
-            }
-            _ => None,
+    fn plugin_context(&self) -> serde_json::Value {
+        let saved_colors: Vec<serde_json::Value> = self
+            .state
+            .saved_colors
+            .iter()
+            .map(|color| {
+                serde_json::json!({
+                    "hex": color.hex,
+                    "name": color.name,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "account": self.spotify_session,
+            "spotify_logged_in": self.spotify_session.is_some(),
+            "saved_colors": saved_colors,
+            "spotify_login_configured": spotify_auth::login_configured(),
+            "spotify_redirect_uri": spotify_auth::login_redirect_uri(),
+            "spotify_credentials_available": spotify_auth::credentials_available(),
+            "brew_available": self.brew_path.is_some(),
+            "platform": std::env::consts::OS,
+        })
+    }
+
+    fn call_plugin(
+        &self,
+        extension: &InstalledExtension,
+        request_json: &str,
+    ) -> Result<String, String> {
+        let path = extension
+            .plugin_path
+            .as_ref()
+            .ok_or_else(|| "extension has no plugin binary.".to_owned())?;
+        let sha256 = extension
+            .plugin_sha256
+            .as_ref()
+            .ok_or_else(|| "extension has no plugin digest.".to_owned())?;
+        let bytes = fs::read(path)
+            .map_err(|error| format!("could not read the extension plugin: {error}"))?;
+        verify_wasm_bytes(&bytes, sha256)?;
+        let key = format!("{}:{sha256}", extension.id);
+        self.plugins
+            .call(&key, &bytes, request_json)
+            .map_err(|error| format!("{} plugin failed: {error}", extension.name))
+    }
+
+    /// Runs an installed WebAssembly plugin operation (remote parse, Homebrew
+    /// output parse, etc.) and validates its response with the same permission
+    /// checks used for queries.
+    pub fn run_plugin_operation(
+        &self,
+        extension_id: &str,
+        request_json: &str,
+    ) -> Result<ExtensionOutput, String> {
+        let extension = self
+            .extension(extension_id)
+            .ok_or_else(|| format!("Extension “{extension_id}” was not found."))?;
+        if extension.kind != ExtensionKind::Wasm {
+            return Err(format!(
+                "Extension “{extension_id}” is not a WebAssembly plugin."
+            ));
         }
+        if !extension.enabled {
+            return Err(format!(
+                "{} is disabled. Enable it from Extensions first.",
+                extension.name
+            ));
+        }
+        let raw = self.call_plugin(extension, request_json)?;
+        let current_query = serde_json::from_str::<serde_json::Value>(request_json)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("query")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        let output = plugin::parse_plugin_output(
+            &raw,
+            extension,
+            &current_query,
+            self.brew_path.as_deref(),
+        )?;
+        Ok(bound_output(output))
     }
 
     /// Builds the root-search command snapshot: the Extensions manager plus
@@ -888,9 +910,23 @@ impl ExtensionHost {
     }
 }
 
+/// Runs a plugin operation for a worker thread by loading the installed
+/// profile from disk (used by remote response parsing).
+pub fn run_plugin_operation(
+    data_dir: impl AsRef<Path>,
+    extension_id: &str,
+    request_json: &str,
+) -> Result<ExtensionOutput, String> {
+    let host = ExtensionHost::load(data_dir);
+    host.run_plugin_operation(extension_id, request_json)
+}
+
 /// Bounds and sanitizes extension output before it reaches the renderer.
 fn bound_output(mut output: ExtensionOutput) -> ExtensionOutput {
     output.results.truncate(64);
+    if let Some(notice) = &mut output.notice {
+        *notice = truncate_chars(notice, 512);
+    }
     for result in &mut output.results {
         result.title = truncate_chars(&result.title, 96);
         result.subtitle = truncate_chars(&result.subtitle, 160);
@@ -923,6 +959,7 @@ fn query_declarative(extension: &InstalledExtension, input: &str) -> ExtensionOu
         return ExtensionOutput {
             results: Vec::new(),
             notice: Some("This extension has no manifest.".to_owned()),
+            remote: None,
         };
     };
     let results: Vec<ExtensionResult> = manifest
@@ -945,7 +982,11 @@ fn query_declarative(extension: &InstalledExtension, input: &str) -> ExtensionOu
     } else {
         None
     };
-    ExtensionOutput { results, notice }
+    ExtensionOutput {
+        results,
+        notice,
+        remote: None,
+    }
 }
 
 fn load_catalog_extensions(
@@ -1022,6 +1063,18 @@ fn load_catalog_extensions(
             ));
             continue;
         }
+        let wasm_path = catalog_dir.join(format!("{}.wasm", package.id));
+        let wasm_bytes = match read_catalog_wasm_file(&wasm_path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                warnings.push(format!("{name}: {error}"));
+                continue;
+            }
+        };
+        if let Err(error) = verify_wasm_bytes(&wasm_bytes, &package.wasm.sha256) {
+            warnings.push(format!("{name}: {error}"));
+            continue;
+        }
         let mut keywords = package.keywords;
         keywords.retain(|keyword| {
             if let Some(owner) = triggers.get(keyword) {
@@ -1051,9 +1104,23 @@ fn load_catalog_extensions(
             enabled: true,
             permissions: package.permissions,
             commands: package.commands,
+            plugin_path: Some(wasm_path),
+            plugin_sha256: Some(package.wasm.sha256),
+            allowed_hosts: package.allowed_hosts,
             manifest: None,
         });
     }
+}
+
+fn read_catalog_wasm_file(path: &Path) -> Result<Vec<u8>, String> {
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("could not inspect plugin binary: {error}"))?;
+    if metadata.len() > MAX_PLUGIN_WASM_BYTES as u64 {
+        return Err(format!(
+            "plugin binary is larger than {MAX_PLUGIN_WASM_BYTES} bytes and was skipped"
+        ));
+    }
+    fs::read(path).map_err(|error| format!("could not read plugin binary: {error}"))
 }
 
 fn read_catalog_package_file(path: &Path) -> Result<CatalogPackage, String> {
@@ -1217,6 +1284,9 @@ fn load_user_extensions(
                     enabled: false,
                     permissions,
                     commands: summaries,
+                    plugin_path: None,
+                    plugin_sha256: None,
+                    allowed_hosts: Vec::new(),
                     manifest: Some(manifest),
                 });
             }
@@ -1276,6 +1346,9 @@ mod tests {
     }"#;
 
     #[allow(clippy::too_many_arguments)]
+    const SMOKE_WASM: &[u8] = include_bytes!("../tests/fixtures/smoke.wasm");
+
+    #[allow(clippy::too_many_arguments)]
     fn package_json(
         id: &str,
         name: &str,
@@ -1283,10 +1356,11 @@ mod tests {
         icon: &str,
         keywords: &str,
         placeholder: &str,
-        runtime: &str,
         permissions: &str,
+        allowed_hosts: &str,
         command: &str,
     ) -> String {
+        let sha256 = sha256_hex(SMOKE_WASM);
         format!(
             r#"{{
                 "schema_version": 1,
@@ -1298,8 +1372,10 @@ mod tests {
                 "icon": "{icon}",
                 "keywords": [{keywords}],
                 "placeholder": "{placeholder}",
-                "runtime": "{runtime}",
+                "runtime": "wasm",
+                "wasm": {{ "entry": "smoke.wasm", "sha256": "{sha256}" }},
                 "permissions": [{permissions}],
+                "allowed_hosts": [{allowed_hosts}],
                 "commands": [{{ "title": "{command}", "subtitle": "Test command" }}]
             }}"#
         )
@@ -1314,8 +1390,8 @@ mod tests {
                 "palette",
                 r#""color", "colour", "colors", "hex", "palette""#,
                 "Enter a color",
-                "color",
-                r#""clipboard""#,
+                r#""clipboard", "state""#,
+                "",
                 "Convert colors",
             ),
             "spotify" => package_json(
@@ -1325,8 +1401,8 @@ mod tests {
                 "play",
                 r#""spotify""#,
                 "Search Spotify",
-                "spotify",
-                r#""open_links", "open_app_links", "network", "media_controls""#,
+                r#""open_links", "open_app_links", "network", "media_controls", "spotify_account""#,
+                r#""api.spotify.com""#,
                 "Playback controls",
             ),
             "github" => package_json(
@@ -1336,8 +1412,8 @@ mod tests {
                 "code",
                 r#""github", "gh""#,
                 "Search repositories",
-                "github",
                 r#""open_links", "network""#,
+                r#""api.github.com""#,
                 "Search",
             ),
             "brew" => package_json(
@@ -1347,8 +1423,8 @@ mod tests {
                 "terminal",
                 r#""brew", "homebrew""#,
                 "Search formulae",
-                "brew",
                 r#""open_links", "run_local_commands""#,
+                "",
                 "Search",
             ),
             other => panic!("unknown fixture package {other}"),
@@ -1357,7 +1433,8 @@ mod tests {
 
     fn install_fixtures(host: &mut ExtensionHost, ids: &[&str]) {
         for id in ids {
-            host.install_catalog_package(&fixture_package(id)).unwrap();
+            host.install_catalog_package(&fixture_package(id), SMOKE_WASM)
+                .unwrap();
         }
     }
 
@@ -1410,15 +1487,16 @@ mod tests {
 
         let color = host.query("color", "ff6600").unwrap();
         assert_eq!(color.results[0].title, "#FF6600");
-        let github = host.query("github", "ansalabs/ansa").unwrap();
-        assert_eq!(github.results.len(), 3);
-        let spotify = host.query("spotify", "Daft Punk").unwrap();
-        assert_eq!(spotify.results.len(), 2);
-        assert!(matches!(
-            &spotify.results[0].action,
-            ExtensionAction::OpenUri { uri } if uri.starts_with("spotify:search:")
-        ));
+        assert_eq!(
+            color.results[0].action,
+            ExtensionAction::Copy {
+                text: "#FF6600".to_owned()
+            }
+        );
+        let spotify = host.query("spotify", "").unwrap();
+        assert_eq!(spotify.results[0].action, ExtensionAction::SpotifyLogin);
         assert!(host.query("missing", "").is_err());
+        assert!(host.query("brew", "").is_ok());
     }
 
     #[test]
@@ -1426,7 +1504,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut host = ExtensionHost::load(dir.path());
         let package = host
-            .install_catalog_package(&fixture_package("color"))
+            .install_catalog_package(&fixture_package("color"), SMOKE_WASM)
             .unwrap();
         assert_eq!(package.id, "color");
         assert!(host.trigger("color").is_some());
@@ -1454,6 +1532,22 @@ mod tests {
         let reloaded = ExtensionHost::load(dir.path());
         assert!(reloaded.spotify_login_prompted());
         assert!(reloaded.spotify_session().is_none());
+    }
+
+    #[test]
+    fn plugin_actions_must_match_declared_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = ExtensionHost::load(dir.path());
+        let raw = fixture_package("color").replace(
+            r#""permissions": ["clipboard", "state"]"#,
+            r#""permissions": ["clipboard"]"#,
+        );
+        host.install_catalog_package(&raw, SMOKE_WASM).unwrap();
+        let error = host.query("color", "ff6600").unwrap_err();
+        assert!(
+            error.contains("permission") && error.contains("Save extension state"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1654,6 +1748,7 @@ mod tests {
                 })
                 .collect(),
             notice: None,
+            remote: None,
         });
         assert_eq!(output.results.len(), 64);
         assert!(output.results[0].title.chars().count() <= 96);

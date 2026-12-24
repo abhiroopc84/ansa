@@ -73,10 +73,13 @@ corresponding installed official extension:
   you open **Extensions → Browse Extensions** or choose an extension to install,
   Ansa fetches `index.json` and the selected `<folder>/extension.json` package
   from the public `useansa/extensions` repository. No user data, query or token
-  is sent. Responses are bounded (256 KiB index, 32 KiB package) and validated
-  as metadata only; installed packages are stored as plain JSON under
-  `extensions/catalog/`. `ANSA_EXTENSIONS_CATALOG_URL` can point at an HTTPS
-  mirror or a loopback test server.
+  is sent. The catalog index is bounded to 256 KiB, the package manifest to
+  32 KiB, and the SHA-256-pinned WebAssembly binary to 4 MiB. The plugin runs
+  locally in a `wasmi` sandbox with no imports, bounded memory/instructions and
+  bounded JSON I/O; its returned actions are checked against declared
+  permissions and `allowed_hosts`. Installed manifests and binaries are stored
+  under `extensions/catalog/`. `ANSA_EXTENSIONS_CATALOG_URL` can point at an
+  HTTPS mirror or a loopback test server.
 - **GitHub** (`api.github.com`): extension searches you type in `github ` are
   sent after a short debounce; the hub's My Pull Requests, My Issues,
   Notifications and My Repositories rows fetch your data when chosen. The
@@ -215,8 +218,11 @@ script you wrote does.
 Official extensions are not preinstalled: you install them on demand from
 `useansa/extensions` through **Extensions → Browse Extensions**, and can
 disable them per extension. Each extension is a self-contained folder in that
-repository with metadata for a reviewed Ansa host runtime; packages cannot
-contain code or new action types. Third-party manifests loaded from
+repository containing Rust source and a SHA-256-pinned `extension.wasm`.
+Ansa runs that WebAssembly in a no-import sandbox with bounded memory,
+instructions and JSON I/O; the host — not the sandbox — performs clipboard,
+URL/media, OAuth/vault, HTTP and `brew` actions after validating the plugin's
+declared permissions and allowed hosts. Third-party manifests loaded from
 `extensions/*.json` are disabled until you enable them from the Extensions
 surface; manifests can only describe opening an HTTPS URL or copying text and
 are never executed as code. Extension queries and results are not persisted or

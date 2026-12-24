@@ -106,6 +106,7 @@ pub(crate) struct ExtensionMode {
     pub(crate) console: VecDeque<ExtensionConsoleLine>,
     pub(crate) active_run: Option<ExtensionActiveRun>,
     pub(crate) pending_remote: Option<PendingRemote>,
+    pub(crate) remote_plan: Option<Box<RemoteLoad>>,
     pub(crate) active_remote: Option<ActiveRemote>,
     pub(crate) login_pending: bool,
     pub(crate) login_prompt: bool,
@@ -131,6 +132,7 @@ impl ExtensionMode {
             console: VecDeque::new(),
             active_run: None,
             pending_remote: None,
+            remote_plan: None,
             active_remote: None,
             login_pending: false,
             login_prompt: false,
@@ -156,6 +158,7 @@ impl ExtensionMode {
             console: VecDeque::new(),
             active_run: None,
             pending_remote: None,
+            remote_plan: None,
             active_remote: None,
             login_pending: false,
             login_prompt: false,
@@ -226,10 +229,12 @@ fn load_detail(host: &ExtensionHost, mode: &mut ExtensionMode) {
         Err(error) => ExtensionOutput {
             results: Vec::new(),
             notice: Some(error),
+            remote: None,
         },
     };
     mode.all_results = output.results;
     mode.notice = output.notice;
+    mode.remote_plan = output.remote.map(Box::new);
     mode.section_filter = None;
     mode.filter_open = false;
     mode.selected = 0;
@@ -267,9 +272,7 @@ fn refresh_detail(host: &ExtensionHost, mode: &mut ExtensionMode, now: Instant) 
     load_detail(host, mode);
     mode.pending_remote = None;
     mode.active_remote = None;
-    let plan = mode
-        .extension_id()
-        .and_then(|id| host.plan_remote_search(id, &mode.query));
+    let plan = mode.remote_plan.take().map(|load| *load);
     if let Some(load) = plan {
         let id = mode.next_request();
         mode.pending_remote = Some(PendingRemote {
@@ -280,62 +283,40 @@ fn refresh_detail(host: &ExtensionHost, mode: &mut ExtensionMode, now: Instant) 
     }
 }
 
-/// Converts completed Homebrew loader output into interactive rows.
+/// Converts completed Homebrew loader output through the plugin's
+/// `brew_parse` operation so the extension logic stays in WebAssembly.
 fn finalize_run_output(
+    host: &ExtensionHost,
+    extension_id: &str,
     outcome: RunOutcome,
     program: &std::path::Path,
     stdout: &[String],
 ) -> Option<(Vec<ExtensionResult>, String, String)> {
-    match outcome {
-        RunOutcome::ShowOutput => None,
-        RunOutcome::Installed => {
-            let rows = ansa_extensions::parse_installed(stdout, program, false);
-            let notice = if rows.is_empty() {
-                "No installed formulae were reported.".to_owned()
-            } else {
-                format!(
-                    "{} installed formula(e). Enter runs brew info; Ctrl K upgrades or uninstalls.",
-                    rows.len()
-                )
-            };
-            Some((rows, notice, "Installed formulae loaded".to_owned()))
+    let outcome_name = match outcome {
+        RunOutcome::ShowOutput => return None,
+        RunOutcome::Installed => "installed",
+        RunOutcome::InstalledCasks => "installed_casks",
+        RunOutcome::Outdated => "outdated",
+        RunOutcome::Search => "search",
+    };
+    let request = serde_json::json!({
+        "operation": "brew_parse",
+        "extension_id": extension_id,
+        "outcome": outcome_name,
+        "stdout": stdout.join("\n"),
+        "context": {
+            "brew_available": true,
+            "program": program.to_string_lossy(),
+        },
+    });
+    match host.run_plugin_operation(extension_id, &request.to_string()) {
+        Ok(output) => {
+            let notice = output
+                .notice
+                .unwrap_or_else(|| "Homebrew output loaded.".to_owned());
+            Some((output.results, notice.clone(), notice))
         }
-        RunOutcome::InstalledCasks => {
-            let rows = ansa_extensions::parse_installed(stdout, program, true);
-            let notice = if rows.is_empty() {
-                "No installed casks were reported.".to_owned()
-            } else {
-                format!(
-                    "{} installed cask(s). Enter runs brew info; Ctrl K upgrades or uninstalls.",
-                    rows.len()
-                )
-            };
-            Some((rows, notice, "Installed casks loaded".to_owned()))
-        }
-        RunOutcome::Outdated => {
-            let rows = ansa_extensions::parse_outdated(stdout, program);
-            let notice = if rows.is_empty() {
-                "Everything is up to date — no outdated packages.".to_owned()
-            } else {
-                format!(
-                    "{} outdated package(s). Enter upgrades; Ctrl K opens info or uninstalls.",
-                    rows.len()
-                )
-            };
-            Some((rows, notice, "Outdated packages loaded".to_owned()))
-        }
-        RunOutcome::Search => {
-            let rows = ansa_extensions::parse_search(stdout, program);
-            let notice = if rows.is_empty() {
-                "No formulae or casks matched this search.".to_owned()
-            } else {
-                format!(
-                    "{} match(es). Enter runs brew info; Ctrl K installs or opens the Homebrew page.",
-                    rows.len()
-                )
-            };
-            Some((rows, notice, "Homebrew search loaded".to_owned()))
-        }
+        Err(message) => Some((Vec::new(), message.clone(), message)),
     }
 }
 
@@ -837,10 +818,10 @@ impl Launcher {
     fn finish_catalog_install(
         &mut self,
         id: &str,
-        outcome: Result<(CatalogPackage, String), String>,
+        outcome: Result<(CatalogPackage, String, Vec<u8>), String>,
     ) {
         let result = match outcome {
-            Ok((_package, raw)) => self.extensions.install_catalog_package(&raw),
+            Ok((_package, raw, wasm)) => self.extensions.install_catalog_package(&raw, &wasm),
             Err(message) => Err(message),
         };
         match result {
@@ -1080,9 +1061,16 @@ impl Launcher {
                         let completion = mode.run_completion.take();
                         let program = mode.run_program.take();
                         let stdout = std::mem::take(&mut mode.run_stdout);
+                        let extension_id = mode.extension_id().unwrap_or_default().to_owned();
                         let parsed = if code == Some(0) {
                             completion.zip(program).and_then(|(outcome, program)| {
-                                finalize_run_output(outcome, &program, &stdout)
+                                finalize_run_output(
+                                    &self.extensions,
+                                    &extension_id,
+                                    outcome,
+                                    &program,
+                                    &stdout,
+                                )
                             })
                         } else {
                             None
