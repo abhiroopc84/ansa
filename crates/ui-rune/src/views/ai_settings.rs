@@ -9,6 +9,7 @@ use rune::{Cursor, El, col, el, icon, row, text, text_input};
 use crate::Launcher;
 use crate::ai;
 use crate::icons::Icon;
+use crate::platform_ui;
 use crate::theme::{CONTROL_RADIUS, Theme};
 use crate::views::ai::{button, mono, sans};
 
@@ -1418,7 +1419,7 @@ pub(crate) fn quick_actions_settings_view(s: &Launcher, t: &Theme) -> El {
                     .child(field_input(
                         s,
                         &format!("qa:{}:shortcut", action.id),
-                        "Shortcut e.g. Ctrl+Alt+G",
+                        &format!("Shortcut e.g. {}", platform_ui::example_shortcut()),
                         false,
                         t,
                     )),

@@ -22,6 +22,7 @@ mod icons;
 mod input;
 mod link_preview;
 mod ocr_worker;
+mod platform_ui;
 mod recorder;
 mod result_groups;
 mod result_presentation;
@@ -59,9 +60,9 @@ pub fn about_text() -> String {
     format!(
         "ansa {version}\n\n\
          A little less friction. A little more flow.\n\n\
-         A free, open-source, local-first keyboard launcher for Windows. Rust core, \
-         native renderer, no webview, no account and no query telemetry.\n\n\
-         Apache-2.0 · Rune (Anomaly) · Windows 11 x64 / macOS / Linux\n\n\
+         A free, open-source, local-first keyboard launcher for Windows, macOS and Linux. \
+         Rust core, native renderer, no webview, no account and no query telemetry.\n\n\
+         Apache-2.0 · Rune (Anomaly) · {platform}\n\n\
          Project        https://github.com/ansalabs/ansa\n\
          Documentation  https://github.com/ansalabs/ansa/tree/main/docs\n\
          Report an issue  https://github.com/ansalabs/ansa/issues/new/choose\n\
@@ -70,10 +71,11 @@ pub fn about_text() -> String {
          License        https://github.com/ansalabs/ansa/blob/main/LICENSE\n\
          Third-party notices  https://github.com/ansalabs/ansa/blob/main/THIRD_PARTY_NOTICES.md\n\n\
          {status}\n\n\
-         This build is an alpha: not code-signed, no auto-update, and no screen-reader, \
-         physical-IME or macOS/Linux acceptance yet. See the known limitations page before \
-         relying on it for anything important.",
+         This build is an alpha: not code-signed, no auto-update, and no screen-reader or \
+         physical-IME acceptance yet. See the known limitations page before relying on it \
+         for anything important.",
         version = release_version(),
+        platform = crate::platform_ui::platform_name(),
         status = crate::views::scaffold_status()
     )
 }
@@ -184,6 +186,8 @@ mod tests {
         assert!(text.starts_with(&format!("ansa {}", release_version())));
         assert!(text.contains("https://github.com/ansalabs/ansa"));
         assert!(text.contains("Apache-2.0"));
+        assert!(text.contains("Windows, macOS and Linux"));
+        assert!(!text.contains("launcher for Windows."));
         assert!(!text.contains("Foundation prototype"));
     }
 

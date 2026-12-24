@@ -12,6 +12,7 @@ use rune::{
 use crate::Launcher;
 use crate::ai::{self, QuickMenu};
 use crate::icons::Icon;
+use crate::platform_ui;
 use crate::theme::{
     CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, FLOATING_FOOTER_INSET, ROW_RADIUS, Theme,
 };
@@ -617,7 +618,10 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
                 .gap(6.0)
                 .child(text("Ask AI anything").font(sans(16.0, 600.0)).color(t.text))
                 .child(
-                    text("Type a message and press Enter or Tab to send. Paste images or files, or use + to attach. Esc closes Quick AI.")
+                    text(format!(
+                        "Type a message and press {} or Tab to send. Paste images or files, or use + to attach. Esc closes Quick AI.",
+                        platform_ui::enter_key()
+                    ))
                         .font(sans(12.0, 450.0))
                         .color(t.muted_text)
                         .wrap(),
@@ -823,13 +827,13 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
             .w_full()
             .gap(6.0)
             .items_center()
-            .child(keycap("Enter", t))
+            .child(keycap(platform_ui::enter_key(), t))
             .child(text("send").font(mono(10.0, 450.0)).color(t.faint))
             .child(keycap("Tab", t))
             .child(text("send").font(mono(10.0, 450.0)).color(t.faint))
-            .child(keycap("Ctrl K", t))
+            .child(keycap(&platform_ui::shortcut_label("Ctrl K"), t))
             .child(text("actions").font(mono(10.0, 450.0)).color(t.faint))
-            .child(keycap("Ctrl P", t))
+            .child(keycap(&platform_ui::shortcut_label("Ctrl P"), t))
             .child(text("model").font(mono(10.0, 450.0)).color(t.faint))
             .child(spacer())
             .child(
@@ -1075,7 +1079,7 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                     s.ai.chat.menu_index = 0;
                 })
                 .child(text("Actions").font(sans(11.0, 500.0)).color(t.text))
-                .child(keycap("Ctrl K", &t)),
+                .child(keycap(&platform_ui::shortcut_label("Ctrl K"), &t)),
         )
         .child(
             row()
@@ -1269,7 +1273,13 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 .fill(t.field)
                 .border(1.0, t.border_strong)
                 .color(t.text)
-                .placeholder("Chat name — Enter to save, Esc to cancel", t.muted_text)
+                .placeholder(
+                    format!(
+                        "Chat name — {} to save, Esc to cancel",
+                        platform_ui::enter_key()
+                    ),
+                    t.muted_text,
+                )
                 .on_edit(|s: &mut Launcher| s.ai.chat.rename.as_mut().expect("rename input"))
                 .on_input_change(|_s: &mut Launcher, _tx: &mut rune::Tx| {}),
         );
@@ -1313,9 +1323,13 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                                 .color(t.text),
                         )
                         .child(
-                            text("Enter sends · Shift+Enter for newline")
-                                .font(mono(10.5, 450.0))
-                                .color(t.faint),
+                            text(format!(
+                                "{} sends · {} for newline",
+                                platform_ui::enter_key(),
+                                platform_ui::shortcut_label("Shift+Enter")
+                            ))
+                            .font(mono(10.5, 450.0))
+                            .color(t.faint),
                         ),
                 );
             }
@@ -1429,7 +1443,10 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                     },
                 )
                 .color(t.text)
-                .placeholder("Message AI… (Enter sends)", t.muted_text)
+                .placeholder(
+                    format!("Message AI… ({} sends)", platform_ui::enter_key()),
+                    t.muted_text,
+                )
                 .on_edit(|s: &mut Launcher| &mut s.ai.chat.draft)
                 .on_input_change(|s: &mut Launcher, _tx: &mut rune::Tx| {
                     s.ai.chat.draft.focused = true;
@@ -1647,9 +1664,9 @@ pub(crate) fn quick_action_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let mut buttons = row().w_full().gap(8.0).items_center();
     buttons = buttons.child(
         text(if panel.streaming {
-            "Esc cancels"
+            "Esc cancels".to_owned()
         } else {
-            "Enter applies"
+            format!("{} applies", platform_ui::enter_key())
         })
         .font(mono(10.0, 450.0))
         .color(t.faint)

@@ -248,18 +248,20 @@ impl Launcher {
             }
         };
         let start_error = crate::recorder::start().err();
+        let binding = HotkeyBinding::parse(&draft).ok();
+        // Keep drafts in the portable canonical spelling; the overlay renders
+        // native names per platform, and side cycling edits canonical tokens.
+        let draft = binding.map(HotkeyBinding::canonical).unwrap_or(draft);
         let mut editor = HotkeyEditor {
             target,
             recording: start_error.is_none(),
             draft: draft.clone(),
-            binding: None,
+            binding,
             message: start_error,
             valid: true,
             modifier_preview: 0,
             modifiers_captured: false,
         };
-        let binding = HotkeyBinding::parse(&draft).ok();
-        editor.binding = binding;
         if editor.message.is_none() && binding.is_none() {
             editor.valid = false;
             editor.message = Some(format!("Stored shortcut {draft:?} is invalid"));
@@ -461,23 +463,29 @@ impl HotkeyEditor {
         if self.modifier_preview != 0 && !self.modifiers_captured {
             let mut parts = Vec::new();
             if self.modifier_preview & 1 != 0 {
-                parts.push("Ctrl");
+                parts.push(crate::platform_ui::hotkey_modifier_name("ctrl"));
             }
             if self.modifier_preview & 2 != 0 {
-                parts.push("Alt");
+                parts.push(crate::platform_ui::hotkey_modifier_name("alt"));
             }
             if self.modifier_preview & 4 != 0 {
-                parts.push("Shift");
+                parts.push(crate::platform_ui::hotkey_modifier_name("shift"));
             }
             if self.modifier_preview & 8 != 0 {
-                parts.push("Super");
+                parts.push(crate::platform_ui::hotkey_modifier_name("super"));
             }
             parts.push("…");
             return parts.join("+");
         }
         self.binding
             .map(|binding| binding.display(HostBackend::current()))
-            .unwrap_or_else(|| self.draft.clone())
+            .unwrap_or_else(|| {
+                self.draft
+                    .split('+')
+                    .map(crate::platform_ui::hotkey_token_label)
+                    .collect::<Vec<_>>()
+                    .join("+")
+            })
     }
 
     pub(crate) fn target_label(&self) -> &'static str {
