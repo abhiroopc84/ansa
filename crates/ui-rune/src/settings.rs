@@ -26,10 +26,12 @@ pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 9] = [
 
 pub(crate) const SETTINGS_WINDOW_WIDTH: f32 = 920.0;
 pub(crate) const SETTINGS_WINDOW_HEIGHT: f32 = 620.0;
-pub(crate) const SETTINGS_MIN_WIDTH: f32 = 680.0;
+pub(crate) const SETTINGS_MIN_WIDTH: f32 = 900.0;
 pub(crate) const SETTINGS_MIN_HEIGHT: f32 = 440.0;
 pub(crate) const SETTINGS_TITLEBAR_HEIGHT: f32 = 40.0;
-pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 208.0;
+/// Raycast-style top tab strip height. Tabs replace the old left sidebar so the
+/// window reads the same on every platform.
+pub(crate) const SETTINGS_TABS_HEIGHT: f32 = 64.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SettingsSummary {

@@ -1,15 +1,16 @@
-//! Settings window view: Liquid Glass sidebar and preference panes.
+//! Settings window view: Raycast-style top tabs and preference panes.
 
 use ansa_platform_api::host_lifecycle::HostBackend;
 use ansa_storage::{LauncherPreferences, SettingKey, SettingValue};
-use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 
 use crate::Launcher;
 use crate::home::PreferenceControl;
 use crate::hotkeys::ShortcutKind;
 use crate::icons::Icon;
+use crate::platform_ui;
 use crate::settings::{
-    SETTINGS_SECTIONS, SETTINGS_SIDEBAR_WIDTH, SETTINGS_TITLEBAR_HEIGHT, section_controls,
+    SETTINGS_SECTIONS, SETTINGS_TABS_HEIGHT, SETTINGS_TITLEBAR_HEIGHT, section_controls,
     shortcut_status_label,
 };
 use crate::theme::{CHIP_RADIUS, CLEAR, MODAL_RADIUS, Theme};
@@ -66,7 +67,14 @@ fn section_title(title: &str, subtitle: &str, t: &Theme) -> El {
         )
 }
 
-fn toggle_row<F>(key: &'static str, title: &str, detail: &str, on: bool, t: &Theme, f: F) -> El
+fn toggle_row<F>(
+    key: impl rune::IntoMemoKey,
+    title: &str,
+    detail: &str,
+    on: bool,
+    t: &Theme,
+    f: F,
+) -> El
 where
     F: Fn(&mut Launcher, &mut Tx) + 'static,
 {
@@ -121,7 +129,7 @@ where
         })
 }
 
-fn action_row<F>(key: &'static str, title: &str, value: &str, t: &Theme, f: F) -> El
+fn action_row<F>(key: impl rune::IntoMemoKey, title: &str, value: &str, t: &Theme, f: F) -> El
 where
     F: Fn(&mut Launcher, &mut Tx) + 'static,
 {
@@ -223,72 +231,88 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .h_full()
         .fill(t.background);
 
-    // Titlebar band.
-    let title = row()
+    // Raycast-style titlebar: centered window title, native traffic lights on
+    // macOS and custom caption buttons on Windows.
+    let side = if cfg!(windows) {
+        138.0
+    } else {
+        (insets.leading + 12.0).max(72.0)
+    };
+    let mut title = row()
         .key("settings-titlebar")
         .w_full()
         .h(SETTINGS_TITLEBAR_HEIGHT)
         .items_center()
         .window_drag()
-        .pl(insets.leading + 14.0)
-        .pr(insets.trailing + 14.0)
-        .gap(8.0)
-        .child(el().size(8.0, 8.0).radius(2.0).fill(t.accent))
-        .child(text("ansa settings").font(sans(12.0, 600.0)).color(t.text));
-    let title = if cfg!(windows) {
-        title
-            .child(spacer())
-            .child(caption_button(
-                "settings-min",
-                "Minimize",
-                false,
-                |_s, tx| tx.minimize(),
-                &t,
-            ))
-            .child(caption_button(
-                "settings-max",
-                if maximized { "Restore" } else { "Maximize" },
-                maximized,
-                |_s, tx| tx.toggle_maximized(),
-                &t,
-            ))
-            .child(caption_button(
-                "settings-close",
-                "Close settings",
-                false,
-                |_s, tx| tx.close_window(),
-                &t,
-            ))
-    } else {
-        title
-    };
-
-    // Sidebar.
-    let mut sidebar = col()
-        .key("settings-sidebar")
-        .w(SETTINGS_SIDEBAR_WIDTH)
-        .h_full()
-        .py(10.0)
-        .px(10.0)
-        .gap(2.0)
-        .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
-        .border_layout();
-    for (index, (title, slug)) in SETTINGS_SECTIONS.iter().enumerate() {
-        let active = s.settings.section == index;
-        sidebar = sidebar.child(
+        .pl(insets.leading)
+        .pr(insets.trailing)
+        .child(el().w(side))
+        .child(
+            text("ansa settings")
+                .font(sans(13.0, 600.0))
+                .color(t.text)
+                .grow(1.0)
+                .align(rune::Align::Center),
+        );
+    if cfg!(windows) {
+        title = title.child(
             row()
+                .w(side)
+                .justify_end()
+                .child(caption_button(
+                    "settings-min",
+                    "Minimize",
+                    false,
+                    |_s, tx| tx.minimize(),
+                    &t,
+                ))
+                .child(caption_button(
+                    "settings-max",
+                    if maximized { "Restore" } else { "Maximize" },
+                    maximized,
+                    |_s, tx| tx.toggle_maximized(),
+                    &t,
+                ))
+                .child(caption_button(
+                    "settings-close",
+                    "Close settings",
+                    false,
+                    |_s, tx| tx.close_window(),
+                    &t,
+                )),
+        );
+    } else {
+        title = title.child(el().w(side));
+    }
+
+    // Top tab strip with icon-above-label tabs.
+    let mut tabs = row()
+        .key("settings-tabs")
+        .w_full()
+        .h(SETTINGS_TABS_HEIGHT)
+        .px(14.0)
+        .gap(4.0)
+        .items_center()
+        .justify_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+        .border_layout();
+    for (index, (tab_title, slug)) in SETTINGS_SECTIONS.iter().enumerate() {
+        let active = s.settings.section == index;
+        tabs = tabs.child(
+            col()
                 .key(format!("settings-nav-{slug}"))
                 .role("button")
-                .label(*title)
+                .label(*tab_title)
                 .focusable(true)
                 .hit()
-                .w_full()
-                .h(34.0)
-                .px(10.0)
-                .gap(8.0)
-                .items_center()
-                .radius(9.0)
+                .w(88.0)
+                .h(54.0)
+                .center()
+                .justify_center()
+                .gap(4.0)
+                .radius(11.0)
                 .fill(if active { t.selected(s.glass) } else { CLEAR })
+                .border(1.0, if active { t.border } else { CLEAR })
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
@@ -296,50 +320,40 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                     s.settings.focus = 0;
                     s.ai.editing = false;
                 })
-                .child(icon(section_icon(index).rune(), 15.0).color(if active {
+                .child(icon(section_icon(index).rune(), 18.0).color(if active {
                     t.text
                 } else {
                     t.muted_text
                 }))
                 .child(
-                    text(title.to_owned())
-                        .font(sans(12.5, if active { 600.0 } else { 500.0 }))
+                    text((*tab_title).to_owned())
+                        .font(sans(11.5, if active { 600.0 } else { 500.0 }))
                         .color(if active { t.text } else { t.muted_text }),
                 ),
         );
     }
-    sidebar = sidebar
-        .child(spacer())
-        .child(
-            text("ansa")
-                .font(sans(15.0, 600.0))
-                .color(t.muted_text)
-                .px(10.0),
-        )
-        .child(
-            text(format!("v{}", crate::release_version()))
-                .font(mono(10.0, 450.0))
-                .color(t.faint)
-                .px(10.0),
-        );
 
     let content = settings_content(
         s,
         &t,
-        (w - SETTINGS_SIDEBAR_WIDTH).max(200.0),
-        (h - SETTINGS_TITLEBAR_HEIGHT).max(200.0),
+        760.0_f32.min((w - 32.0).max(240.0)),
+        (h - SETTINGS_TITLEBAR_HEIGHT - SETTINGS_TABS_HEIGHT).max(200.0),
+    );
+    let centered = row().w_full().h_full().min_h(0.0).justify_center().child(
+        el().w_full()
+            .max_w(760.0)
+            .h_full()
+            .min_h(0.0)
+            .child(content),
     );
     let body = row()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .child(sidebar)
-        .child(content);
+        .justify_center()
+        .child(centered);
 
-    let mut root = root
-        .child(title)
-        .child(el().w_full().h(1.0).fill(t.border))
-        .child(body);
+    let mut root = root.child(title).child(tabs).child(body);
     if let Some(editor) = &s.settings.hotkey {
         root = root.child(hotkey_overlay(s, editor, &t));
     }
@@ -353,11 +367,10 @@ fn section_icon(index: usize) -> Icon {
         2 => Icon::Theme,
         3 => Icon::App,
         4 => Icon::CheckList,
-        5 => Icon::Calculator,
-        6 => Icon::Layers,
-        7 => Icon::Layers,
-        8 => Icon::CheckList,
-        9 => Icon::Refresh,
+        5 => Icon::Layers,
+        6 => Icon::Sparkles,
+        7 => Icon::Edit,
+        8 => Icon::Refresh,
         _ => Icon::Settings,
     }
 }
@@ -397,14 +410,14 @@ where
 fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
     let mut pane = col()
         .key("settings-content")
-        .grow(1.0)
+        .w_full()
         .h_full()
         .min_h(0.0)
         .min_w(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .padding(22.0)
+        .padding(24.0)
         .gap(12.0);
     match s.settings.section {
         0 => {
@@ -652,7 +665,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                 let toggle_id = id.clone();
                 let toggle_name = name.clone();
                 cards.push(toggle_row(
-                    "clip-source",
+                    format!("clip-source-{id}"),
                     &format!("Exclude {name}"),
                     "Ignore copies made by this application.",
                     excluded,
@@ -776,7 +789,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                 }
                 let on = preference_on(control, &s.home.preferences);
                 rows.push(toggle_row(
-                    "pref-toggle",
+                    format!("pref-toggle-{control:?}"),
                     label,
                     "",
                     on,
@@ -963,21 +976,24 @@ fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &The
     let mut keycaps = row().w_full().gap(6.0).items_center().flex_wrap();
     let tokens: Vec<&str> = editor.draft.split('+').collect();
     for token in &tokens {
-        let family = if token.to_ascii_lowercase().contains("ctrl") {
+        let lower = token.to_ascii_lowercase();
+        let family = if lower.contains("ctrl") || lower.contains("control") {
             Some(("ctrl", token.to_string()))
-        } else if token.to_ascii_lowercase().contains("alt") {
+        } else if lower.contains("alt") || lower.contains("option") {
             Some(("alt", token.to_string()))
-        } else if token.to_ascii_lowercase().contains("shift") {
+        } else if lower.contains("shift") {
             Some(("shift", token.to_string()))
-        } else if token.to_ascii_lowercase().contains("super")
-            || token.to_ascii_lowercase().contains("win")
-            || token.to_ascii_lowercase().contains("cmd")
+        } else if lower.contains("super")
+            || lower.contains("win")
+            || lower.contains("cmd")
+            || lower.contains("command")
         {
             Some(("super", token.to_string()))
         } else {
             None
         };
         if let Some((family, label)) = family {
+            let label = platform_ui::hotkey_token_label(&label);
             keycaps = keycaps.child(
                 row()
                     .key(format!("hotkey-key-{family}"))
@@ -997,7 +1013,7 @@ fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &The
                     .child(text(label).font(mono(11.0, 550.0)).color(t.text)),
             );
         } else {
-            keycaps = keycaps.child(keycap(token, t));
+            keycaps = keycaps.child(keycap(&platform_ui::hotkey_token_label(token), t));
         }
     }
     if editor.modifier_preview != 0 && !editor.modifiers_captured {
@@ -1032,9 +1048,15 @@ fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &The
         )
         .child(
             text(if editor.recording {
-                "Press the shortcut keys, then Enter to confirm."
+                format!(
+                    "Press the shortcut keys, then {} to confirm.",
+                    platform_ui::hotkey_token_label("Enter")
+                )
             } else {
-                "Enter confirms · Esc cancels and keeps the current shortcut."
+                format!(
+                    "{} confirms · Esc cancels and keeps the current shortcut.",
+                    platform_ui::hotkey_token_label("Enter")
+                )
             })
             .font(sans(12.0, 450.0))
             .color(t.muted_text)
@@ -1042,7 +1064,7 @@ fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &The
         )
         .child(keycaps)
         .child(
-            text("Click modifier keycaps to cycle Ctrl → L Ctrl → R Ctrl, Alt, Shift and Super.")
+            text(platform_ui::hotkey_cycle_hint().to_owned())
                 .font(sans(10.5, 450.0))
                 .color(t.faint)
                 .wrap(),

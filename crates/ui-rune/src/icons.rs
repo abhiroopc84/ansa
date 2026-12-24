@@ -64,4 +64,5 @@ glyphs! {
     Empty => ("empty", EMPTY),
     Glass => ("glass", GLASS),
     Theme => ("theme", THEME),
+    Sparkles => ("sparkles", SPARKLES),
 }
