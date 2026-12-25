@@ -279,15 +279,18 @@ pub fn compose_catalog(
     let mut commands: Vec<Command> = BuiltinCommand::ALL
         .into_iter()
         .map(|builtin| {
-            let subtitle = match builtin {
-                BuiltinCommand::Settings => "Local settings and capability status",
-                BuiltinCommand::RefreshApplications => "Rescan the Windows application catalog",
-                BuiltinCommand::About => "About this alpha build",
+            let command = builtin.command();
+            let command = match builtin {
+                BuiltinCommand::Settings => {
+                    command.with_subtitle("Local settings and capability status")
+                }
+                BuiltinCommand::RefreshApplications => {
+                    command.with_subtitle("Rescan the Windows application catalog")
+                }
+                BuiltinCommand::About => command.with_subtitle("About this alpha build"),
+                BuiltinCommand::Confetti => command,
             };
-            builtin
-                .command()
-                .with_subtitle(subtitle)
-                .with_keywords(["ansa", "builtin"])
+            command.with_keywords(["ansa", "builtin"])
         })
         .collect();
 

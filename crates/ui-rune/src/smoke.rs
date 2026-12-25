@@ -239,8 +239,20 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
     s.extensions.set_spotify_session(None);
     s.refresh_extension_mode(String::new());
     s.leave_feature(tx);
-    s.query = rune::TextEdit::new("");
+
+    s.query = rune::TextEdit::new("confetti");
     s.on_query_changed(tx);
+    let confetti_selected = s.engine.selected().is_some_and(|command| {
+        command.kind == ansa_domain::CommandKind::Builtin(ansa_domain::BuiltinCommand::Confetti)
+    });
+    if confetti_selected {
+        crate::input::activate(s, tx);
+    }
+    check(
+        "confetti search activation dismisses the launcher",
+        confetti_selected && !s.visible && !s.confetti_overlays.is_empty(),
+    );
+
     println!(
         "Ansa interaction smoke: {}/{} stages passed{}",
         stages - failures.len(),

@@ -77,6 +77,9 @@ pub(crate) fn command(command: &Command) -> Presentation {
             (Icon::Refresh, "Command", Some("Refresh Applications"))
         }
         CommandKind::Builtin(BuiltinCommand::About) => (Icon::Info, "Command", Some("Open About")),
+        CommandKind::Builtin(BuiltinCommand::Confetti) => {
+            (Icon::Confetti, "Command", Some("Fire Confetti"))
+        }
         CommandKind::Feature { .. } => (Icon::Right, command.kind.label(), Some("Run")),
     };
     Presentation {

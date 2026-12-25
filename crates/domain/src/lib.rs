@@ -181,11 +181,17 @@ pub enum BuiltinCommand {
     Settings,
     RefreshApplications,
     About,
+    Confetti,
 }
 
 impl BuiltinCommand {
     /// Every built-in command currently exposed by the core.
-    pub const ALL: [Self; 3] = [Self::Settings, Self::RefreshApplications, Self::About];
+    pub const ALL: [Self; 4] = [
+        Self::Settings,
+        Self::RefreshApplications,
+        Self::About,
+        Self::Confetti,
+    ];
 
     /// Stable local slug used in the built-in namespace.
     pub fn slug(self) -> &'static str {
@@ -193,6 +199,7 @@ impl BuiltinCommand {
             Self::Settings => "settings",
             Self::RefreshApplications => "refresh-applications",
             Self::About => "about",
+            Self::Confetti => "confetti",
         }
     }
 
@@ -202,16 +209,24 @@ impl BuiltinCommand {
             Self::Settings => "Settings",
             Self::RefreshApplications => "Refresh Applications",
             Self::About => "About ansa",
+            Self::Confetti => "Confetti",
         }
     }
 
     /// A stable command descriptor for this built-in.
     pub fn command(self) -> Command {
-        Command::new(
+        let command = Command::new(
             CommandId::builtin(self),
             self.title(),
             CommandKind::Builtin(self),
-        )
+        );
+        match self {
+            Self::Confetti => command
+                .with_subtitle("Fire a burst of confetti")
+                .with_alias("Fire Confetti")
+                .with_alias("Celebrate"),
+            _ => command,
+        }
     }
 }
 
@@ -488,7 +503,11 @@ mod tests {
             "builtin:refresh-applications"
         );
         assert_eq!(BuiltinCommand::About.title(), "About ansa");
-        assert_eq!(BuiltinCommand::ALL.len(), 3);
+        assert_eq!(
+            CommandId::builtin(BuiltinCommand::Confetti).as_str(),
+            "builtin:confetti"
+        );
+        assert_eq!(BuiltinCommand::ALL.len(), 4);
     }
 
     #[test]

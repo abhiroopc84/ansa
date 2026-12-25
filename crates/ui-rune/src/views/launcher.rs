@@ -1053,6 +1053,14 @@ fn command_preview(s: &Launcher, command: &Command, t: &Theme) -> El {
                     .color(t.muted_text),
             );
         }
+        CommandKind::Builtin(ansa_domain::BuiltinCommand::Confetti) => {
+            pane = pane.child(
+                text("Dismisses the launcher and plays a brief burst of confetti across your screen.")
+                    .font(sans(12.0, 450.0))
+                    .color(t.muted_text)
+                    .wrap(),
+            );
+        }
         _ => {}
     }
     if !command.keywords.is_empty() {

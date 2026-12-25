@@ -151,6 +151,9 @@ pub fn builtin_commands() -> Vec<Command> {
             "An open-source shortcut to your everyday",
             BuiltinCommand::About,
         ),
+        BuiltinCommand::Confetti
+            .command()
+            .with_keywords(["ansa", "builtin"]),
         setup_command(),
     ]
 }
@@ -1419,6 +1422,31 @@ mod tests {
         assert_eq!(commands[0].id.as_str(), SETUP_COMMAND_ID);
         let commands = with_setup_command(commands);
         assert_eq!(commands.len(), 1);
+    }
+
+    #[test]
+    fn confetti_is_searchable_with_or_without_a_profile() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let driver = DailyDriver::open(dir.path()).expect("driver");
+        let composed = compose_catalog(&driver, &[]).expect("composed catalog");
+        let fallback = legacy_catalog(&[]);
+        let id = CommandId::builtin(BuiltinCommand::Confetti);
+
+        for load in [composed, fallback] {
+            let provider = ansa_alpha::CatalogSearchProvider::new(load.commands);
+            assert_eq!(
+                provider
+                    .commands()
+                    .iter()
+                    .filter(|cmd| cmd.id == id)
+                    .count(),
+                1
+            );
+            for query in ["confetti", "fire confetti", "celebrate"] {
+                let results = provider.rank(query, &ansa_search::SearchSignals::new(), 1);
+                assert_eq!(results[0].command.id, id, "{query}");
+            }
+        }
     }
 
     #[test]

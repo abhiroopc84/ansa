@@ -3800,6 +3800,7 @@ impl Launcher {
                     About => {
                         self.detail = Some(crate::about_text());
                     }
+                    Confetti => self.fire_confetti(),
                 }
             }
             CommandKind::Feature { namespace } => {
