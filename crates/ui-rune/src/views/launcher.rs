@@ -4,11 +4,11 @@
 use ansa_core::action_panel::PanelTarget;
 use ansa_domain::{Command, CommandKind};
 use rune::{
-    Color, Cursor, Cx, El, MaterialParams, ScrollSpec, SurfaceFit, SystemMaterial, TextStyle, Tx,
-    col, el, icon, row, spacer, text, text_input,
+    BackdropBlur, Color, Cursor, Cx, El, MaterialParams, ScrollSpec, SurfaceFit, SystemMaterial,
+    TextStyle, Tx, col, el, icon, row, spacer, text, text_input,
 };
 
-use ansa_extensions::{ExtensionAction, ExtensionResult, InstalledExtension};
+use ansa_extensions::{ExtensionAction, ExtensionLogo, ExtensionResult, InstalledExtension};
 
 use crate::Launcher;
 use crate::extensions::{ExtensionConsoleKind, ExtensionMode, ExtensionView};
@@ -51,7 +51,7 @@ fn logo_style(size: f32) -> TextStyle {
 /// match hundreds of commands; building every row would visibly stall the first keystroke.
 pub(crate) const MAX_SEARCH_RESULTS: usize = 24;
 
-fn keycap(label: &str, t: Theme) -> El {
+pub(super) fn keycap(label: &str, t: Theme) -> El {
     row()
         .h(20.0)
         .min_w(20.0)
@@ -308,7 +308,53 @@ fn native_artwork(
     glyph_tile(fallback, size, t, selected)
 }
 
-fn command_artwork(s: &Launcher, command: &Command, size: f32, t: Theme, selected: bool) -> El {
+fn extension_logo_artwork(
+    logo: ansa_extensions::ExtensionLogo,
+    size: f32,
+    t: &Theme,
+    scale: f32,
+) -> Option<El> {
+    let logo_size = (size * 0.64).round();
+    let target_px = (logo_size * scale).round().max(1.0) as u32;
+    let pixels = crate::extension_logos::pixels(logo, t.dark, target_px)?;
+    let mark = el()
+        .size(logo_size, logo_size)
+        .pixels_fit(pixels.as_ref(), SurfaceFit::Fit);
+    let badge_size = (size * 0.55).round().clamp(17.0, 24.0);
+    let badge_glyph = (badge_size * 0.65).round();
+    let badge_blur = BackdropBlur::new(6.0);
+    let badge_blur = if t.dark {
+        badge_blur.contrast(0.58)
+    } else {
+        badge_blur.brightness(0.76)
+    };
+    Some(
+        el().size(size, size)
+            .center()
+            .radius((size * 0.28).clamp(6.0, 11.0))
+            .fill(t.tile)
+            .border(1.0, t.border)
+            .child(mark)
+            .child(
+                el().key("extension-badge")
+                    .pin(None, None, Some(-2.0), Some(-2.0))
+                    .size(badge_size, badge_size)
+                    .center()
+                    .radius(badge_size * 0.5)
+                    .backdrop_blur(badge_blur)
+                    .child(icon(Icon::Puzzle.rune(), badge_glyph).color(t.text)),
+            ),
+    )
+}
+
+fn command_artwork(
+    s: &Launcher,
+    command: &Command,
+    size: f32,
+    t: Theme,
+    selected: bool,
+    scale: f32,
+) -> El {
     if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
         return crate::views::camera::camera_badge(size);
     }
@@ -324,6 +370,11 @@ fn command_artwork(s: &Launcher, command: &Command, size: f32, t: Theme, selecte
         if let Some(region) = region {
             return layout_region_tile(region, size, &t);
         }
+    }
+    if let Some(logo) = s.extensions.command_logo(&command.id)
+        && let Some(artwork) = extension_logo_artwork(logo, size, &t, scale)
+    {
+        return artwork;
     }
     let presentation = crate::result_presentation::command(command);
     native_artwork(
@@ -365,6 +416,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let t = s.theme();
     cx.caption_color(t.text);
     let insets = cx.chrome_insets();
+    let ui_scale = cx.env().scale.max(0.1);
     let effective_glass = s.glass && !s.opaque_glass && !cx.system_reduced_transparency();
     let panel_height = s.launcher_height();
     let content_height = panel_height;
@@ -435,11 +487,11 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     } else if s.ai.quick.open {
         crate::views::ai::quick_ai_surface(s, &t)
     } else if let Some(mode) = s.local.mode.as_ref() {
-        feature_surface(s, mode, &t)
+        feature_surface(s, mode, &t, ui_scale)
     } else if s.emoji_query.is_some() {
         emoji_view(s, &t)
     } else {
-        root_surface(s, &t)
+        root_surface(s, &t, ui_scale)
     };
     let mut body_slot = col().key("body-slot").w_full().grow(1.0).min_h(0.0);
     if show_floating_actions {
@@ -755,15 +807,15 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
     bar
 }
 
-fn root_surface(s: &Launcher, t: &Theme) -> El {
+fn root_surface(s: &Launcher, t: &Theme, scale: f32) -> El {
     let query = s.query.text.trim();
     if let ansa_core::query::QueryRoute::Calculator(result) = ansa_core::query::route_query(query) {
         return calculator_view(query, result, s, t);
     }
     if query.is_empty() {
-        return home_view(s, t);
+        return home_view(s, t, scale);
     }
-    results_view(s, t)
+    results_view(s, t, scale)
 }
 
 fn split_layout(list: El, right: El, t: &Theme) -> El {
@@ -819,7 +871,7 @@ fn list_shell(children: Vec<El>) -> El {
     list
 }
 
-fn home_view(s: &Launcher, t: &Theme) -> El {
+fn home_view(s: &Launcher, t: &Theme, scale: f32) -> El {
     let mut rows = Vec::new();
     for (index, command) in s.home.model.rows.iter().enumerate() {
         if let Some(heading) = s.home.model.heading_for(index) {
@@ -849,6 +901,7 @@ fn home_view(s: &Launcher, t: &Theme) -> El {
             index == s.home_selected,
             favorite,
             t,
+            scale,
         ));
     }
     if rows.is_empty() {
@@ -861,7 +914,14 @@ fn home_view(s: &Launcher, t: &Theme) -> El {
     list_shell(rows)
 }
 
-fn command_row(s: &Launcher, command: &Command, selected: bool, favorite: bool, t: &Theme) -> El {
+fn command_row(
+    s: &Launcher,
+    command: &Command,
+    selected: bool,
+    favorite: bool,
+    t: &Theme,
+    scale: f32,
+) -> El {
     let presentation = crate::result_presentation::command(command);
     let index = s
         .home
@@ -897,7 +957,7 @@ fn command_row(s: &Launcher, command: &Command, selected: bool, favorite: bool, 
             };
             s.execute_root_command(&command, tx);
         })
-        .child(command_artwork(s, command, 28.0, *t, selected))
+        .child(command_artwork(s, command, 28.0, *t, selected, scale))
         .child(
             col().grow(1.0).min_w(0.0).gap(1.0).justify_center().child(
                 text(command.title.clone())
@@ -925,7 +985,7 @@ fn command_row(s: &Launcher, command: &Command, selected: bool, favorite: bool, 
     )
 }
 
-fn results_view(s: &Launcher, t: &Theme) -> El {
+fn results_view(s: &Launcher, t: &Theme, scale: f32) -> El {
     let cols = col().w_full().h_full().min_h(0.0);
     let results = s.engine.results();
     let selected_index = s.engine.selected_index();
@@ -963,7 +1023,7 @@ fn results_view(s: &Launcher, t: &Theme) -> El {
                     };
                     s.execute_root_command(&command, tx);
                 })
-                .child(command_artwork(s, command, 28.0, *t, selected))
+                .child(command_artwork(s, command, 28.0, *t, selected, scale))
                 .child(
                     col()
                         .grow(1.0)
@@ -997,13 +1057,13 @@ fn results_view(s: &Launcher, t: &Theme) -> El {
         );
     }
     let preview = match s.engine.selected() {
-        Some(command) => command_preview(s, command, t),
+        Some(command) => command_preview(s, command, t, scale),
         None => empty_state("No results", "Nothing matches that query yet.", t),
     };
     cols.child(split_layout(list_shell(rows), preview, t))
 }
 
-fn command_preview(s: &Launcher, command: &Command, t: &Theme) -> El {
+fn command_preview(s: &Launcher, command: &Command, t: &Theme, scale: f32) -> El {
     let presentation = crate::result_presentation::command(command);
     let category = presentation.category.to_lowercase();
     let mut pane = col()
@@ -1018,7 +1078,7 @@ fn command_preview(s: &Launcher, command: &Command, t: &Theme) -> El {
             .w_full()
             .gap(12.0)
             .items_center()
-            .child(command_artwork(s, command, 44.0, *t, false))
+            .child(command_artwork(s, command, 44.0, *t, false, scale))
             .child(
                 col()
                     .grow(1.0)
@@ -1491,30 +1551,28 @@ fn empty_state_with_icon(glyph: Icon, title: &str, body: &str, t: &Theme) -> El 
         )
 }
 
-fn feature_surface(s: &Launcher, mode: &FeatureMode, t: &Theme) -> El {
+fn feature_surface(s: &Launcher, mode: &FeatureMode, t: &Theme, scale: f32) -> El {
     match mode {
         FeatureMode::Clipboard(clipboard) => clipboard_surface(s, clipboard, t),
         FeatureMode::Snippets(snippets) => snippets_surface(s, snippets, t),
         FeatureMode::Scripts(scripts) => scripts_surface(s, scripts, t),
         FeatureMode::Windows(windows) => windows_surface(s, windows, t),
-        FeatureMode::Extensions(extensions) => extensions_surface(s, extensions, t),
+        FeatureMode::Extensions(extensions) => extensions_surface(s, extensions, t, scale),
         FeatureMode::Camera(camera) => crate::views::camera::camera_surface(s, camera, t),
     }
 }
 
-fn extension_glyph(extension: &InstalledExtension) -> Icon {
-    match extension.icon.as_deref() {
-        Some("palette" | "color" | "theme") => Icon::Theme,
-        Some("play" | "music" | "spotify") => Icon::Play,
-        Some("code" | "github") => Icon::Code,
-        Some("terminal" | "brew") => Icon::Terminal,
-        Some("link" | "web") => Icon::Link,
-        Some("copy") => Icon::Copy,
-        Some("doc") => Icon::Doc,
-        Some("search") => Icon::Search,
-        Some("info") => Icon::Info,
-        _ => Icon::Layers,
-    }
+fn installed_extension_artwork(
+    extension: &InstalledExtension,
+    size: f32,
+    t: &Theme,
+    selected: bool,
+    scale: f32,
+) -> El {
+    extension
+        .logo()
+        .and_then(|logo| extension_logo_artwork(logo, size, t, scale))
+        .unwrap_or_else(|| glyph_tile(catalog_glyph(extension.icon.as_deref()), size, *t, selected))
 }
 
 fn extension_action_glyph(action: &ExtensionAction) -> Icon {
@@ -1552,10 +1610,12 @@ fn extension_section_label(label: &str, t: &Theme) -> El {
         .color(t.faint)
 }
 
-fn extensions_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+fn extensions_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32) -> El {
     match &mode.view {
-        ExtensionView::Manager if mode.store.is_some() => extension_store_surface(s, mode, t),
-        ExtensionView::Manager => extension_manager_surface(s, mode, t),
+        ExtensionView::Manager if mode.store.is_some() => {
+            extension_store_surface(s, mode, t, scale)
+        }
+        ExtensionView::Manager => extension_manager_surface(s, mode, t, scale),
         ExtensionView::Detail { .. } => crate::views::extension_ui::detail_surface(s, mode, t),
     }
 }
@@ -1646,7 +1706,7 @@ fn extension_store_preview(t: &Theme) -> El {
         )
 }
 
-fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32) -> El {
     let Some(store) = mode.store.as_ref() else {
         return list_shell(Vec::new());
     };
@@ -1752,12 +1812,13 @@ fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El 
                     tx.focus("feature-search", false);
                     s.activate_extension(tx);
                 })
-                .child(glyph_tile(
-                    catalog_glyph(entry.icon.as_deref()),
-                    28.0,
-                    *t,
-                    selected,
-                ))
+                .child(
+                    ExtensionLogo::for_catalog_id(&entry.id)
+                        .and_then(|logo| extension_logo_artwork(logo, 28.0, t, scale))
+                        .unwrap_or_else(|| {
+                            glyph_tile(catalog_glyph(entry.icon.as_deref()), 28.0, *t, selected)
+                        }),
+                )
                 .child(
                     col()
                         .grow(1.0)
@@ -1810,7 +1871,7 @@ fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El 
     list_shell(rows)
 }
 
-fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32) -> El {
     let filtered = s.extensions.filter(&mode.query);
     let total = s.extensions.extensions().len();
     let enabled = s
@@ -1917,7 +1978,9 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                     tx.focus("feature-search", false);
                     s.activate_extension(tx);
                 })
-                .child(glyph_tile(extension_glyph(extension), 28.0, *t, selected))
+                .child(installed_extension_artwork(
+                    extension, 28.0, t, selected, scale,
+                ))
                 .child(
                     col()
                         .grow(1.0)
@@ -1980,7 +2043,7 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         extension_store_preview(t)
     } else {
         match filtered.get(mode.selected - 1).copied() {
-            Some(extension) => extension_manager_preview(extension, t),
+            Some(extension) => extension_manager_preview(extension, t, scale),
             None => empty_state(
                 "Select an extension",
                 "Pick an extension to see its commands and permissions.",
@@ -1991,7 +2054,7 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
     split_layout(list_shell(rows), pane, t)
 }
 
-fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
+fn extension_manager_preview(extension: &InstalledExtension, t: &Theme, scale: f32) -> El {
     let mut body = col().w_full().gap(14.0);
     body = body.child(
         col()
@@ -2085,7 +2148,9 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme) -> El {
                 .w_full()
                 .gap(12.0)
                 .items_center()
-                .child(glyph_tile(extension_glyph(extension), 44.0, *t, false))
+                .child(installed_extension_artwork(
+                    extension, 44.0, t, false, scale,
+                ))
                 .child(
                     col()
                         .grow(1.0)

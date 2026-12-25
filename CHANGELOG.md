@@ -11,8 +11,13 @@ semver core (`scripts/release/version.py --check` enforces the pair).
 
 ## [Unreleased]
 
+### Changed
+
+- **Keyline Icons.** Ansa now uses Keyline Icons throughout its interface, including a filled puzzle piece over a circular backdrop blur for extensions and an aperture for Open Camera.
+
 ### Added
 
+- **Extension logos in search.** Color Picker, Spotify, GitHub and Homebrew have dedicated logos with a small extension badge. GitHub's logo adapts to light and dark themes.
 - **Confetti.** Run **Confetti** from the launcher to fire a burst from the bottom corners of every connected display. The transparent overlay lets clicks through, and firing again adds another burst.
 - **Open Camera (Windows).** Preview a connected camera in a full-width launcher view, switch devices, mirror the preview, and save a PNG photo. Choose a retro shutter or minimal opening animation in the command’s settings. The camera opens only when you run the command.
 - **Sandboxed WebAssembly extensions modeled on Raycast.** New `ansa-extensions` crate plus an Extensions surface with Raycast-style grouped sections, badges, swatches, preview details, Actions popup secondary actions, manager enable/disable/reload and debounced background fetches. Official Color Picker, Spotify, GitHub and Homebrew packages live in separate self-contained folders in [useansa/extensions](https://github.com/useansa/extensions) with Rust source and a SHA-256-pinned `extension.wasm`, and are installed on demand through **Extensions → Browse Extensions**; nothing is preinstalled. Plugins execute under `wasmi` with no imports, bounded memory/instructions, strict JSON result validation and capability-checked host actions (URLs, clipboard, media, state, Spotify login, allowlisted HTTPS GET, or validated `brew` argv). Scoped triggers: `color `, `spotify `, `github `, `brew ` and manager `extensions`. User manifests remain inert JSON limited to HTTPS-open and copy actions; invalid or oversized manifests/packages are skipped with warnings. State lives in `<data_dir>/extensions/state.json` (enabled map, saved Color Picker favorites and the Spotify login-prompt flag), and installed official packages live in `<data_dir>/extensions/catalog/` as `<id>.json` plus `<id>.wasm`.

@@ -93,6 +93,28 @@ pub enum ExtensionKind {
     Declarative,
 }
 
+/// Branding available for official extension commands in launcher search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionLogo {
+    Spotify,
+    Brew,
+    ColorPicker,
+    GitHub,
+}
+
+impl ExtensionLogo {
+    /// Looks up the bundled logo for an official catalog entry, even before installation.
+    pub fn for_catalog_id(id: &str) -> Option<Self> {
+        match id {
+            "spotify" => Some(Self::Spotify),
+            "brew" => Some(Self::Brew),
+            "color" => Some(Self::ColorPicker),
+            "github" => Some(Self::GitHub),
+            _ => None,
+        }
+    }
+}
+
 /// Where an extension came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionSource {
@@ -139,6 +161,14 @@ impl InstalledExtension {
     /// True for an official catalog extension.
     pub fn is_official(&self) -> bool {
         self.is_builtin()
+    }
+
+    /// Returns the bundled logo if this extension was installed from the official catalog.
+    pub fn logo(&self) -> Option<ExtensionLogo> {
+        if !self.is_official() {
+            return None;
+        }
+        ExtensionLogo::for_catalog_id(&self.id)
     }
 
     pub fn is_user_installed(&self) -> bool {
@@ -478,6 +508,18 @@ impl ExtensionHost {
 
     pub fn extension(&self, id: &str) -> Option<&InstalledExtension> {
         self.extensions.iter().find(|extension| extension.id == id)
+    }
+
+    /// Returns the logo for an enabled official extension's root-search command.
+    pub fn command_logo(&self, command_id: &CommandId) -> Option<ExtensionLogo> {
+        if command_id.namespace() != EXTENSION_NAMESPACE {
+            return None;
+        }
+        let extension = self.extension(command_id.local())?;
+        if !extension.enabled {
+            return None;
+        }
+        extension.logo()
     }
 
     /// Finds an enabled extension by its id or one of its trigger keywords.
@@ -1456,6 +1498,14 @@ mod tests {
         let commands = host.commands();
         assert_eq!(commands.len(), 1);
         assert_eq!(commands[0].id.as_str(), EXTENSION_MANAGE_COMMAND_ID);
+        assert_eq!(
+            ExtensionLogo::for_catalog_id("spotify"),
+            Some(ExtensionLogo::Spotify)
+        );
+        assert_eq!(
+            host.command_logo(&CommandId::parse("extension:spotify").unwrap()),
+            None
+        );
     }
 
     #[test]
@@ -1481,6 +1531,21 @@ mod tests {
             &command.kind,
             CommandKind::Feature { namespace } if namespace == EXTENSION_NAMESPACE
         )));
+        for command in &commands {
+            let expected = match command.id.as_str() {
+                "extension:manage" => None,
+                "extension:color" => Some(ExtensionLogo::ColorPicker),
+                "extension:spotify" => Some(ExtensionLogo::Spotify),
+                "extension:github" => Some(ExtensionLogo::GitHub),
+                "extension:brew" => Some(ExtensionLogo::Brew),
+                other => panic!("unexpected command {other}"),
+            };
+            assert_eq!(host.command_logo(&command.id), expected);
+        }
+        assert_eq!(
+            host.command_logo(&CommandId::parse("app:spotify").unwrap()),
+            None
+        );
         assert!(host.trigger("Colour").is_some_and(|ext| ext.id == "color"));
         assert!(host.trigger("gh").is_some_and(|ext| ext.id == "github"));
         assert!(host.trigger("brew").is_some_and(|ext| ext.id == "brew"));
@@ -1597,6 +1662,21 @@ mod tests {
     }
 
     #[test]
+    fn user_manifest_with_an_official_id_does_not_get_its_logo() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext_dir = dir.path().join(EXTENSIONS_DIR);
+        fs::create_dir_all(&ext_dir).unwrap();
+        let manifest = WIKI.replace(r#""id": "wikipedia""#, r#""id": "spotify""#);
+        fs::write(ext_dir.join("spotify.json"), manifest).unwrap();
+
+        let mut host = ExtensionHost::load(dir.path());
+        host.set_enabled("spotify", true).unwrap();
+        let command = CommandId::parse("extension:spotify").unwrap();
+        assert!(host.commands().iter().any(|row| row.id == command));
+        assert_eq!(host.command_logo(&command), None);
+    }
+
+    #[test]
     fn invalid_manifests_are_reported_without_blocking_others() {
         let dir = tempfile::tempdir().unwrap();
         let ext_dir = dir.path().join(EXTENSIONS_DIR);
@@ -1645,6 +1725,14 @@ mod tests {
         assert!(host.trigger("color").is_none());
         assert!(host.query("color", "ff0000").is_err());
         assert_eq!(host.commands().len(), 4);
+        assert_eq!(
+            host.extension("color").and_then(InstalledExtension::logo),
+            Some(ExtensionLogo::ColorPicker)
+        );
+        assert_eq!(
+            host.command_logo(&CommandId::parse("extension:color").unwrap()),
+            None
+        );
         assert_eq!(host.filter("color")[0].id, "color");
         assert_eq!(host.filter("").len(), 4);
         assert!(host.filter("zzzz").is_empty());

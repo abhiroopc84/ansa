@@ -14,6 +14,7 @@ mod app;
 mod confetti;
 mod daily;
 mod demo;
+mod extension_logos;
 mod extensions;
 mod extensions_remote;
 mod features;

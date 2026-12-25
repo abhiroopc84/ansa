@@ -300,30 +300,6 @@ fn footer_primary(s: &Launcher) -> Option<String> {
 /// Right-aligned Raycast-style command footer: primary action pill followed by
 /// the Actions pill.
 pub(crate) fn floating_footer(s: &Launcher, t: &Theme) -> El {
-    let panel_open = s.panel.is_some();
-    let fill = if panel_open {
-        t.surface_raised.alpha(if s.glass { 0.80 } else { 1.0 })
-    } else {
-        t.surface.alpha(if s.glass { 0.74 } else { 1.0 })
-    };
-    let sheen_top = if t.dark {
-        Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
-    } else {
-        Color::WHITE.alpha(0.45)
-    };
-    let border = if panel_open {
-        t.border_strong
-    } else {
-        t.border
-    };
-    let shadow = rune::Shadow {
-        x: 0.0,
-        y: 4.0,
-        blur: 16.0,
-        spread: -2.0,
-        color: Color::BLACK.alpha(0.32),
-        inset: false,
-    };
     let mut right = row()
         .key("footer-extension-actions")
         .pin(
@@ -336,60 +312,22 @@ pub(crate) fn floating_footer(s: &Launcher, t: &Theme) -> El {
         .items_center();
     if let Some(primary) = footer_primary(s) {
         right = right.child(
-            row()
-                .key("footer-primary-action")
-                .role("button")
-                .label(primary.clone())
-                .focusable(true)
-                .hit()
-                .h(32.0)
-                .px(12.0)
-                .gap(7.0)
-                .center()
-                .radius(16.0)
-                .fill(fill)
-                .gradient(sheen_top, Color::WHITE.alpha(0.0))
-                .border(1.0, border)
-                .box_shadow(shadow)
-                .hover(t.hover)
-                .cursor(Cursor::Pointer)
-                .on_press(|s: &mut Launcher, tx: &mut Tx| s.activate_extension(tx))
-                .child(text(primary).font(sans(12.0, 500.0).lh(18.0)).color(t.text))
-                .child(keycap(platform_ui::enter_key(), *t)),
-        );
-    }
-    right.child(
-        row()
-            .key("footer-actions")
+            super::launcher::floating_pill(
+                "footer-primary-action",
+                primary.clone(),
+                s.panel.is_some(),
+                t,
+            )
             .role("button")
-            .label("Actions")
             .focusable(true)
             .hit()
-            .h(32.0)
-            .px(12.0)
-            .gap(7.0)
-            .center()
-            .radius(16.0)
-            .fill(fill)
-            .gradient(sheen_top, Color::WHITE.alpha(0.0))
-            .border(1.0, border)
-            .box_shadow(shadow)
-            .hover(t.hover)
             .cursor(Cursor::Pointer)
-            .on_press(|s: &mut Launcher, tx: &mut Tx| crate::input::toggle_actions(s, tx))
-            .child(
-                text("Actions")
-                    .font(sans(12.0, 500.0).lh(18.0))
-                    .color(t.text),
-            )
-            .child(
-                row()
-                    .gap(4.0)
-                    .items_center()
-                    .child(keycap(platform_ui::action_keycaps()[0], *t))
-                    .child(keycap(platform_ui::action_keycaps()[1], *t)),
-            ),
-    )
+            .on_press(|s: &mut Launcher, tx: &mut Tx| s.activate_extension(tx))
+            .child(text(primary).font(sans(12.0, 500.0).lh(18.0)).color(t.text))
+            .child(super::launcher::keycap(platform_ui::enter_key(), *t)),
+        );
+    }
+    right.child(super::launcher::floating_actions_button(s, t))
 }
 
 /// Section filter dropdown menu anchored under the header filter control.
