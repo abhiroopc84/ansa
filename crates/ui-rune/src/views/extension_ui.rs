@@ -12,7 +12,10 @@ use crate::extensions::{ExtensionMode, ExtensionView};
 use crate::features::FeatureMode;
 use crate::icons::Icon;
 use crate::platform_ui;
-use crate::theme::{CARD_RADIUS, CHIP_RADIUS, CLEAR, FLOATING_FOOTER_INSET, ROW_RADIUS, Theme};
+use crate::theme::{
+    CARD_RADIUS, CHIP_RADIUS, CLEAR, FLOATING_FOOTER_CLEARANCE, FLOATING_FOOTER_INSET, ROW_RADIUS,
+    Theme,
+};
 
 fn sans(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
@@ -161,7 +164,7 @@ fn list_shell(children: Vec<El>) -> El {
         })
         .padding(8.0)
         .pt(6.0)
-        .pb(FLOATING_FOOTER_INSET + 44.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(1.0);
     for child in children {
         list = list.child(child);
@@ -421,6 +424,7 @@ fn console_preview(mode: &ExtensionMode, t: &Theme) -> El {
         .h_full()
         .min_h(0.0)
         .padding(18.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(10.0)
         .child(
             row()
@@ -513,6 +517,7 @@ fn brew_preview(
         .h_full()
         .min_h(0.0)
         .padding(18.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(12.0)
         .scroll(ScrollSpec {
             stick_bottom: false,

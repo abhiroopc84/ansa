@@ -18,8 +18,8 @@ use crate::platform_ui;
 use crate::setup::{step_body, step_title};
 use crate::theme::{
     self, CAPTURE_CORNER_RADIUS, CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, CORNER_RADIUS,
-    FLOATING_FOOTER_FADE, FLOATING_FOOTER_INSET, HEADER_HEIGHT, KEYCAP_RADIUS, MODAL_RADIUS,
-    ROW_HEIGHT, ROW_RADIUS, SHELL_MARGIN, Theme, WIDTH,
+    FLOATING_FOOTER_CLEARANCE, FLOATING_FOOTER_FADE, FLOATING_FOOTER_INSET, HEADER_HEIGHT,
+    KEYCAP_RADIUS, MODAL_RADIUS, ROW_HEIGHT, ROW_RADIUS, SHELL_MARGIN, Theme, WIDTH,
 };
 use crate::views::clipboard::{
     ClipboardKind, ClipboardMode, ClipboardStatus, ClipboardTypeFilter, ImagePreview, LinkPreview,
@@ -863,7 +863,7 @@ fn list_shell(children: Vec<El>) -> El {
         })
         .padding(8.0)
         .pt(2.0)
-        .pb(FLOATING_FOOTER_INSET + 48.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(2.0);
     for child in children {
         list = list.child(child);
@@ -1072,7 +1072,11 @@ fn command_preview(s: &Launcher, command: &Command, t: &Theme, scale: f32) -> El
         .h_full()
         .min_h(0.0)
         .padding(18.0)
-        .gap(12.0);
+        .pb(FLOATING_FOOTER_CLEARANCE)
+        .gap(12.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
     pane = pane.child(
         row()
             .w_full()
@@ -1291,6 +1295,7 @@ fn emoji_view(s: &Launcher, t: &Theme) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .pb(FLOATING_FOOTER_CLEARANCE)
             .child(grid_flex),
     )
 }
@@ -1642,7 +1647,11 @@ fn extension_store_preview(t: &Theme) -> El {
         .h_full()
         .min_h(0.0)
         .padding(20.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(12.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(
             row()
                 .w_full()
@@ -2142,6 +2151,7 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme, scale: f
         .h_full()
         .min_h(0.0)
         .padding(20.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(12.0)
         .child(
             row()
@@ -2400,6 +2410,7 @@ fn extension_result_preview(
         .h_full()
         .min_h(0.0)
         .padding(18.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(12.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
@@ -2565,6 +2576,7 @@ fn extension_console_preview(mode: &ExtensionMode, t: &Theme) -> El {
         .h_full()
         .min_h(0.0)
         .padding(18.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(10.0)
         .child(header)
         .child(
@@ -2918,14 +2930,21 @@ fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
                     .trim()
                     .to_owned()
             });
-            content = content.child(el().w_full().grow(1.0).min_h(0.0).child(link_preview_card(
+            content = content.child(link_preview_card(
                 preview.link.as_ref(),
                 s.local.link_pixels.get(&url_key),
                 t,
-            )));
+            ));
         }
         ClipboardKind::Files => {
-            let mut files = col().w_full().grow(1.0).min_h(0.0).gap(6.0);
+            let mut files = col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .gap(6.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                });
             if preview.files.is_empty() {
                 files = files.child(
                     text(preview.text.clone())
@@ -3133,6 +3152,7 @@ fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
         .w_full()
         .h_full()
         .min_h(0.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .child(content)
         .child(
             col()
@@ -3161,7 +3181,7 @@ fn link_preview_card(
         }) => {
             if let Some(image) = pixels.and_then(|pixels| pixels.image.as_ref()) {
                 el().w_full()
-                    .h(230.0)
+                    .max_h(230.0)
                     .radius(CARD_RADIUS)
                     .clip_rounded(CARD_RADIUS)
                     .fill(t.surface)
@@ -3169,7 +3189,7 @@ fn link_preview_card(
                     .child(el().w_full().h_full().pixels_fit(image, SurfaceFit::Fit))
             } else {
                 el().w_full()
-                    .h(160.0)
+                    .max_h(160.0)
                     .radius(CARD_RADIUS)
                     .fill(t.surface)
                     .border(1.0, t.border)
@@ -3182,7 +3202,7 @@ fn link_preview_card(
             ..
         }) => el()
             .w_full()
-            .h(160.0)
+            .max_h(160.0)
             .radius(CARD_RADIUS)
             .fill(t.surface)
             .border(1.0, t.border)
@@ -3198,19 +3218,14 @@ fn link_preview_card(
         })
         | None => el()
             .w_full()
-            .h(160.0)
+            .max_h(160.0)
             .radius(CARD_RADIUS)
             .fill(t.surface)
             .border(1.0, t.border)
             .center()
             .child(glyph_tile(Icon::Link, 40.0, *t, false)),
     };
-    col().w_full().grow(1.0).min_h(0.0).child(
-        el().w_full()
-            .radius(CARD_RADIUS)
-            .clip_rounded(CARD_RADIUS)
-            .child(banner),
-    )
+    banner.grow(1.0).min_h(0.0)
 }
 
 fn keyword_chip(keyword: &str, t: &Theme) -> El {
@@ -3347,7 +3362,12 @@ fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme) -> El {
             t,
         ));
     }
-    let mut pane = col().key("snippet-preview").w_full().h_full().min_h(0.0);
+    let mut pane = col()
+        .key("snippet-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .pb(FLOATING_FOOTER_CLEARANCE);
     if let Some(row_data) = mode.selected_row() {
         let expanded = ansa_snippets::expand_placeholders(
             &row_data.body,
@@ -3531,7 +3551,12 @@ fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme) -> El {
             t,
         ));
     }
-    let mut pane = col().key("script-preview").w_full().h_full().min_h(0.0);
+    let mut pane = col()
+        .key("script-preview")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .pb(FLOATING_FOOTER_CLEARANCE);
     if let Some(row_data) = mode.selected_row() {
         let running = mode.is_running() && row_data.running;
         let status = if running {
@@ -3685,6 +3710,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
         .h_full()
         .min_h(0.0)
         .padding(16.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(10.0)
         .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
         .border_layout();
@@ -4102,6 +4128,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
     right = right.child(
         el().w_full()
             .padding(12.0)
+            .pb(FLOATING_FOOTER_CLEARANCE)
             .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
             .border_layout()
             .child(footer),
@@ -4319,7 +4346,11 @@ fn windows_surface(s: &Launcher, mode: &crate::views::windows::WindowMode, t: &T
         .h_full()
         .min_h(0.0)
         .padding(18.0)
-        .gap(10.0);
+        .pb(FLOATING_FOOTER_CLEARANCE)
+        .gap(10.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
     if let Some(row_data) = selected {
         let shortcut = row_data.shortcut.clone();
         let mut heading = row().w_full().gap(10.0).items_baseline().child(

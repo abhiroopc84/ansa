@@ -12,6 +12,10 @@ pub(crate) const CONTENT_HEIGHT: f32 = 440.0;
 pub(crate) const FLOATING_FOOTER_INSET: f32 = 10.0;
 /// Height of the bottom fade where content dissolves under the floating buttons.
 pub(crate) const FLOATING_FOOTER_FADE: f32 = 56.0;
+/// Bottom clearance for content inside surfaces that render the floating footer
+/// pills: footer inset (10) + pill height (36) + gap (12), matching the launcher
+/// list padding and keeping content above both the pills and the bottom fade.
+pub(crate) const FLOATING_FOOTER_CLEARANCE: f32 = FLOATING_FOOTER_INSET + 48.0;
 /// Form header + body + footer height.
 pub(crate) const FORM_HEIGHT: f32 = 582.0;
 /// Form footer height.

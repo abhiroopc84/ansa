@@ -14,7 +14,8 @@ use crate::ai::{self, QuickMenu};
 use crate::icons::Icon;
 use crate::platform_ui;
 use crate::theme::{
-    CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, FLOATING_FOOTER_INSET, ROW_RADIUS, Theme,
+    CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, FLOATING_FOOTER_CLEARANCE,
+    FLOATING_FOOTER_INSET, ROW_RADIUS, Theme,
 };
 
 pub(crate) fn sans(size: f32, weight: f32) -> TextStyle {
@@ -476,6 +477,7 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
         .grow(1.0)
         .min_h(0.0)
         .padding(16.0)
+        .pb(FLOATING_FOOTER_CLEARANCE)
         .gap(10.0);
 
     let model_label = s
@@ -915,9 +917,9 @@ pub(crate) fn quick_menu_overlay(s: &Launcher, t: &Theme) -> El {
         .key("ai-menu")
         .pin(
             None,
+            None,
             Some(FLOATING_FOOTER_INSET),
             Some(FLOATING_FOOTER_INSET + 42.0),
-            None,
         )
         .w(360.0)
         .gap(0.0)
