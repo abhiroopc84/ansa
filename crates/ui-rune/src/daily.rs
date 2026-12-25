@@ -26,6 +26,9 @@ pub const DATA_DIR_ENV: &str = "ANSA_DATA_DIR";
 /// Stable desktop-only identity used to open the setup surface.
 pub const SETUP_COMMAND_ID: &str = "ansa:setup";
 
+/// Stable feature-command identity for the explicit Open Camera entry point.
+pub const CAMERA_COMMAND_ID: &str = "camera:open";
+
 /// Maximum emoji results rendered in the desktop mode.
 pub const EMOJI_LIMIT: usize = 24;
 
@@ -129,6 +132,38 @@ pub fn setup_command() -> Command {
     .with_search_role(ansa_domain::SearchRole::Setup)
 }
 
+/// Explicit opt-in Open Camera command. It is a feature command so search can
+/// list it, while choosing it is the only path that starts camera hardware.
+fn camera_command() -> Command {
+    Command::new(
+        CommandId::new(CAMERA_COMMAND_ID).expect("static command ID"),
+        "Open Camera",
+        CommandKind::Feature {
+            namespace: "camera".to_owned(),
+        },
+    )
+    .with_subtitle("System")
+    .with_keywords([
+        "camera",
+        "webcam",
+        "mirror",
+        "photo",
+        "selfie",
+        "picture",
+        "open camera",
+    ])
+}
+
+fn with_camera_command(mut commands: Vec<Command>) -> Vec<Command> {
+    if !commands
+        .iter()
+        .any(|command| command.id.as_str() == CAMERA_COMMAND_ID)
+    {
+        commands.push(camera_command());
+    }
+    commands
+}
+
 /// Built-in commands shown before or instead of a composed catalog.
 pub fn builtin_commands() -> Vec<Command> {
     vec![
@@ -145,6 +180,7 @@ pub fn builtin_commands() -> Vec<Command> {
             BuiltinCommand::Settings,
         )
         .with_alias("settings"),
+        camera_command(),
         builtin(
             "ansa:about",
             "About ansa",
@@ -396,6 +432,7 @@ pub fn compose_catalog(driver: &DailyDriver, apps: &[AppEntry]) -> Result<Catalo
         .collect();
     #[cfg(windows)]
     let commands = with_setup_command(composition.commands);
+    let commands = with_camera_command(commands);
     let quicklinks = commands
         .iter()
         .filter(|command| matches!(command.kind, CommandKind::Quicklink { .. }))
@@ -1413,6 +1450,33 @@ mod tests {
         .expect("catalog fallback");
         assert_eq!(load.applications, 1);
         assert_eq!(load.quicklinks, 0);
+    }
+
+    #[test]
+    fn open_camera_is_an_explicit_feature_command() {
+        let commands = builtin_commands();
+        let camera = commands
+            .iter()
+            .find(|command| command.id.as_str() == CAMERA_COMMAND_ID)
+            .expect("camera command is listed");
+        assert_eq!(camera.title, "Open Camera");
+        assert_eq!(
+            camera.kind,
+            CommandKind::Feature {
+                namespace: "camera".into()
+            }
+        );
+        assert!(camera.keywords.iter().any(|keyword| keyword == "camera"));
+        assert!(camera.keywords.iter().any(|keyword| keyword == "photo"));
+    }
+
+    #[test]
+    fn camera_command_is_added_exactly_once() {
+        let commands = with_camera_command(vec![]);
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].id.as_str(), CAMERA_COMMAND_ID);
+        let commands = with_camera_command(commands);
+        assert_eq!(commands.len(), 1);
     }
 
     #[test]

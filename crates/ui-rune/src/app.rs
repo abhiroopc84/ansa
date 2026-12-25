@@ -83,6 +83,8 @@ pub(crate) struct Launcher {
     pub(crate) icon_pending: Arc<Mutex<HashSet<String>>>,
     pub(crate) spotify_login: Option<u64>,
     pub(crate) next_spotify_login: u64,
+    pub(crate) camera_dialog: Option<crate::views::camera::CameraDialogRequest>,
+    pub(crate) next_camera_dialog_id: u64,
 }
 
 /// Inputs resolved from the command line before the window exists.
@@ -233,6 +235,8 @@ impl Launcher {
             icon_pending: Arc::new(Mutex::new(HashSet::new())),
             spotify_login: None,
             next_spotify_login: 0,
+            camera_dialog: None,
+            next_camera_dialog_id: 0,
         };
         launcher.load(args);
         launcher
@@ -519,6 +523,9 @@ impl Launcher {
     }
 
     pub(crate) fn launcher_height(&self) -> f32 {
+        if self.camera_active() {
+            return theme::CAMERA_HEIGHT;
+        }
         if self.local.form.is_some() {
             return theme::FORM_HEIGHT;
         }
@@ -643,6 +650,7 @@ impl Launcher {
             }
             return;
         }
+        self.leave_camera_on_hide();
         self.settings_open = true;
         self.suppress_focus_dismiss = true;
         self.ai_prepare_fields();
@@ -664,6 +672,16 @@ impl Launcher {
         if let Some(window) = &self.settings_window {
             window.close();
         }
+    }
+
+    /// Opens the native Settings window on the Extensions tab with the given
+    /// real catalog command selected (Actions -> Configure Command). Closing
+    /// Settings restores the launcher query with its text selected.
+    pub(crate) fn open_settings_for_command(&mut self, command_id: &str, tx: &mut Tx) {
+        self.settings.section = crate::settings::EXTENSIONS_SECTION_INDEX;
+        self.settings.selected_command = Some(command_id.to_owned());
+        self.settings.restore_search_selection = true;
+        self.show_settings(tx);
     }
 
     pub(crate) fn open_setup_from_settings(&mut self, reset: bool, tx: &mut Tx) {
@@ -715,6 +733,7 @@ impl Launcher {
             return;
         }
         self.close_quick_look();
+        self.leave_camera_on_hide();
         self.visible = false;
         self.handle.hide();
         if restore && self.home.preferences.reset == ansa_storage::RootReset::Immediate {
@@ -842,19 +861,9 @@ impl Launcher {
                     .retain(|id| available.contains(id));
             }
         }
-        let snapshot = self.home.preferences.clone();
+        self.save_launcher_preferences();
         let history = self.home.history.clone();
         if let Some(driver) = self.driver.as_ref() {
-            let revision = driver
-                .get_setting(SettingKey::LauncherPreferences)
-                .ok()
-                .flatten()
-                .and_then(|snapshot| snapshot.revision);
-            let _ = driver.set_setting(
-                SettingKey::LauncherPreferences,
-                &SettingValue::LauncherPreferences(snapshot),
-                revision,
-            );
             let history_revision = driver
                 .get_setting(SettingKey::LauncherHistory)
                 .ok()
@@ -867,6 +876,23 @@ impl Launcher {
             );
         }
         self.refresh_home();
+    }
+
+    /// Persists the current launcher preferences through the revisioned settings API.
+    pub(crate) fn save_launcher_preferences(&self) {
+        let Some(driver) = self.driver.as_ref() else {
+            return;
+        };
+        let revision = driver
+            .get_setting(SettingKey::LauncherPreferences)
+            .ok()
+            .flatten()
+            .and_then(|snapshot| snapshot.revision);
+        let _ = driver.set_setting(
+            SettingKey::LauncherPreferences,
+            &SettingValue::LauncherPreferences(self.home.preferences.clone()),
+            revision,
+        );
     }
 
     pub(crate) fn toggle_favorite(&mut self, id: &CommandId) {
@@ -987,6 +1013,9 @@ impl Launcher {
         let mut changed = false;
         let (ai_changed, ai_active) = crate::ai::poll_ai(self, tx);
         changed |= ai_changed;
+        if self.poll_camera() {
+            changed = true;
+        }
         if self.last_power_check.elapsed() >= Duration::from_secs(1) {
             self.last_power_check = Instant::now();
             let fallback = glass_fallback_active();
@@ -1104,11 +1133,13 @@ impl Launcher {
             smoke::run(self, tx);
         }
         // Keep a lightweight poll timer for clipboard capture, OCR and shortcut queues.
-        let wake = if cfg!(windows) && self.setup_shortcut_recording() {
+        let camera_fast = self.camera_needs_fast_tick();
+        let wake = if (cfg!(windows) && self.setup_shortcut_recording()) || camera_fast {
             Duration::from_millis(16)
         } else if (self.startup_smoke && self.smoke_frames < 2) || shrink_pending {
             Duration::from_millis(30)
-        } else if self.quick_look_has_media()
+        } else if self.camera_active()
+            || self.quick_look_has_media()
             || ai_active
             || self.ai.quick.stream.streaming
             || self.ai.chat.stream.streaming

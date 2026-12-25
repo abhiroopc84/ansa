@@ -68,6 +68,21 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
         }
     };
     check("built-in catalog loaded", s.engine.catalog().len() >= 4);
+    let camera_command = s
+        .engine
+        .catalog()
+        .iter()
+        .find(|command| command.id.as_str() == crate::daily::CAMERA_COMMAND_ID);
+    check(
+        "open camera command is listed without opening hardware",
+        camera_command.is_some_and(|command| {
+            command.title == "Open Camera"
+                && matches!(
+                    &command.kind,
+                    ansa_domain::CommandKind::Feature { namespace } if namespace == "camera"
+                )
+        }),
+    );
     check(
         "home rows assembled",
         !s.home.model.rows.is_empty() || s.demo,

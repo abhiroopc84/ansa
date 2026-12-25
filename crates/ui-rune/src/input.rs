@@ -183,6 +183,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 return true;
             }
             if lower == 'q' && !ev.mods.shift {
+                s.leave_camera_on_hide();
                 tx.quit();
                 return true;
             }
@@ -246,14 +247,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         match &ev.key {
             Key::Escape => {
                 s.panel = None;
-                tx.focus(
-                    if s.local.mode.is_some() {
-                        "feature-search"
-                    } else {
-                        "search"
-                    },
-                    false,
-                );
+                focus_feature_or_search(s, tx);
                 return true;
             }
             Key::Down => {
@@ -331,6 +325,41 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
 
     // Feature surfaces.
     if s.local.mode.is_some() {
+        if s.active_feature_kind() == Some(FeatureKind::Camera) && s.panel.is_none() {
+            let ctrl = ev.mods.ctrl || ev.mods.cmd;
+            if ctrl && key_text_char(&ev.key).is_some_and(|ch| ch.eq_ignore_ascii_case(&'m')) {
+                s.camera_toggle_mirror();
+                return true;
+            }
+            match &ev.key {
+                Key::Tab => {
+                    s.camera_cycle(if ev.mods.shift { -1 } else { 1 });
+                    return true;
+                }
+                Key::Down => {
+                    s.camera_cycle(1);
+                    return true;
+                }
+                Key::Up => {
+                    s.camera_cycle(-1);
+                    return true;
+                }
+                Key::Text(text) if !ctrl && !ev.mods.alt && text.eq_ignore_ascii_case("m") => {
+                    s.camera_toggle_mirror();
+                    return true;
+                }
+                Key::Text(text)
+                    if !ctrl
+                        && !ev.mods.alt
+                        && text.eq_ignore_ascii_case("r")
+                        && s.camera_can_retry() =>
+                {
+                    s.camera_retry();
+                    return true;
+                }
+                _ => {}
+            }
+        }
         if s.active_feature_kind() == Some(FeatureKind::Clipboard) {
             let ctrl = ev.mods.ctrl || ev.mods.cmd;
             if ctrl && !ev.mods.alt && !ev.mods.shift {
@@ -392,6 +421,10 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
         }
         match &ev.key {
             Key::Escape => {
+                if s.active_feature_kind() == Some(FeatureKind::Camera) {
+                    s.close_camera(tx);
+                    return true;
+                }
                 if matches!(
                     s.local.mode.as_ref(),
                     Some(crate::features::FeatureMode::Extensions(mode)) if mode.store.is_some()
@@ -438,6 +471,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                     Some(FeatureKind::Scripts) => s.activate_scripts(tx),
                     Some(FeatureKind::Windows) => s.activate_window_row(tx),
                     Some(FeatureKind::Extensions) => s.activate_extension(tx),
+                    Some(FeatureKind::Camera) => s.camera_take_photo(tx),
                     None => {}
                 }
                 return true;
@@ -551,6 +585,7 @@ fn reveal_feature_selection(s: &Launcher, tx: &mut Tx) {
                 Some(format!("extension-result-{}", mode.selected))
             }
         },
+        Some(crate::features::FeatureMode::Camera(_)) => None,
         None => None,
     };
     if let Some(key) = key {
@@ -659,6 +694,7 @@ pub(crate) fn activate(s: &mut Launcher, tx: &mut Tx) {
             Some(FeatureKind::Scripts) => s.activate_scripts(tx),
             Some(FeatureKind::Windows) => s.activate_window_row(tx),
             Some(FeatureKind::Extensions) => s.activate_extension(tx),
+            Some(FeatureKind::Camera) => s.camera_take_photo(tx),
             None => {}
         }
         return;
@@ -985,6 +1021,48 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                 }
             }
         }
+        FeatureKind::Camera => {
+            let mode = match s.local.mode.as_ref()? {
+                crate::features::FeatureMode::Camera(mode) => mode,
+                _ => return None,
+            };
+            entries.push(ActionEntry::new(ActionId::Primary, "Take Photo"));
+            entries.push(ActionEntry::new(
+                ActionId::CopyTarget,
+                if mode.mirror_enabled() {
+                    "Turn Mirror Off"
+                } else {
+                    "Mirror Video"
+                },
+            ));
+            if mode.device_count() > 1 {
+                entries.push(ActionEntry::new(
+                    ActionId::QuickLookClipboard,
+                    "Switch Camera",
+                ));
+                for (index, device) in mode.devices().iter().enumerate() {
+                    let current = mode.selected_id() == Some(device.id.as_str());
+                    entries.push(ActionEntry::new(
+                        ActionId::WindowAction(index as u8),
+                        format!(
+                            "Use Camera: {}{}",
+                            device.name,
+                            if current { " (Current)" } else { "" }
+                        ),
+                    ));
+                }
+            }
+            if mode.can_retry() {
+                entries.push(ActionEntry::new(ActionId::CancelRun, "Try Again"));
+            }
+            if mode.has_saved_photo() {
+                entries.push(ActionEntry::new(ActionId::OpenClipboardFile, "Open Photo"));
+                entries.push(ActionEntry::new(
+                    ActionId::ShowClipboardFile,
+                    "Show Photo in Folder",
+                ));
+            }
+        }
     }
     if entries.is_empty() {
         return None;
@@ -998,17 +1076,20 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
     ))
 }
 
+/// Restores keyboard focus after closing an action panel. Camera has no
+/// search field in its header, so focus returns to the surface itself.
+fn focus_feature_or_search(s: &Launcher, tx: &mut Tx) {
+    match s.active_feature_kind() {
+        Some(FeatureKind::Camera) => {}
+        Some(_) => tx.focus("feature-search", false),
+        None => tx.focus("search", false),
+    }
+}
+
 pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
     if s.panel.is_some() {
         s.panel = None;
-        tx.focus(
-            if s.local.mode.is_some() {
-                "feature-search"
-            } else {
-                "search"
-            },
-            false,
-        );
+        focus_feature_or_search(s, tx);
         return;
     }
     if let Some((target, entries)) = feature_action_entries(s) {
@@ -1115,6 +1196,12 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
     if !s.home.history.usage.is_empty() {
         entries.push(ActionEntry::new(ActionId::ResetRanking, "Reset Ranking"));
     }
+    if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
+        entries.push(
+            ActionEntry::new(ActionId::ConfigureWindowCommand, "Configure Command")
+                .with_shortcut("Ctrl ,"),
+        );
+    }
     let target = PanelTarget::Command {
         id: command.id.clone(),
         token: s.engine.query_token(),
@@ -1152,6 +1239,20 @@ pub(crate) fn execute_action_id_pub(
 }
 
 fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTarget, tx: &mut Tx) {
+    if s.active_feature_kind() == Some(FeatureKind::Camera) {
+        s.panel = None;
+        match action {
+            Some(ActionId::Primary) => s.camera_take_photo(tx),
+            Some(ActionId::CopyTarget) => s.camera_toggle_mirror(),
+            Some(ActionId::QuickLookClipboard) => s.camera_cycle(1),
+            Some(ActionId::WindowAction(index)) => s.camera_select_index(index as usize),
+            Some(ActionId::OpenClipboardFile) => s.camera_open_photo(),
+            Some(ActionId::ShowClipboardFile) => s.camera_reveal_photo(),
+            Some(ActionId::CancelRun) => s.camera_retry(),
+            _ => {}
+        }
+        return;
+    }
     match action {
         Some(ActionId::Primary) => {
             s.panel = None;
@@ -1286,7 +1387,11 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
         Some(ActionId::ConfigureWindowCommand) => {
             s.panel = None;
             if let PanelTarget::Command { id, .. } = target {
-                s.configure_window_command(id.local(), tx);
+                if id.as_str() == crate::daily::CAMERA_COMMAND_ID {
+                    s.open_camera_settings(tx);
+                } else {
+                    s.configure_window_command(id.local(), tx);
+                }
             }
         }
         Some(ActionId::DuplicateWindowCommand) => {

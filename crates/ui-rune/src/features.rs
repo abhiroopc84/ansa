@@ -27,6 +27,7 @@ use crate::daily;
 use crate::extensions::ExtensionMode;
 use crate::link_preview::{LinkMetadata, LinkStage};
 use crate::setup::SetupState;
+use crate::views::camera::CameraUi;
 use crate::views::clipboard::{
     ClipboardKind, ClipboardMode, ClipboardPreview, ClipboardRow, ClipboardStatus,
     ClipboardTypeFilter, FilePreviewEntry, ImagePreview, LinkPreview, LinkPreviewStatus,
@@ -54,6 +55,7 @@ pub(crate) enum FeatureKind {
     Scripts,
     Windows,
     Extensions,
+    Camera,
 }
 
 impl FeatureKind {
@@ -64,6 +66,7 @@ impl FeatureKind {
             Self::Scripts => "scripts",
             Self::Windows => "windows",
             Self::Extensions => "extensions",
+            Self::Camera => "camera",
         }
     }
 
@@ -75,6 +78,7 @@ impl FeatureKind {
             Self::Windows if catalog => "Search window layouts…",
             Self::Windows => "Search open windows…",
             Self::Extensions => "Search extensions…",
+            Self::Camera => "Camera",
         }
     }
 }
@@ -113,6 +117,8 @@ pub(crate) fn feature_prefix(query: &str) -> Option<(FeatureKind, &str)> {
         "snippet" | "snippets" => Some((FeatureKind::Snippets, rest)),
         "script" | "scripts" => Some((FeatureKind::Scripts, rest)),
         "window" | "windows" => Some((FeatureKind::Windows, rest)),
+        // Camera is never entered by typing a prefix: it starts hardware only
+        // after the explicit Open Camera command is run.
         _ => None,
     }
 }
@@ -125,6 +131,7 @@ pub(crate) enum FeatureMode {
     Scripts(ScriptsMode),
     Windows(WindowMode),
     Extensions(ExtensionMode),
+    Camera(CameraUi),
 }
 
 impl FeatureMode {
@@ -135,6 +142,7 @@ impl FeatureMode {
             Self::Scripts(_) => FeatureKind::Scripts,
             Self::Windows(_) => FeatureKind::Windows,
             Self::Extensions(_) => FeatureKind::Extensions,
+            Self::Camera(_) => FeatureKind::Camera,
         }
     }
 
@@ -154,6 +162,7 @@ impl FeatureMode {
                 mode.apply_query(filter);
             }
             Self::Extensions(mode) => mode.query = query.to_owned(),
+            Self::Camera(_) => {}
         }
     }
 
@@ -164,6 +173,9 @@ impl FeatureMode {
             Self::Scripts(mode) => mode.select(delta),
             Self::Windows(mode) => mode.select(delta),
             Self::Extensions(mode) => mode.select(delta),
+            Self::Camera(mode) => {
+                let _ = mode.cycle(delta);
+            }
         }
     }
 
@@ -174,6 +186,7 @@ impl FeatureMode {
             Self::Scripts(mode) => mode.select_index(index),
             Self::Windows(mode) => mode.select_index(index),
             Self::Extensions(mode) => mode.select_index(index),
+            Self::Camera(mode) => mode.select_index(index),
         }
     }
 
@@ -184,6 +197,7 @@ impl FeatureMode {
             Self::Scripts(mode) => mode.visible_indices().len(),
             Self::Windows(mode) => mode.rows().len(),
             Self::Extensions(mode) => mode.row_count,
+            Self::Camera(mode) => mode.device_count(),
         }
     }
 }
@@ -1080,6 +1094,14 @@ impl Launcher {
                 }
                 while self.local.extension_runner.try_recv().is_some() {}
             }
+            Some(FeatureMode::Camera(mode)) => {
+                // Closing camera mode invalidates any pending native save
+                // dialog; its late callback is ignored by request id.
+                if mode.dialog_open() {
+                    self.camera_dialog = None;
+                    self.suppress_focus_dismiss = false;
+                }
+            }
             Some(_) | None => {}
         }
         self.local.form = None;
@@ -1147,6 +1169,7 @@ impl Launcher {
             FeatureKind::Extensions => {
                 FeatureMode::Extensions(ExtensionMode::manager(String::new()))
             }
+            FeatureKind::Camera => FeatureMode::Camera(CameraUi::start()),
         }
     }
 
@@ -1668,6 +1691,9 @@ impl Launcher {
         self.local.clipboard_menu = None;
         self.local.clipboard_type_open = false;
         self.local.feature_menu = None;
+        if self.camera_active() {
+            self.leave_feature_mode();
+        }
         self.ensure_local_services();
         self.rebuild_feature_providers();
         let catalog = kind == FeatureKind::Windows && is_window_catalog(&self.query.text);
@@ -1694,6 +1720,9 @@ impl Launcher {
         self.local.clipboard_menu = None;
         self.local.clipboard_type_open = false;
         self.local.feature_menu = None;
+        if self.camera_active() {
+            self.leave_feature_mode();
+        }
         self.ensure_local_services();
         self.rebuild_feature_providers();
         let catalog = kind == FeatureKind::Windows && is_window_catalog(&self.query.text);
@@ -3808,6 +3837,11 @@ impl Launcher {
                     if let Some(driver) = self.driver.as_ref() {
                         self.setup = Some(SetupState::new(driver.onboarding()));
                     }
+                    return;
+                }
+                if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
+                    self.open_camera(tx);
+                    self.record_use(&command.id);
                     return;
                 }
                 if command.id.as_str() == ansa_alpha::CLIPBOARD_MANAGE_COMMAND_ID {

@@ -309,6 +309,9 @@ fn native_artwork(
 }
 
 fn command_artwork(s: &Launcher, command: &Command, size: f32, t: Theme, selected: bool) -> El {
+    if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
+        return crate::views::camera::camera_badge(size);
+    }
     if command.search_role == ansa_domain::SearchRole::WindowManagement {
         let local = command.id.local();
         let region = s
@@ -366,8 +369,12 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     let panel_height = s.launcher_height();
     let content_height = panel_height;
     let expanded = panel_height > HEADER_HEIGHT + 2.5;
-    let show_floating_actions =
-        expanded && s.local.form.is_none() && s.setup.is_none() && s.detail.is_none();
+    let camera_active = s.active_feature_kind() == Some(FeatureKind::Camera);
+    let show_floating_actions = expanded
+        && s.local.form.is_none()
+        && s.setup.is_none()
+        && s.detail.is_none()
+        && !camera_active;
 
     let radius = shell_radius(s);
     let margin = shell_margin(s);
@@ -410,13 +417,12 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         panel = panel.system_material_with(SystemMaterial::Glass, params);
     }
 
-    // Header / search row.
-    let mut content = col()
-        .key("shell")
-        .w_full()
-        .h(content_height)
-        .min_h(0.0)
-        .child(header(s, &t, insets));
+    // Header / search row. Open Camera is edge-to-edge and draws its own
+    // compact back affordance over the preview.
+    let mut content = col().key("shell").w_full().h(content_height).min_h(0.0);
+    if !camera_active {
+        content = content.child(header(s, &t, insets));
+    }
 
     let body = if let Some(setup) = &s.setup {
         setup_card(s, setup, &t)
@@ -583,33 +589,43 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
     } else if s.local.form.is_some() {
         bar = bar.child(spacer());
     } else if let Some(kind) = s.active_feature_kind() {
-        let catalog = s
-            .local
-            .mode
-            .as_ref()
-            .is_some_and(|mode| matches!(mode, FeatureMode::Windows(mode) if mode.catalog));
-        let feature_placeholder: String = if kind == FeatureKind::Extensions {
-            s.extension_placeholder()
+        if kind == FeatureKind::Camera {
+            bar = bar.child(
+                row()
+                    .key("camera-header-title")
+                    .grow(1.0)
+                    .items_center()
+                    .child(text("Camera").font(sans(17.0, 500.0)).color(t.text)),
+            );
         } else {
-            kind.placeholder(catalog).to_owned()
-        };
-        let mut feature_input = text_input(&s.feature_edit, sans(17.0, 480.0).lh(26.0))
-            .key("feature-search")
-            .label("Search feature")
-            .single_line()
-            .grow(1.0)
-            .h(38.0)
-            .py(6.0)
-            .color(t.text)
-            .placeholder(feature_placeholder, t.muted_text)
-            .on_edit(|s: &mut Launcher| &mut s.feature_edit)
-            .on_input_change(|s: &mut Launcher, _tx: &mut Tx| {
-                s.on_feature_query_changed();
-            });
-        if s.setup.is_some() || s.local.form.is_some() || s.window.editor.is_some() {
-            feature_input = feature_input.read_only(true);
+            let catalog = s
+                .local
+                .mode
+                .as_ref()
+                .is_some_and(|mode| matches!(mode, FeatureMode::Windows(mode) if mode.catalog));
+            let feature_placeholder: String = if kind == FeatureKind::Extensions {
+                s.extension_placeholder()
+            } else {
+                kind.placeholder(catalog).to_owned()
+            };
+            let mut feature_input = text_input(&s.feature_edit, sans(17.0, 480.0).lh(26.0))
+                .key("feature-search")
+                .label("Search feature")
+                .single_line()
+                .grow(1.0)
+                .h(38.0)
+                .py(6.0)
+                .color(t.text)
+                .placeholder(feature_placeholder, t.muted_text)
+                .on_edit(|s: &mut Launcher| &mut s.feature_edit)
+                .on_input_change(|s: &mut Launcher, _tx: &mut Tx| {
+                    s.on_feature_query_changed();
+                });
+            if s.setup.is_some() || s.local.form.is_some() || s.window.editor.is_some() {
+                feature_input = feature_input.read_only(true);
+            }
+            bar = bar.child(feature_input);
         }
-        bar = bar.child(feature_input);
     } else {
         bar = bar.child(
             text(if s.setup.is_some() {
@@ -1219,6 +1235,121 @@ fn emoji_view(s: &Launcher, t: &Theme) -> El {
     )
 }
 
+/// Continuous floating pill palette: plate fill, glass sheen, border, hover,
+/// label text and keycap fill/border/text. Launcher pills resolve it directly
+/// from the active Theme; camera pills interpolate their dark and light glass
+/// palettes while the adaptive foreground transitions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FloatingPillPalette {
+    pub(crate) fill: Color,
+    pub(crate) sheen_top: Color,
+    pub(crate) border: Color,
+    pub(crate) hover: Color,
+    pub(crate) text: Color,
+    pub(crate) muted_text: Color,
+    pub(crate) keycap_fill: Color,
+    pub(crate) keycap_border: Color,
+    pub(crate) keycap_text: Color,
+    pub(crate) glass: bool,
+}
+
+fn lerp_pill_color(a: Color, b: Color, t: f32) -> Color {
+    Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
+    }
+}
+
+impl FloatingPillPalette {
+    pub(crate) fn from_theme(t: &Theme, panel_open: bool) -> Self {
+        let sheen_top = if t.dark {
+            Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
+        } else {
+            Color::WHITE.alpha(0.45)
+        };
+        Self {
+            fill: t.floating_fill(panel_open),
+            sheen_top,
+            border: if panel_open {
+                t.border_strong
+            } else {
+                t.border
+            },
+            hover: t.hover,
+            text: t.text,
+            muted_text: t.muted_text,
+            keycap_fill: t.tile,
+            keycap_border: t.border,
+            keycap_text: t.muted_text,
+            glass: t.glass,
+        }
+    }
+
+    pub(crate) fn lerp(self, other: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        Self {
+            fill: lerp_pill_color(self.fill, other.fill, t),
+            sheen_top: lerp_pill_color(self.sheen_top, other.sheen_top, t),
+            border: lerp_pill_color(self.border, other.border, t),
+            hover: lerp_pill_color(self.hover, other.hover, t),
+            text: lerp_pill_color(self.text, other.text, t),
+            muted_text: lerp_pill_color(self.muted_text, other.muted_text, t),
+            keycap_fill: lerp_pill_color(self.keycap_fill, other.keycap_fill, t),
+            keycap_border: lerp_pill_color(self.keycap_border, other.keycap_border, t),
+            keycap_text: lerp_pill_color(self.keycap_text, other.keycap_text, t),
+            glass: if t >= 0.5 { other.glass } else { self.glass },
+        }
+    }
+}
+
+fn keycap_styled(label: &str, fill: Color, border: Color, text_color: Color) -> El {
+    row()
+        .h(20.0)
+        .min_w(20.0)
+        .px(5.0)
+        .center()
+        .radius(6.0)
+        .fill(fill)
+        .border(1.0, border)
+        .child(text(label).font(mono(10.0, 500.0)).color(text_color))
+}
+
+/// Shared floating footer pill styling used by the launcher search/actions
+/// buttons and the Open Camera status/take-photo/actions pills.
+pub(crate) fn floating_pill_with_palette(
+    key: &'static str,
+    label: String,
+    palette: FloatingPillPalette,
+) -> El {
+    row()
+        .key(key)
+        .label(label)
+        .h(36.0)
+        .px(12.0)
+        .gap(7.0)
+        .center()
+        .radius(18.0)
+        .fill(palette.fill)
+        .backdrop_blur(if palette.glass { 16.0 } else { 0.0 })
+        .gradient(palette.sheen_top, Color::WHITE.alpha(0.0))
+        .border(1.0, palette.border)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 4.0,
+            blur: 16.0,
+            spread: -2.0,
+            color: Color::BLACK.alpha(0.32),
+            inset: false,
+        })
+        .hover(palette.hover)
+}
+
+pub(crate) fn floating_pill(key: &'static str, label: String, panel_open: bool, t: &Theme) -> El {
+    floating_pill_with_palette(key, label, FloatingPillPalette::from_theme(t, panel_open))
+}
+
 fn floating_search(s: &Launcher, t: &Theme) -> El {
     let (glyph, label): (Icon, String) = if s.window.editor.is_some() {
         (Icon::WindowLayout, "Window Editor".to_owned())
@@ -1239,6 +1370,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
                 }
             }
             FeatureKind::Extensions => crate::views::extension_ui::search_pill(s),
+            FeatureKind::Camera => (Icon::Camera, "Camera".to_owned()),
         }
     } else if s.emoji_query.is_some() {
         (Icon::Search, "Search emoji".to_owned())
@@ -1246,16 +1378,8 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
         (Icon::Search, "Search ansa".to_owned())
     };
     let panel_open = s.panel.is_some();
-    let fill = t.floating_fill(panel_open);
-    let sheen_top = if t.dark {
-        Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
-    } else {
-        Color::WHITE.alpha(0.45)
-    };
-    row()
-        .key("floating-search")
+    floating_pill("floating-search", label.clone(), panel_open, t)
         .role("button")
-        .label(label.clone())
         .focusable(true)
         .hit()
         .pin(
@@ -1264,31 +1388,6 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
             None,
             Some(FLOATING_FOOTER_INSET),
         )
-        .h(36.0)
-        .px(12.0)
-        .gap(7.0)
-        .center()
-        .radius(18.0)
-        .fill(fill)
-        .backdrop_blur(t.glass_blur(16.0))
-        .gradient(sheen_top, Color::WHITE.alpha(0.0))
-        .border(
-            1.0,
-            if panel_open {
-                t.border_strong
-            } else {
-                t.border
-            },
-        )
-        .box_shadow(rune::Shadow {
-            x: 0.0,
-            y: 4.0,
-            blur: 16.0,
-            spread: -2.0,
-            color: Color::BLACK.alpha(0.32),
-            inset: false,
-        })
-        .hover(t.hover)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut Launcher, tx: &mut Tx| {
             if s.active_feature_kind().is_some() {
@@ -1303,51 +1402,14 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
         .child(text(label).font(sans(12.0, 500.0).lh(18.0)).color(t.text))
 }
 
-fn floating_actions(s: &Launcher, t: &Theme) -> El {
-    let panel_open = s.panel.is_some() || (s.ai.quick.open && s.ai.quick.menu.is_some());
-    let fill = t.floating_fill(panel_open);
-    let sheen_top = if t.dark {
-        Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
-    } else {
-        Color::WHITE.alpha(0.45)
-    };
-    row()
-        .key("footer-actions")
+/// The standard Actions floating pill without placement, shared by the
+/// launcher and the Open Camera surface so both use the exact same button.
+pub(crate) fn floating_actions_button_with_palette(palette: FloatingPillPalette) -> El {
+    let keys = platform_ui::action_keycaps();
+    floating_pill_with_palette("footer-actions", "Actions".to_owned(), palette)
         .role("button")
-        .label("Actions")
         .focusable(true)
         .hit()
-        .pin(
-            None,
-            None,
-            Some(FLOATING_FOOTER_INSET),
-            Some(FLOATING_FOOTER_INSET),
-        )
-        .h(36.0)
-        .px(12.0)
-        .gap(7.0)
-        .center()
-        .radius(18.0)
-        .fill(fill)
-        .backdrop_blur(t.glass_blur(16.0))
-        .gradient(sheen_top, Color::WHITE.alpha(0.0))
-        .border(
-            1.0,
-            if panel_open {
-                t.border_strong
-            } else {
-                t.border
-            },
-        )
-        .box_shadow(rune::Shadow {
-            x: 0.0,
-            y: 4.0,
-            blur: 16.0,
-            spread: -2.0,
-            color: Color::BLACK.alpha(0.32),
-            inset: false,
-        })
-        .hover(t.hover)
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut Launcher, tx: &mut Tx| {
             if s.ai.quick.open {
@@ -1359,15 +1421,39 @@ fn floating_actions(s: &Launcher, t: &Theme) -> El {
         .child(
             text("Actions")
                 .font(sans(12.0, 500.0).lh(18.0))
-                .color(t.text),
+                .color(palette.text),
         )
         .child(
             row()
                 .gap(4.0)
                 .items_center()
-                .child(keycap(platform_ui::action_keycaps()[0], *t))
-                .child(keycap(platform_ui::action_keycaps()[1], *t)),
+                .child(keycap_styled(
+                    keys[0],
+                    palette.keycap_fill,
+                    palette.keycap_border,
+                    palette.keycap_text,
+                ))
+                .child(keycap_styled(
+                    keys[1],
+                    palette.keycap_fill,
+                    palette.keycap_border,
+                    palette.keycap_text,
+                )),
         )
+}
+
+pub(crate) fn floating_actions_button(s: &Launcher, t: &Theme) -> El {
+    let panel_open = s.panel.is_some() || (s.ai.quick.open && s.ai.quick.menu.is_some());
+    floating_actions_button_with_palette(FloatingPillPalette::from_theme(t, panel_open))
+}
+
+fn floating_actions(s: &Launcher, t: &Theme) -> El {
+    floating_actions_button(s, t).pin(
+        None,
+        None,
+        Some(FLOATING_FOOTER_INSET),
+        Some(FLOATING_FOOTER_INSET),
+    )
 }
 
 fn empty_state(title: &str, body: &str, t: &Theme) -> El {
@@ -1412,6 +1498,7 @@ fn feature_surface(s: &Launcher, mode: &FeatureMode, t: &Theme) -> El {
         FeatureMode::Scripts(scripts) => scripts_surface(s, scripts, t),
         FeatureMode::Windows(windows) => windows_surface(s, windows, t),
         FeatureMode::Extensions(extensions) => extensions_surface(s, extensions, t),
+        FeatureMode::Camera(camera) => crate::views::camera::camera_surface(s, camera, t),
     }
 }
 
@@ -4526,8 +4613,19 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
     pane
 }
 
-fn action_icon(action: ansa_core::action_panel::ActionId) -> Icon {
+fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon {
     use ansa_core::action_panel::ActionId as Id;
+    if camera {
+        return match action {
+            Id::Primary => Icon::Camera,
+            Id::CopyTarget => Icon::Mirror,
+            Id::QuickLookClipboard | Id::WindowAction(_) => Icon::SwitchCamera,
+            Id::OpenClipboardFile => Icon::Image,
+            Id::ShowClipboardFile => Icon::Folder,
+            Id::CancelRun => Icon::Refresh,
+            _ => Icon::Camera,
+        };
+    }
     match action {
         Id::Primary => Icon::Open,
         Id::CopyTarget => Icon::Copy,
@@ -4578,6 +4676,9 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                             .map(|extension| extension.name.clone())
                     }),
             },
+            Some(FeatureMode::Camera(mode)) => {
+                mode.selected_name().or_else(|| Some("Camera".to_owned()))
+            }
             None => None,
         });
     let target_title = if let Some(title) = feature_title {
@@ -4595,6 +4696,7 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
         }
     };
     let target_changed = s.active_feature_kind().is_none() && !panel.is_current(&s.engine);
+    let camera = s.active_feature_kind() == Some(FeatureKind::Camera);
     let mut list = col().w_full().gap(2.0);
     for (index, entry) in panel.visible_entries().iter().enumerate() {
         let selected = panel.selected_index() == Some(index);
@@ -4620,7 +4722,7 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                     s.panel = None;
                     execute_panel_entry(s, action, target.clone(), tx);
                 })
-                .child(icon(action_icon(entry.id).rune(), 15.0).color(t.muted_text))
+                .child(icon(action_icon(entry.id, camera).rune(), 15.0).color(t.muted_text))
                 .child(
                     text(entry.title.clone())
                         .font(sans(12.5, 500.0).lh(18.0))
@@ -4680,7 +4782,7 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
     if target_changed {
         header = header.child(text("Changed").font(mono(10.0, 500.0)).color(t.danger));
     }
-    let card = col()
+    let mut card = col()
         .key("action-panel")
         .pin(
             None,
@@ -4715,41 +4817,44 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                 })
                 .padding(8.0)
                 .child(list),
-        )
-        .child(
-            row()
-                .w_full()
-                .px(10.0)
-                .py(8.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
-                .border_layout()
-                .child(
-                    row()
-                        .w_full()
-                        .h(32.0)
-                        .px(9.0)
-                        .gap(7.0)
-                        .items_center()
-                        .radius(CONTROL_RADIUS)
-                        .fill(t.field)
-                        .border(1.0, t.border)
-                        .child(icon(Icon::Search.rune(), 14.0).color(t.faint))
-                        .child(search),
-                ),
         );
+    if camera
+        && let Some(FeatureMode::Camera(mode)) = s.local.mode.as_ref()
+        && let Some(status) = crate::views::camera::camera_actions_status(mode, t)
+    {
+        card = card.child(status);
+    }
+    card = card.child(
+        row()
+            .w_full()
+            .px(10.0)
+            .py(8.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+            .border_layout()
+            .child(
+                row()
+                    .w_full()
+                    .h(32.0)
+                    .px(9.0)
+                    .gap(7.0)
+                    .items_center()
+                    .radius(CONTROL_RADIUS)
+                    .fill(t.field)
+                    .border(1.0, t.border)
+                    .child(icon(Icon::Search.rune(), 14.0).color(t.faint))
+                    .child(search),
+            ),
+    );
     el().key("action-panel-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .hit()
         .on_press(|s: &mut Launcher, tx: &mut Tx| {
             s.panel = None;
-            tx.focus(
-                if s.active_feature_kind().is_some() {
-                    "feature-search"
-                } else {
-                    "search"
-                },
-                false,
-            );
+            match s.active_feature_kind() {
+                Some(FeatureKind::Camera) => {}
+                Some(_) => tx.focus("feature-search", false),
+                None => tx.focus("search", false),
+            }
         })
         .child(card)
 }

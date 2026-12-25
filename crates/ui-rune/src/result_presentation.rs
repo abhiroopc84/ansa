@@ -14,6 +14,13 @@ pub(crate) struct Presentation {
 }
 
 pub(crate) fn command(command: &Command) -> Presentation {
+    if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
+        return Presentation {
+            glyph: Icon::Camera,
+            category: "Command",
+            primary: Some("Open Camera"),
+        };
+    }
     if command.id.namespace() == ansa_extensions::EXTENSION_NAMESPACE {
         let manager = command.id.local() == "manage";
         return Presentation {

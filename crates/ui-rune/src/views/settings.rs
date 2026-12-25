@@ -1,5 +1,8 @@
 //! Settings window view: Raycast-style top tabs and preference panes.
 
+use std::collections::HashSet;
+
+use ansa_domain::{Command, CommandKind};
 use ansa_platform_api::host_lifecycle::HostBackend;
 use ansa_storage::{LauncherPreferences, SettingKey, SettingValue};
 use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
@@ -10,8 +13,8 @@ use crate::hotkeys::ShortcutKind;
 use crate::icons::Icon;
 use crate::platform_ui;
 use crate::settings::{
-    SETTINGS_SECTIONS, SETTINGS_TABS_HEIGHT, SETTINGS_TITLEBAR_HEIGHT, section_controls,
-    shortcut_status_label,
+    EXTENSIONS_SECTION_INDEX, SETTINGS_SECTIONS, SETTINGS_TABS_HEIGHT, SETTINGS_TITLEBAR_HEIGHT,
+    section_controls, shortcut_status_label,
 };
 use crate::theme::{CHIP_RADIUS, CLEAR, MODAL_RADIUS, Theme};
 
@@ -291,7 +294,7 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .w_full()
         .h(SETTINGS_TABS_HEIGHT)
         .px(14.0)
-        .gap(4.0)
+        .gap(3.0)
         .items_center()
         .justify_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
@@ -305,7 +308,10 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 .label(*tab_title)
                 .focusable(true)
                 .hit()
-                .w(88.0)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .max_w(88.0)
                 .h(54.0)
                 .center()
                 .justify_center()
@@ -318,6 +324,8 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
                     s.settings.section = index;
                     s.settings.focus = 0;
+                    s.settings.camera_animation =
+                        crate::views::camera::CameraSettingsState::default();
                     s.ai.editing = false;
                 })
                 .child(icon(section_icon(index).rune(), 18.0).color(if active {
@@ -333,25 +341,25 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         );
     }
 
-    let content = settings_content(
-        s,
-        &t,
-        760.0_f32.min((w - 32.0).max(240.0)),
-        (h - SETTINGS_TITLEBAR_HEIGHT - SETTINGS_TABS_HEIGHT).max(200.0),
-    );
-    let centered = row().w_full().h_full().min_h(0.0).justify_center().child(
-        el().w_full()
-            .max_w(760.0)
-            .h_full()
+    let content_height = (h - SETTINGS_TITLEBAR_HEIGHT - SETTINGS_TABS_HEIGHT).max(200.0);
+    let body = if s.settings.section == EXTENSIONS_SECTION_INDEX {
+        extension_settings_view(s, &t)
+    } else {
+        let content = settings_content(s, &t, 760.0_f32.min((w - 32.0).max(240.0)), content_height);
+        let centered = row().w_full().h_full().min_h(0.0).justify_center().child(
+            el().w_full()
+                .max_w(760.0)
+                .h_full()
+                .min_h(0.0)
+                .child(content),
+        );
+        row()
+            .w_full()
+            .grow(1.0)
             .min_h(0.0)
-            .child(content),
-    );
-    let body = row()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .justify_center()
-        .child(centered);
+            .justify_center()
+            .child(centered)
+    };
 
     let mut root = root.child(title).child(tabs).child(body);
     if let Some(editor) = &s.settings.hotkey {
@@ -371,8 +379,306 @@ fn section_icon(index: usize) -> Icon {
         6 => Icon::Sparkles,
         7 => Icon::Edit,
         8 => Icon::Refresh,
+        9 => Icon::Puzzle,
         _ => Icon::Settings,
     }
+}
+
+/// Real non-application commands from the launcher catalog and installed
+/// extensions, used by the Extensions tab's two-pane browser.
+pub(crate) fn extension_commands(s: &Launcher) -> Vec<Command> {
+    let mut seen = HashSet::new();
+    let mut commands = Vec::new();
+    for command in s
+        .engine
+        .catalog()
+        .iter()
+        .cloned()
+        .chain(s.extensions.commands())
+    {
+        if matches!(
+            command.kind,
+            CommandKind::Application { .. } | CommandKind::Quicklink { .. }
+        ) {
+            continue;
+        }
+        if seen.insert(command.id.as_str().to_owned()) {
+            commands.push(command);
+        }
+    }
+    commands.sort_by(|left, right| {
+        let left_camera = left.id.as_str() == crate::daily::CAMERA_COMMAND_ID;
+        let right_camera = right.id.as_str() == crate::daily::CAMERA_COMMAND_ID;
+        right_camera
+            .cmp(&left_camera)
+            .then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+    });
+    commands
+}
+
+pub(crate) fn resolved_extension_command_id(s: &Launcher) -> Option<String> {
+    let commands = extension_commands(s);
+    resolved_extension_command_id_in(s, &commands)
+}
+
+fn resolved_extension_command_id_in(s: &Launcher, commands: &[Command]) -> Option<String> {
+    if let Some(selected) = s.settings.selected_command.as_deref()
+        && commands
+            .iter()
+            .any(|command| command.id.as_str() == selected)
+    {
+        return Some(selected.to_owned());
+    }
+    if commands
+        .iter()
+        .any(|command| command.id.as_str() == crate::daily::CAMERA_COMMAND_ID)
+    {
+        return Some(crate::daily::CAMERA_COMMAND_ID.to_owned());
+    }
+    commands
+        .first()
+        .map(|command| command.id.as_str().to_owned())
+}
+
+fn command_glyph_tile(glyph: Icon, size: f32, t: &Theme, selected: bool) -> El {
+    el().size(size, size)
+        .center()
+        .radius((size * 0.28).clamp(6.0, 10.0))
+        .fill(if selected { t.text.alpha(0.10) } else { t.tile })
+        .border(1.0, t.border)
+        .child(
+            icon(glyph.rune(), (size * 0.56).round()).color(if selected {
+                t.text
+            } else {
+                t.muted_text
+            }),
+        )
+}
+
+fn extension_settings_view(s: &Launcher, t: &Theme) -> El {
+    let commands = extension_commands(s);
+    let selected_id = resolved_extension_command_id_in(s, &commands);
+    let selected_command = selected_id
+        .as_deref()
+        .and_then(|id| commands.iter().find(|command| command.id.as_str() == id));
+    let mut rows = col()
+        .key("settings-extension-list")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .padding(8.0)
+        .gap(2.0);
+    for command in &commands {
+        let selected = selected_id.as_deref() == Some(command.id.as_str());
+        let presentation = crate::result_presentation::command(command);
+        let id = command.id.as_str().to_owned();
+        let artwork = if id == crate::daily::CAMERA_COMMAND_ID {
+            crate::views::camera::camera_badge(24.0)
+        } else {
+            command_glyph_tile(presentation.glyph, 24.0, t, selected)
+        };
+        rows = rows.child(
+            row()
+                .key(format!("settings-extension-row-{id}"))
+                .role("button")
+                .label(command.title.clone())
+                .focusable(true)
+                .hit()
+                .w_full()
+                .h(42.0)
+                .px(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(8.0)
+                .fill(if selected { t.selected(s.glass) } else { CLEAR })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+                    s.settings.selected_command = Some(id.clone());
+                    s.settings.camera_animation =
+                        crate::views::camera::CameraSettingsState::default();
+                })
+                .child(artwork)
+                .child(
+                    text(command.title.clone())
+                        .font(sans(13.0, if selected { 600.0 } else { 500.0 }))
+                        .color(t.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(
+                    text(presentation.category.to_ascii_lowercase())
+                        .font(mono(10.0, 500.0))
+                        .color(t.faint),
+                ),
+        );
+    }
+    if commands.is_empty() {
+        rows = rows.child(
+            text("No commands available")
+                .font(sans(12.5, 450.0))
+                .color(t.muted_text),
+        );
+    }
+    let left = col()
+        .key("settings-extension-catalog")
+        .w(312.0)
+        .min_w(240.0)
+        .h_full()
+        .min_h(0.0)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.border)
+        .child(
+            row()
+                .w_full()
+                .h(46.0)
+                .px(16.0)
+                .gap(8.0)
+                .items_center()
+                .child(
+                    text("Commands")
+                        .font(sans(13.5, 600.0))
+                        .color(t.text)
+                        .grow(1.0),
+                )
+                .child(
+                    text(commands.len().to_string())
+                        .font(mono(10.5, 500.0))
+                        .color(t.faint),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(30.0)
+                .px(16.0)
+                .gap(8.0)
+                .items_center()
+                .border_sides([1.0, 0.0, 1.0, 0.0], t.border)
+                .border_layout()
+                .child(
+                    text("Command")
+                        .font(sans(11.0, 550.0))
+                        .color(t.muted_text)
+                        .grow(1.0),
+                )
+                .child(text("Type").font(sans(11.0, 550.0)).color(t.muted_text)),
+        )
+        .child(rows);
+    let detail = match selected_command {
+        Some(command) => extension_command_detail(s, command, t),
+        None => col()
+            .key("settings-extension-detail")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .center()
+            .child(
+                text("Select a command")
+                    .font(sans(13.0, 450.0))
+                    .color(t.muted_text),
+            ),
+    };
+    row()
+        .key("settings-extensions")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(left)
+        .child(detail)
+}
+
+fn extension_command_detail(s: &Launcher, command: &Command, t: &Theme) -> El {
+    let presentation = crate::result_presentation::command(command);
+    let is_camera = command.id.as_str() == crate::daily::CAMERA_COMMAND_ID;
+    let artwork = if is_camera {
+        crate::views::camera::camera_badge(40.0)
+    } else {
+        command_glyph_tile(presentation.glyph, 40.0, t, false)
+    };
+    let description = if is_camera {
+        "Open camera to preview inside ansa.".to_owned()
+    } else {
+        command
+            .subtitle
+            .as_deref()
+            .map(str::trim)
+            .filter(|subtitle| !subtitle.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{} command in ansa.", presentation.category))
+    };
+    let mut content = col()
+        .key("settings-extension-detail-body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .padding(24.0)
+        .gap(0.0)
+        .child(
+            text("Description")
+                .font(sans(12.5, 500.0))
+                .color(t.muted_text),
+        )
+        .child(el().h(8.0))
+        .child(
+            text(description)
+                .font(sans(15.5, 450.0))
+                .color(t.text)
+                .wrap(),
+        );
+    if is_camera {
+        content = content
+            .child(el().h(22.0))
+            .child(crate::views::camera::camera_open_animation_control(s, t));
+    } else {
+        content = content
+            .child(el().h(22.0))
+            .child(text("Type").font(sans(12.5, 500.0)).color(t.muted_text))
+            .child(el().h(8.0))
+            .child(
+                text(presentation.category.to_owned())
+                    .font(sans(15.0, 450.0))
+                    .color(t.text),
+            )
+            .child(el().h(18.0))
+            .child(
+                text("No additional settings for this command.")
+                    .font(sans(12.0, 450.0))
+                    .color(t.muted_text)
+                    .wrap(),
+            );
+    }
+    col()
+        .key("settings-extension-detail")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .child(
+            row()
+                .key("settings-extension-detail-header")
+                .w_full()
+                .h(72.0)
+                .px(24.0)
+                .gap(12.0)
+                .items_center()
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+                .border_layout()
+                .child(artwork)
+                .child(
+                    text(command.title.clone())
+                        .font(sans(17.5, 600.0))
+                        .color(t.text)
+                        .truncate()
+                        .grow(1.0),
+                ),
+        )
+        .child(content)
 }
 
 fn caption_button<F>(key: &'static str, label: &'static str, active: bool, f: F, t: &Theme) -> El

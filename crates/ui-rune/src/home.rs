@@ -98,7 +98,8 @@ pub(crate) fn favoriteable(command: &Command) -> bool {
         ) || matches!(
             command.id.namespace(),
             "snippet" | "script" | "window" | "extension"
-        ) || command.id.as_str() == ansa_alpha::CLIPBOARD_MANAGE_COMMAND_ID)
+        ) || command.id.as_str() == ansa_alpha::CLIPBOARD_MANAGE_COMMAND_ID
+            || command.id.as_str() == crate::daily::CAMERA_COMMAND_ID)
 }
 
 pub(crate) fn current_hour() -> u64 {

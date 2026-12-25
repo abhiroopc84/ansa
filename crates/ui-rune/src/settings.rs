@@ -12,7 +12,9 @@ use crate::home::PreferenceControl;
 use crate::hotkeys::ShortcutKind;
 use crate::views::settings::settings_view;
 
-pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 9] = [
+pub(crate) const EXTENSIONS_SECTION_INDEX: usize = 9;
+
+pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 10] = [
     ("General", "general"),
     ("Clipboard", "clipboard"),
     ("Appearance", "appearance"),
@@ -22,6 +24,7 @@ pub(crate) const SETTINGS_SECTIONS: [(&str, &str); 9] = [
     ("AI", "ai"),
     ("Quick Actions", "quick-actions"),
     ("Maintenance", "maintenance"),
+    ("Extensions", "extensions"),
 ];
 
 pub(crate) const SETTINGS_WINDOW_WIDTH: f32 = 920.0;
@@ -60,6 +63,13 @@ pub(crate) struct SettingsState {
     pub(crate) focus: usize,
     pub(crate) hotkey: Option<HotkeyEditor>,
     pub(crate) scroll_initialized: bool,
+    /// Command selected in the Extensions tab's two-pane detail view.
+    pub(crate) selected_command: Option<String>,
+    /// Open Animation dropdown state for the Open Camera command details.
+    pub(crate) camera_animation: crate::views::camera::CameraSettingsState,
+    /// Set when Settings was opened from Actions -> Configure Command so
+    /// closing the window restores the selected launcher query.
+    pub(crate) restore_search_selection: bool,
 }
 
 impl SettingsState {
@@ -67,7 +77,12 @@ impl SettingsState {
         self.hotkey = None;
         self.focus = 0;
         self.scroll_initialized = false;
+        self.camera_animation = crate::views::camera::CameraSettingsState::default();
         crate::recorder::stop();
+    }
+
+    pub(crate) fn take_restore_search_selection(&mut self) -> bool {
+        std::mem::take(&mut self.restore_search_selection)
     }
 }
 
@@ -116,9 +131,14 @@ fn settings_on_close(s: &mut Launcher, tx: &mut Tx) {
     s.settings.hotkey = None;
     s.ai.editing = false;
     crate::recorder::stop();
+    let restore_selection = s.settings.take_restore_search_selection();
+    s.settings.camera_animation = crate::views::camera::CameraSettingsState::default();
     s.on_settings_closed();
     if s.setup.is_none() && s.local.mode.is_none() && s.local.form.is_none() {
         s.query.focused = true;
+        if restore_selection {
+            s.query.set_selection(0, s.query.text.len());
+        }
         tx.focus_when_shown("search", false);
     }
 }
@@ -126,6 +146,9 @@ fn settings_on_close(s: &mut Launcher, tx: &mut Tx) {
 fn settings_on_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.settings.hotkey.is_some() {
         return settings_hotkey_key(s, ev, tx);
+    }
+    if crate::views::camera::camera_settings_key(s, ev, tx) {
+        return true;
     }
     match &ev.key {
         Key::Escape => {
@@ -163,7 +186,7 @@ fn settings_on_key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool
             return false;
         }
     }
-    false
+    crate::views::camera::camera_settings_key(s, ev, tx)
 }
 
 fn settings_hotkey_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {

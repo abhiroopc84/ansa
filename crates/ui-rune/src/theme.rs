@@ -16,6 +16,14 @@ pub(crate) const FLOATING_FOOTER_FADE: f32 = 56.0;
 pub(crate) const FORM_HEIGHT: f32 = 582.0;
 /// Form footer height.
 pub(crate) const FORM_FOOTER_HEIGHT: f32 = 48.0;
+/// Open Camera preview height above the floating footer pills (normalized from
+/// the reference recording: 550×348 window at 860pt width).
+pub(crate) const CAMERA_PREVIEW_HEIGHT: f32 = 499.0;
+/// Height allowance retained from the reference camera window's footer strip;
+/// the preview now runs behind the floating pills to the bottom edge.
+pub(crate) const CAMERA_FOOTER_HEIGHT: f32 = 45.0;
+/// Total Open Camera surface height (outer size unchanged).
+pub(crate) const CAMERA_HEIGHT: f32 = CAMERA_PREVIEW_HEIGHT + CAMERA_FOOTER_HEIGHT;
 /// Launcher silhouette radius. One clean curve shared by the panel and the
 /// window shadow; inner surfaces step down from it so corners stay related.
 pub(crate) const CORNER_RADIUS: f32 = 20.0;
