@@ -131,6 +131,26 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "name": "ansa-camera",
+      "versionInfo": "0.1.0",
+      "downloadLocation": "NOASSERTION",
+      "sourceInfo": "path",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: reviewed; first-party workspace member; declared license: Apache-2.0; manifest declaration, not a legal review; Platform scope: declared-ci-target; Platforms: windows, macos, linux; Cargo source: path; License verbatim: Apache-2.0",
+      "comment": "Review status: reviewed; platform scope: declared-ci-target",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/ansa-camera@0.1.0"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-ansa-cli-0.1.0-e819c27072",
       "name": "ansa-cli",
       "versionInfo": "0.1.0",
@@ -10288,6 +10308,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-camera-0.1.0-412655e351"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-ansa-cli-0.1.0-e819c27072"
     },
     {
@@ -12481,6 +12506,26 @@
       "relatedSpdxElement": "SPDXRef-Package-tempfile-3.27.0-fad2b121c1"
     },
     {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-image-0.25.10-4e9befc4d3"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-tempfile-3.27.0-fad2b121c1"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-windows-0.61.3-7d0b45e1de"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-windows-core-0.61.2-dee1e89a91"
+    },
+    {
       "spdxElementId": "SPDXRef-Package-ansa-cli-0.1.0-e819c27072",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76"
@@ -12949,6 +12994,11 @@
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-ansa-camera-0.1.0-412655e351"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-ui-rune-0.1.0-e27409f2a6",
@@ -18219,6 +18269,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-88a2bb51c88c035e46d88f638da9b7efea5ab3e1f20e8f01918b20c5221fb031-8a031f51ce92a4ab13ce5b6f0f9dec61d36e68c753dae0ae0d4a05e9a19fdb9c",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 88a2bb51c88c035e46d88f638da9b7efea5ab3e1f20e8f01918b20c5221fb031. SPDX content digest: 8a031f51ce92a4ab13ce5b6f0f9dec61d36e68c753dae0ae0d4a05e9a19fdb9c."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-bbd44820a2e3cab4542e64f7a7ca1244be458109885994e2cb179d52191dc6db-0647fd374496c62ecdb2675a9b0ef43b21310c67502c3e1ce849ba92ade2cc7b",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): bbd44820a2e3cab4542e64f7a7ca1244be458109885994e2cb179d52191dc6db. SPDX content digest: 0647fd374496c62ecdb2675a9b0ef43b21310c67502c3e1ce849ba92ade2cc7b."
 }

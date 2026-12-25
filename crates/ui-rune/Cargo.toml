@@ -20,6 +20,7 @@ ansa-search = { path = "../search" }
 ansa-platform-api = { path = "../platform-api" }
 ansa-ai = { path = "../ai" }
 ansa-alpha = { path = "../alpha" }
+ansa-camera = { path = "../camera" }
 ansa-clipboard = { path = "../clipboard" }
 ansa-onboarding = { path = "../onboarding" }
 ansa-quicklinks = { path = "../quicklinks" }

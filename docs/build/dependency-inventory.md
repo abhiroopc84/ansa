@@ -6,14 +6,14 @@ This file is generated from `Cargo.lock`, `cargo metadata --locked --offline`
 and `scripts/dependencies/review-status.toml`. It is a build/tooling artifact,
 not a legal review or a claim that every locked package is used on every OS.
 
-- Cargo.lock SHA-256 (LF-normalized): `88a2bb51c88c035e46d88f638da9b7efea5ab3e1f20e8f01918b20c5221fb031`
+- Cargo.lock SHA-256 (LF-normalized): `bbd44820a2e3cab4542e64f7a7ca1244be458109885994e2cb179d52191dc6db`
 - Lock identity normalizes CRLF pairs to LF only; lone CR, UTF-8 and all
   other bytes are preserved. Registry artifact checksums below are raw.
 - Lockfile format: v3
-- Packages: **410** (22 first-party workspace, 388 third-party)
-- License declared: **410**; license unknown: **0**
-- SPDX expression emitted: **394**; `NOASSERTION`: **16** (allowlist/legacy limitation, not an invalid-license judgment)
-- Review status: **22 reviewed, 388 unreviewed**
+- Packages: **411** (23 first-party workspace, 388 third-party)
+- License declared: **411**; license unknown: **0**
+- SPDX expression emitted: **395**; `NOASSERTION`: **16** (allowlist/legacy limitation, not an invalid-license judgment)
+- Review status: **23 reviewed, 388 unreviewed**
 - Review policy: first-party workspace members with a declared license are
   marked reviewed for that manifest declaration; this is not a legal review.
   Third-party packages remain unreviewed unless explicitly recorded in
@@ -32,9 +32,9 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 
 | Filter | Packages observed |
 |---|---:|
-| linux | 346 |
-| macos | 275 |
-| windows | 289 |
+| linux | 347 |
+| macos | 276 |
+| windows | 290 |
 
 ## License expressions
 
@@ -43,7 +43,7 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 | MIT OR Apache-2.0 | 180 |
 | MIT | 99 |
 | Apache-2.0 OR MIT | 33 |
-| Apache-2.0 | 24 |
+| Apache-2.0 | 25 |
 | Unicode-3.0 | 18 |
 | MIT/Apache-2.0 | 12 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 8 |
@@ -79,6 +79,7 @@ legacy forms are not normalised into a different SPDX expression.
 | aes | 0.9.4 | linux | registry+https://github.com/rust-lang/crates.io-index | fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1 | MIT OR Apache-2.0 | unreviewed |
 | ansa-ai | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-alpha | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
+| ansa-camera | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-cli | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-clipboard | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |
 | ansa-coordinator | 0.1.0 | windows, macos, linux | workspace path | none | Apache-2.0 | reviewed |

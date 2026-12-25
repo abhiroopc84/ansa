@@ -71,6 +71,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ansa-camera"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "tempfile",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "ansa-cli"
 version = "0.1.0"
 dependencies = [
@@ -276,6 +286,7 @@ version = "0.1.0"
 dependencies = [
  "ansa-ai",
  "ansa-alpha",
+ "ansa-camera",
  "ansa-clipboard",
  "ansa-core",
  "ansa-domain",

@@ -12,6 +12,14 @@ pub enum WindowMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum CameraOpenAnimation {
+    Minimal,
+    #[default]
+    Retro,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RootReset {
     #[default]
     Immediate,
@@ -46,6 +54,7 @@ pub struct LauncherPreferences {
     pub show_active_runs: bool,
     pub learn_usage: bool,
     pub reset: RootReset,
+    pub camera_open_animation: CameraOpenAnimation,
     /// A single tap of the Windows key opens the launcher. Implemented with a
     /// low-level hook rather than `RegisterHotKey`, which cannot take the key.
     pub bare_win: bool,
@@ -63,6 +72,7 @@ impl Default for LauncherPreferences {
             show_active_runs: true,
             learn_usage: true,
             reset: RootReset::Immediate,
+            camera_open_animation: CameraOpenAnimation::Retro,
             bare_win: true,
         }
     }
@@ -120,6 +130,7 @@ mod tests {
         .unwrap();
         assert!(!prefs.show_favorites);
         assert_eq!(prefs.window_mode, WindowMode::Compact);
+        assert_eq!(prefs.camera_open_animation, CameraOpenAnimation::Retro);
         assert!(LauncherPreferences::default().show_favorites);
     }
 

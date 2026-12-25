@@ -283,13 +283,17 @@ fn settings_are_revisioned_with_compare_and_swap() {
 
 #[test]
 fn launcher_preferences_and_order_survive_reopening_storage() {
-    use ansa_storage::{LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode};
+    use ansa_storage::{
+        CameraOpenAnimation, LauncherHistory, LauncherPreferences, LauncherUse, RootReset,
+        WindowMode,
+    };
 
     let dir = tempfile::tempdir().expect("temp dir");
     let preferences = LauncherPreferences {
         window_mode: WindowMode::Compact,
         compact_favorites: true,
         reset: RootReset::After30Seconds,
+        camera_open_animation: CameraOpenAnimation::Minimal,
         ..LauncherPreferences::default()
     };
     let mut history = LauncherHistory::default();

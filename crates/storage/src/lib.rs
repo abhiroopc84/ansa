@@ -86,7 +86,9 @@ pub use settings::{
     SettingSnapshot, SettingValue, Theme,
 };
 mod launcher;
-pub use launcher::{LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode};
+pub use launcher::{
+    CameraOpenAnimation, LauncherHistory, LauncherPreferences, LauncherUse, RootReset, WindowMode,
+};
 
 pub use actor::ShutdownFault;
 use actor::StorageActor;
