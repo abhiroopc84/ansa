@@ -770,7 +770,7 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
                                     s.ai.quick.attachments.remove(index);
                                 }
                             })
-                            .child(text("×").font(mono(12.0, 600.0)).color(t.muted_text)),
+                            .child(icon(Icon::Close.rune(), 12.0).color(t.muted_text)),
                     ),
             );
         }

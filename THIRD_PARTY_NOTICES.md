@@ -42,8 +42,7 @@ GitHub Actions.
 
 | Asset set | Source | License |
 |---|---|---|
-| Launcher interface icons | Lucide (<https://lucide.dev>) | ISC — `crates/ui-rune/assets/icons/LICENSE` |
-| Additional interface icons | Rust/UI (<https://github.com/maxwllms/rust-ui>) | MIT — `crates/ui-rune/assets/icons/RUST-UI-LICENSE` |
+| Interface icons | Keyline Icons v4.0.1 (<https://keylineicons.com/>) | MIT — `crates/ui-rune/assets/icons/LICENSE` |
 
 ## Embedded data
 

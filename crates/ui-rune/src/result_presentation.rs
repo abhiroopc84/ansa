@@ -16,7 +16,7 @@ pub(crate) struct Presentation {
 pub(crate) fn command(command: &Command) -> Presentation {
     if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
         return Presentation {
-            glyph: Icon::Camera,
+            glyph: Icon::Aperture,
             category: "Command",
             primary: Some("Open Camera"),
         };
@@ -139,7 +139,7 @@ pub(crate) fn window_glyph(operation: Operation) -> Icon {
     match operation {
         Minimize | MinimizeDisplay => Icon::WindowMinimize,
         Restore | Undo | ToggleMaximize => Icon::WindowRestore,
-        Close => Icon::WindowClose,
+        Close => Icon::Close,
         ToggleTopmost => Icon::Pin,
         ToggleFullscreen => Icon::WindowLayout,
         DisplayStep(step) if step < 0 => Icon::WindowDisplayPrevious,
@@ -161,5 +161,34 @@ pub(crate) fn copy_action(command: &Command) -> Option<&'static str> {
             CommandKind::Quicklink { .. } => "Copy Link",
             _ => "Copy Name",
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ansa_domain::CommandId;
+
+    #[test]
+    fn only_the_in_app_camera_command_uses_aperture() {
+        let camera = Command::new(
+            CommandId::parse(crate::daily::CAMERA_COMMAND_ID).unwrap(),
+            "Open Camera",
+            CommandKind::Feature {
+                namespace: "camera".to_owned(),
+            },
+        );
+        let presentation = command(&camera);
+        assert_eq!(presentation.glyph, Icon::Aperture);
+        assert_eq!(presentation.primary, Some("Open Camera"));
+
+        let unrelated = Command::new(
+            CommandId::parse("app:camera").unwrap(),
+            "Camera",
+            CommandKind::Application {
+                path: r"shell:AppsFolder\Microsoft.WindowsCamera_8wekyb3d8bbwe!App".to_owned(),
+            },
+        );
+        assert_eq!(command(&unrelated).glyph, Icon::App);
     }
 }

@@ -688,7 +688,7 @@ where
     let glyph = match label {
         "Minimize" => Icon::WindowMinimize,
         "Maximize" | "Restore" => Icon::WindowMaximize,
-        _ => Icon::WindowClose,
+        _ => Icon::Close,
     };
     el().key(key)
         .role("button")

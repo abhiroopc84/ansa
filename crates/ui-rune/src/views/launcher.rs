@@ -1370,7 +1370,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
                 }
             }
             FeatureKind::Extensions => crate::views::extension_ui::search_pill(s),
-            FeatureKind::Camera => (Icon::Camera, "Camera".to_owned()),
+            FeatureKind::Camera => (Icon::Aperture, "Camera".to_owned()),
         }
     } else if s.emoji_query.is_some() {
         (Icon::Search, "Search emoji".to_owned())
@@ -4634,7 +4634,7 @@ fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon 
         Id::AssignAlias | Id::AssignHotkey => Icon::Doc,
         Id::EditScript => Icon::Code,
         Id::ResetRanking => Icon::Refresh,
-        Id::CancelRun => Icon::WindowClose,
+        Id::CancelRun => Icon::Close,
         Id::ConfigureWindowCommand | Id::WindowManagementSettings => Icon::Settings,
         Id::DuplicateWindowCommand => Icon::Copy,
         Id::EditClipboard | Id::EditSnippet => Icon::Edit,
@@ -4654,6 +4654,15 @@ fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon 
 }
 
 fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &Theme) -> El {
+    let target_command = match panel.target() {
+        PanelTarget::Command { id, .. } => s
+            .engine
+            .results()
+            .iter()
+            .chain(s.home.model.rows.iter())
+            .find(|command| &command.id == id),
+        PanelTarget::Calculator { .. } => None,
+    };
     let feature_title = s
         .active_feature_kind()
         .and_then(|_| match s.local.mode.as_ref() {
@@ -4686,21 +4695,25 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
     } else {
         match panel.target() {
             PanelTarget::Calculator { expression, .. } => expression.clone(),
-            PanelTarget::Command { id, .. } => s
-                .engine
-                .results()
-                .iter()
-                .find(|command| &command.id == id)
+            PanelTarget::Command { .. } => target_command
                 .map(|command| command.title.clone())
                 .unwrap_or_else(|| "Command unavailable".to_owned()),
         }
     };
     let target_changed = s.active_feature_kind().is_none() && !panel.is_current(&s.engine);
     let camera = s.active_feature_kind() == Some(FeatureKind::Camera);
+    let opening_camera = s.active_feature_kind().is_none()
+        && target_command
+            .is_some_and(|command| command.id.as_str() == crate::daily::CAMERA_COMMAND_ID);
     let mut list = col().w_full().gap(2.0);
     for (index, entry) in panel.visible_entries().iter().enumerate() {
         let selected = panel.selected_index() == Some(index);
         let action = entry.id;
+        let glyph = if opening_camera && action == ansa_core::action_panel::ActionId::Primary {
+            Icon::Aperture
+        } else {
+            action_icon(action, camera)
+        };
         let target = panel.target().clone();
         list = list.child(
             row()
@@ -4722,7 +4735,7 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                     s.panel = None;
                     execute_panel_entry(s, action, target.clone(), tx);
                 })
-                .child(icon(action_icon(entry.id, camera).rune(), 15.0).color(t.muted_text))
+                .child(icon(glyph.rune(), 15.0).color(t.muted_text))
                 .child(
                     text(entry.title.clone())
                         .font(sans(12.5, 500.0).lh(18.0))

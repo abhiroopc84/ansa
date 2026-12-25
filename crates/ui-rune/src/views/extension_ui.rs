@@ -790,7 +790,7 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         };
         let mut title_row = row().gap(8.0).items_center().grow(1.0).min_w(0.0);
         if result.badge == "Saved" {
-            title_row = title_row.child(text("✓".to_owned()).font(sans(12.5, 600.0)).color(t.text));
+            title_row = title_row.child(icon(Icon::Check.rune(), 12.5).color(t.text));
         }
         title_row = title_row
             .child(
