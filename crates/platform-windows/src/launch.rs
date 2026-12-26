@@ -31,6 +31,18 @@ pub(crate) fn open_application(path: &str) -> Result<(), String> {
     execute(resolve(path)?)
 }
 
+pub(crate) fn open_application_as(path: &str, different_user: bool) -> Result<(), String> {
+    let LaunchPlan::File { entry, .. } = resolve(path)? else {
+        return Err(
+            "Windows does not offer alternate launch credentials for this entry".to_owned(),
+        );
+    };
+    let entry = entry
+        .to_str()
+        .ok_or("application entry path is not valid Unicode")?;
+    win32::open_application_as(entry, different_user)
+}
+
 /// Validates an entry, then switches to a running executable or launches it.
 pub(crate) fn launch_or_switch(path: &str) -> LaunchOutcome {
     let plan = match resolve(path) {

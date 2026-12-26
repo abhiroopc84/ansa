@@ -81,6 +81,16 @@ mod visibility;
 mod watch;
 #[cfg(windows)]
 mod win32;
+
+#[cfg(windows)]
+pub fn open_application_as(path: &str, different_user: bool) -> Result<(), String> {
+    launch::open_application_as(path, different_user)
+}
+
+#[cfg(windows)]
+pub fn open_installed_apps() -> Result<(), String> {
+    win32::open_url("ms-settings:appsfeatures")
+}
 #[cfg(windows)]
 mod win_tap;
 #[cfg(windows)]

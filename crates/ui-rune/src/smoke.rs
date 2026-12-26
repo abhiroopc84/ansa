@@ -191,18 +191,35 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
     );
     check("extension filter clears to all results", restored);
     crate::input::toggle_actions(s, tx);
-    let save_index = s.panel.as_ref().and_then(|panel| {
+    let save_key = s.panel.as_ref().and_then(|panel| {
         panel
             .visible_entries()
             .iter()
-            .position(|entry| entry.title == "Save Color")
+            .find(|entry| entry.title == "Save Color")?
+            .shortcut
+            .as_deref()?
+            .strip_prefix("Ctrl+Shift+")?
+            .chars()
+            .next()
     });
-    check("color actions expose save color", save_index.is_some());
-    if let (Some(panel), Some(index)) = (s.panel.as_mut(), save_index) {
-        panel.select_index(index);
-    }
-    if save_index.is_some() {
-        crate::input::execute_panel_action(s, tx);
+    check(
+        "color actions expose a Save Color shortcut",
+        save_key.is_some(),
+    );
+    if let Some(key) = save_key {
+        let modifiers = if cfg!(target_os = "macos") {
+            rune::Mods::CMD | rune::Mods::LOGO
+        } else {
+            rune::Mods::CMD | rune::Mods::CTRL
+        };
+        crate::input::key_capture(
+            s,
+            &rune::KeyEvent {
+                key: rune::Key::Command(key.to_ascii_lowercase()),
+                mods: modifiers | rune::Mods::SHIFT,
+            },
+            tx,
+        );
     }
     check(
         "save color action updates favorites",

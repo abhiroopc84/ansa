@@ -86,6 +86,8 @@ pub struct LauncherHistory {
     pub usage: BTreeMap<String, LauncherUse>,
     pub aliases: BTreeMap<String, String>,
     pub hotkeys: BTreeMap<String, String>,
+    pub disabled_applications: std::collections::BTreeSet<String>,
+    pub game_applications: std::collections::BTreeSet<String>,
     pub migrated_window_favorites: bool,
 }
 

@@ -194,7 +194,7 @@ pub fn builtin_commands() -> Vec<Command> {
     ]
 }
 
-fn app_commands(apps: &[AppEntry]) -> Vec<Command> {
+pub(crate) fn app_commands(apps: &[AppEntry]) -> Vec<Command> {
     apps.iter()
         .filter_map(|app| {
             let id = CommandId::new(&app.id).ok()?;

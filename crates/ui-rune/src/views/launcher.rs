@@ -4764,6 +4764,30 @@ fn form_view(s: &Launcher, t: &Theme) -> El {
     pane
 }
 
+fn action_keycaps(entry: &ansa_core::action_panel::ActionEntry, t: &Theme) -> El {
+    use ansa_core::action_panel::ActionId;
+
+    let mut caps = row().gap(3.0).items_center();
+    if entry.id == ActionId::Primary && entry.shortcut.is_none() {
+        return caps.child(keycap(platform_ui::enter_key(), *t));
+    }
+    if let Some(shortcut) = &entry.shortcut {
+        for token in shortcut.split(['+', ' ']).filter(|token| !token.is_empty()) {
+            let label = match token {
+                "Ctrl" if cfg!(target_os = "macos") => "⌘".to_owned(),
+                "Alt" if cfg!(target_os = "macos") => "⌥".to_owned(),
+                "Shift" if cfg!(target_os = "macos") => "⇧".to_owned(),
+                "Up" => "↑".to_owned(),
+                "Down" => "↓".to_owned(),
+                token if token.len() == 1 => token.to_ascii_uppercase(),
+                token => token.to_owned(),
+            };
+            caps = caps.child(keycap(&label, *t));
+        }
+    }
+    caps
+}
+
 fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon {
     use ansa_core::action_panel::ActionId as Id;
     if camera {
@@ -4779,7 +4803,15 @@ fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon 
     }
     match action {
         Id::Primary => Icon::Open,
-        Id::CopyTarget => Icon::Copy,
+        Id::CopyTarget | Id::CopyName => Icon::Copy,
+        Id::RevealApplication | Id::OpenApplicationWorkingDirectory => Icon::Folder,
+        Id::RelaunchApplication => Icon::App,
+        Id::RunAsAdministrator | Id::RunAsDifferentUser => Icon::Warning,
+        Id::ConfigureCommand | Id::ShowAdvancedOptions | Id::ManageInstalledApps => Icon::Settings,
+        Id::DisableApplication => Icon::Close,
+        Id::ToggleApplicationGame => Icon::App,
+        Id::CreateSnippet | Id::CreateScript => Icon::Plus,
+        Id::CycleClipboardFilter | Id::ExtensionSection(_) => Icon::CheckList,
         Id::CopyDeeplink => Icon::Link,
         Id::ToggleFavorite => Icon::Pin,
         Id::MoveFavoriteUp | Id::MoveFavoriteDown => Icon::WindowMove,
@@ -4857,7 +4889,7 @@ fn action_panel(
                 .unwrap_or_else(|| "Command unavailable".to_owned()),
         }
     };
-    let target_changed = s.active_feature_kind().is_none() && !panel.is_current(&s.engine);
+    let target_changed = !crate::input::action_target_is_current(s, panel.target());
     let camera = s.active_feature_kind() == Some(FeatureKind::Camera);
     let opening_camera = s.active_feature_kind().is_none()
         && target_command
@@ -4877,7 +4909,6 @@ fn action_panel(
                 .key(format!("action-{index}"))
                 .role("button")
                 .label(entry.title.clone())
-                .focusable(true)
                 .hit()
                 .w_full()
                 .h(36.0)
@@ -4900,17 +4931,7 @@ fn action_panel(
                         .truncate()
                         .grow(1.0),
                 )
-                .child(
-                    text(
-                        entry
-                            .shortcut
-                            .as_deref()
-                            .map(platform_ui::shortcut_label)
-                            .unwrap_or_default(),
-                    )
-                    .font(mono(10.0, 500.0).lh(18.0))
-                    .color(t.faint),
-                ),
+                .child(action_keycaps(entry, t)),
         );
     }
     if panel.visible_entries().is_empty() {

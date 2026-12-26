@@ -98,6 +98,29 @@ pub(super) fn launch_or_switch_selected(entry: &AppEntry) -> LaunchOutcome {
     finish_launch(result)
 }
 
+pub(super) fn launch_new_instance(entry: &AppEntry) -> Result<(), String> {
+    let bundle = CATALOG
+        .get_selected(
+            entry,
+            |selected| &selected.entry,
+            || discover_applications().map(|_| ()),
+        )
+        .and_then(|selected| mac_catalog::recheck(&selected))?;
+    let path = bundle.canonical.ok_or_else(catalog::stale_target)?;
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(path)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "LaunchServices could not open a new instance ({status})"
+        ))
+    }
+}
+
 fn finish_launch(result: Result<Bundle, String>) -> LaunchOutcome {
     let (canonical, identifier) = match result {
         Ok(selected) => match (selected.canonical, selected.bundle_id) {

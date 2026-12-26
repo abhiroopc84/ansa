@@ -205,6 +205,9 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
     }
 
     // Global combos.
+    if s.panel.is_some() && execute_action_shortcut(s, ev, tx) {
+        return true;
+    }
     let ctrl = ev.mods.ctrl || ev.mods.cmd;
     if ctrl {
         if let Some(lower) = key_text_char(&ev.key).map(|ch| ch.to_ascii_lowercase()) {
@@ -254,7 +257,7 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 }
                 return true;
             }
-            if lower == 'c' && ev.mods.shift {
+            if lower == 'c' && ev.mods.shift && s.panel.is_none() {
                 copy_target(s);
                 return true;
             }
@@ -281,34 +284,26 @@ pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool 
                 return true;
             }
             Key::Down => {
-                if let Some(panel) = s.panel.as_mut() {
-                    panel.move_selection(1);
-                }
+                navigate(s, 1, tx);
                 return true;
             }
             Key::Up => {
-                if let Some(panel) = s.panel.as_mut() {
-                    panel.move_selection(-1);
-                }
+                navigate(s, -1, tx);
                 return true;
             }
             Key::PageDown => {
-                if let Some(panel) = s.panel.as_mut() {
-                    panel.page_down();
-                }
+                navigate(s, ansa_core::DEFAULT_PAGE_SIZE as i32, tx);
                 return true;
             }
             Key::PageUp => {
-                if let Some(panel) = s.panel.as_mut() {
-                    panel.page_up();
-                }
+                navigate(s, -(ansa_core::DEFAULT_PAGE_SIZE as i32), tx);
                 return true;
             }
-            Key::Enter => {
+            Key::Enter if !ctrl && !ev.mods.alt && !ev.mods.shift => {
                 execute_panel_action(s, tx);
                 return true;
             }
-            _ => {}
+            _ => return false,
         }
     }
 
@@ -802,6 +797,7 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                 _ => return None,
             };
             if let Some(row) = mode.selected().cloned() {
+                target_id = CommandId::new(format!("clipboard-item:{}", row.id)).ok()?;
                 entries.push(ActionEntry::new(
                     ActionId::Primary,
                     match s.local.clipboard_settings.default_action {
@@ -865,32 +861,42 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                 "Clear History",
             ));
             entries.push(ActionEntry::new(ActionId::DeleteAllClipboard, "Delete All"));
+            entries.push(
+                ActionEntry::new(ActionId::CycleClipboardFilter, "Change Clipboard Type")
+                    .with_shortcut("Ctrl+P"),
+            );
         }
         FeatureKind::Snippets => {
             let mode = match s.local.mode.as_ref()? {
                 crate::features::FeatureMode::Snippets(mode) => mode,
                 _ => return None,
             };
-            mode.rows().get(mode.selected())?;
-            entries.push(ActionEntry::new(ActionId::Primary, "Insert"));
-            entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy"));
-            entries.push(ActionEntry::new(ActionId::EditSnippet, "Edit"));
-            entries.push(ActionEntry::new(ActionId::DuplicateSnippet, "Duplicate"));
-            entries.push(ActionEntry::new(ActionId::DeleteSnippet, "Delete"));
+            if let Some(row) = mode.rows().get(mode.selected()) {
+                target_id = CommandId::from_parts("snippet", &row.id).ok()?;
+                entries.push(ActionEntry::new(ActionId::Primary, "Insert"));
+                entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy"));
+                entries.push(ActionEntry::new(ActionId::EditSnippet, "Edit"));
+                entries.push(ActionEntry::new(ActionId::DuplicateSnippet, "Duplicate"));
+                entries.push(ActionEntry::new(ActionId::DeleteSnippet, "Delete"));
+            }
+            entries.push(ActionEntry::new(ActionId::CreateSnippet, "New Snippet"));
         }
         FeatureKind::Scripts => {
             let mode = match s.local.mode.as_ref()? {
                 crate::features::FeatureMode::Scripts(mode) => mode,
                 _ => return None,
             };
-            let row = mode.selected_row()?;
-            entries.push(ActionEntry::new(
-                ActionId::Primary,
-                if row.running { "Cancel" } else { "Run" },
-            ));
-            entries.push(ActionEntry::new(ActionId::EditScript, "Edit Script"));
-            entries.push(ActionEntry::new(ActionId::DuplicateScript, "Duplicate"));
-            entries.push(ActionEntry::new(ActionId::DeleteScript, "Delete"));
+            if let Some(row) = mode.selected_row() {
+                target_id = CommandId::from_parts("script", &row.id).ok()?;
+                entries.push(ActionEntry::new(
+                    ActionId::Primary,
+                    if row.running { "Cancel" } else { "Run" },
+                ));
+                entries.push(ActionEntry::new(ActionId::EditScript, "Edit Script"));
+                entries.push(ActionEntry::new(ActionId::DuplicateScript, "Duplicate"));
+                entries.push(ActionEntry::new(ActionId::DeleteScript, "Delete"));
+            }
+            entries.push(ActionEntry::new(ActionId::CreateScript, "New Script"));
         }
         FeatureKind::Windows => {
             let mode = match s.local.mode.as_ref()? {
@@ -899,6 +905,7 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
             };
             let row = mode.selected()?.clone();
             if row.command_id.is_none() && row.operation.is_none() {
+                target_id = CommandId::new(format!("window-item:{}-{}", row.pid, row.id)).ok()?;
                 entries.push(ActionEntry::new(ActionId::Primary, "Focus Window"));
                 for (index, action) in WindowAction::ALL.iter().copied().enumerate() {
                     let label = action.label();
@@ -996,6 +1003,7 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
             match &mode.view {
                 crate::extensions::ExtensionView::Manager => {
                     let extension = s.selected_manager_extension()?;
+                    target_id = CommandId::from_parts("extension", &extension.id).ok()?;
                     entries.push(ActionEntry::new(
                         ActionId::Primary,
                         if extension.enabled {
@@ -1014,11 +1022,17 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                     ));
                     entries.push(ActionEntry::new(ActionId::CopyTarget, "Copy Extension ID"));
                 }
-                crate::extensions::ExtensionView::Detail { .. } => {
+                crate::extensions::ExtensionView::Detail { id } => {
+                    target_id = CommandId::from_parts("extension", id).ok()?;
                     if mode.is_running() {
                         entries.push(ActionEntry::new(ActionId::Primary, "Cancel Run"));
-                    } else {
-                        let result = mode.selected_result()?;
+                    } else if let Some(result) = mode.selected_result() {
+                        use std::hash::{DefaultHasher, Hash, Hasher};
+                        let mut identity = DefaultHasher::new();
+                        (id, &result.id, &result.target).hash(&mut identity);
+                        target_id =
+                            CommandId::new(format!("extension-result:{:x}", identity.finish()))
+                                .ok()?;
                         entries.push(ActionEntry::new(
                             ActionId::Primary,
                             result.action.primary_label(),
@@ -1044,12 +1058,29 @@ fn feature_action_entries(s: &Launcher) -> Option<(PanelTarget, Vec<ActionEntry>
                             ));
                         }
                     }
+                    let sections = s.extension_section_options();
+                    if !sections.is_empty() {
+                        entries.push(ActionEntry::new(
+                            ActionId::ExtensionSection(0),
+                            "Show All Sections",
+                        ));
+                        for (index, section) in sections.into_iter().enumerate() {
+                            entries.push(ActionEntry::new(
+                                ActionId::ExtensionSection(index + 1),
+                                format!("Show Section: {section}"),
+                            ));
+                        }
+                    }
                     entries.push(ActionEntry::new(
                         ActionId::ToggleExtension,
                         "Disable Extension",
                     ));
                 }
             }
+            entries.push(ActionEntry::new(
+                ActionId::ConfigureCommand,
+                "Configure Extension…",
+            ));
         }
         FeatureKind::Camera => {
             let mode = match s.local.mode.as_ref()? {
@@ -1123,7 +1154,7 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
         return;
     }
     if let Some((target, entries)) = feature_action_entries(s) {
-        s.panel = Some(ActionPanel::open(target, entries));
+        s.panel = Some(open_action_panel(target, entries));
         s.action_edit = rune::TextEdit::new("");
         s.action_edit.focused = true;
         tx.focus("action-search", false);
@@ -1136,15 +1167,12 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
             s.status = "No calculator result to act on".to_owned();
             return;
         }
-        let entries = vec![
-            ActionEntry::new(ActionId::Primary, "Copy Result"),
-            ActionEntry::new(ActionId::CopyTarget, "Copy Result"),
-        ];
+        let entries = vec![ActionEntry::new(ActionId::Primary, "Copy Result")];
         let target = PanelTarget::Calculator {
             expression: query,
             token: s.engine.query_token(),
         };
-        s.panel = Some(ActionPanel::open(target, entries));
+        s.panel = Some(open_action_panel(target, entries));
         s.action_edit = rune::TextEdit::new("");
         s.action_edit.focused = true;
         tx.focus("action-search", false);
@@ -1170,7 +1198,98 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
             ActionId::CopyTarget,
             crate::result_presentation::copy_action(&command).unwrap_or("Copy"),
         ),
+        ActionEntry::new(ActionId::CopyName, "Copy Name"),
     ];
+    if let ansa_domain::CommandKind::Application { path } = &command.kind {
+        let entry = s
+            .native_entries
+            .iter()
+            .find(|entry| entry.id == command.id.as_str());
+        if let Some(entry) = entry.filter(|entry| entry.broken.is_none()) {
+            entries.insert(
+                1,
+                ActionEntry::new(
+                    ActionId::RelaunchApplication,
+                    if cfg!(target_os = "macos") {
+                        "Open New Application Instance"
+                    } else {
+                        "Launch Application Again"
+                    },
+                ),
+            );
+            if cfg!(windows) && !entry.packaged {
+                entries.push(ActionEntry::new(
+                    ActionId::RunAsAdministrator,
+                    "Run as Administrator",
+                ));
+                entries.push(ActionEntry::new(
+                    ActionId::RunAsDifferentUser,
+                    "Run as Different User",
+                ));
+            }
+        }
+        if std::path::Path::new(path).is_absolute() {
+            let label = if cfg!(target_os = "macos") {
+                "Show in Finder"
+            } else if cfg!(windows) {
+                "Show in File Explorer"
+            } else {
+                "Show in File Manager"
+            };
+            entries.push(ActionEntry::new(ActionId::RevealApplication, label));
+        }
+        if entry
+            .and_then(|entry| entry.working_directory.as_deref())
+            .is_some_and(|directory| std::path::Path::new(directory).is_dir())
+        {
+            entries.push(ActionEntry::new(
+                ActionId::OpenApplicationWorkingDirectory,
+                "Open Working Directory",
+            ));
+        }
+        if s.driver.is_some() {
+            entries.push(ActionEntry::new(
+                ActionId::ToggleApplicationGame,
+                if s.home
+                    .history
+                    .game_applications
+                    .contains(command.id.as_str())
+                {
+                    "Stop Treating as Game"
+                } else {
+                    "Treat as Game"
+                },
+            ));
+            entries.push(ActionEntry::new(
+                ActionId::DisableApplication,
+                "Disable Command",
+            ));
+        }
+        if cfg!(windows) {
+            entries.push(ActionEntry::new(
+                ActionId::ManageInstalledApps,
+                "Uninstall via Installed Apps…",
+            ));
+        }
+        entries.push(ActionEntry::new(
+            ActionId::ConfigureCommand,
+            "Configure Command…",
+        ));
+        entries.push(ActionEntry::new(
+            ActionId::ShowAdvancedOptions,
+            "Show Advanced Options…",
+        ));
+    } else if command.id.namespace() == "extension" {
+        entries.push(ActionEntry::new(
+            ActionId::ConfigureCommand,
+            "Configure Extension…",
+        ));
+    } else if matches!(command.kind, ansa_domain::CommandKind::Quicklink { .. }) {
+        entries.push(ActionEntry::new(
+            ActionId::ConfigureCommand,
+            "Configure Command…",
+        ));
+    }
     if ansa_alpha::deeplink::is_linkable(&command)
         && ansa_alpha::deeplink::command_url(&command).is_some()
     {
@@ -1241,27 +1360,111 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
         id: command.id.clone(),
         token: s.engine.query_token(),
     };
-    s.panel = Some(ActionPanel::open(target, entries));
+    s.panel = Some(open_action_panel(target, entries));
     s.action_edit = rune::TextEdit::new("");
     s.action_edit.focused = true;
     tx.focus("action-search", false);
 }
 
+fn open_action_panel(target: PanelTarget, mut entries: Vec<ActionEntry>) -> ActionPanel {
+    // Allocate once per invocation, before filtering, so search never changes
+    // the key assigned to an action. Leave existing direct shortcuts intact.
+    let mut keys = "1234567890abdefijlmoprsuvwxyz".chars();
+    for entry in &mut entries {
+        if entry.shortcut.as_deref() == Some("Space") {
+            entry.shortcut = None;
+        }
+        if entry.shortcut.is_none() {
+            entry.shortcut = match entry.id {
+                ActionId::Primary => None,
+                ActionId::CopyTarget => Some("Ctrl+Shift+C".to_owned()),
+                ActionId::CopyName => Some("Ctrl+Shift+N".to_owned()),
+                _ => keys.next().map(|key| format!("Ctrl+Shift+{key}")),
+            };
+        }
+    }
+    ActionPanel::open(target, entries)
+}
+
+fn execute_action_shortcut(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(panel) = s.panel.as_ref() else {
+        return false;
+    };
+    if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt {
+        return false;
+    }
+    let Some(action) = panel.visible_entries().iter().find(|entry| {
+        entry
+            .shortcut
+            .as_deref()
+            .and_then(parse_action_shortcut)
+            .is_some_and(|chord| chord.matches_tx(ev, tx))
+    }) else {
+        return false;
+    };
+    execute_action_id(s, Some(action.id), panel.target().clone(), tx);
+    true
+}
+
+fn parse_action_shortcut(label: &str) -> Option<rune::Chord> {
+    rune::Chord::parse(&label.replace("Ctrl", "mod").replace(' ', "+")).ok()
+}
+
+#[cfg(test)]
+#[test]
+fn shortcuts_are_distinct_and_stable_when_the_panel_is_filtered() {
+    let engine = ansa_core::Engine::new(Vec::new());
+    let target = PanelTarget::Calculator {
+        expression: "=1+1".to_owned(),
+        token: engine.query_token(),
+    };
+    let mut panel = open_action_panel(
+        target,
+        vec![
+            ActionEntry::new(ActionId::Primary, "Open"),
+            ActionEntry::new(ActionId::CopyName, "Copy Name"),
+            ActionEntry::new(ActionId::CopyTarget, "Copy Target"),
+            ActionEntry::new(ActionId::CopyDeeplink, "Copy Deeplink"),
+            ActionEntry::new(ActionId::ToggleFavorite, "Add to Favorites").with_shortcut("Ctrl F"),
+        ],
+    );
+    let shortcuts: std::collections::HashSet<_> = panel
+        .entries()
+        .iter()
+        .filter_map(|entry| entry.shortcut.as_deref())
+        .collect();
+    assert_eq!(shortcuts.len(), 4);
+    assert!(
+        shortcuts
+            .iter()
+            .all(|label| parse_action_shortcut(label).is_some())
+    );
+    let shortcut = panel.entries()[3].shortcut.clone();
+    panel.set_query("deeplink");
+    assert_eq!(panel.selected().unwrap().shortcut, shortcut);
+}
+
+#[cfg(test)]
+#[test]
+fn action_shortcuts_use_the_platform_primary_modifier() {
+    let chord = parse_action_shortcut("Ctrl+Shift+1").unwrap();
+    for (platform, mods) in [
+        (rune::KeyPlatform::Mac, rune::Mods::LOGO),
+        (rune::KeyPlatform::Windows, rune::Mods::CTRL),
+        (rune::KeyPlatform::Linux, rune::Mods::CTRL),
+    ] {
+        let event = KeyEvent {
+            key: Key::Command('1'),
+            mods: mods | rune::Mods::SHIFT,
+        };
+        assert!(chord.matches_on(&event, platform));
+    }
+}
 pub(crate) fn execute_panel_action(s: &mut Launcher, tx: &mut Tx) {
     let Some(panel) = s.panel.as_ref() else {
         return;
     };
-    let Some(action) = panel.validated_action(&s.engine) else {
-        // For root/home selections the engine token may differ because no
-        // engine query was issued; fall back to the selected action id.
-        let Some(panel) = s.panel.take() else { return };
-        let selected = panel.selected().map(|entry| entry.id);
-        let target = panel.target().clone();
-        execute_action_id(s, selected, target, tx);
-        return;
-    };
-    let target = panel.target().clone();
-    execute_action_id(s, Some(action), target, tx);
+    execute_action_id(s, panel.selected_id(), panel.target().clone(), tx);
 }
 
 pub(crate) fn execute_action_id_pub(
@@ -1274,6 +1477,22 @@ pub(crate) fn execute_action_id_pub(
 }
 
 fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTarget, tx: &mut Tx) {
+    if action.is_none() {
+        return;
+    }
+    if !action_target_is_current(s, &target) {
+        s.panel = None;
+        s.status = "Selection changed. Reopen Actions to try again.".to_owned();
+        focus_feature_or_search(s, tx);
+        return;
+    }
+    if let Some((_, entries)) = feature_action_entries(s)
+        && !entries.iter().any(|entry| Some(entry.id) == action)
+    {
+        s.panel = None;
+        focus_feature_or_search(s, tx);
+        return;
+    }
     if s.active_feature_kind() == Some(FeatureKind::Camera) {
         s.panel = None;
         match action {
@@ -1288,7 +1507,48 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
         }
         return;
     }
+    dispatch_action(s, action, target, tx);
+}
+
+pub(crate) fn action_target_is_current(s: &Launcher, target: &PanelTarget) -> bool {
+    if s.active_feature_kind().is_some() {
+        feature_action_entries(s).is_some_and(|(current, _)| &current == target)
+    } else {
+        let selected = if s.query.text.trim().is_empty() {
+            s.home.model.rows.get(s.home_selected)
+        } else {
+            s.engine.selected()
+        };
+        target.validates_current(
+            s.engine.query_token(),
+            selected.map(|command| &command.id),
+            &s.query.text,
+        )
+    }
+}
+
+fn dispatch_action(s: &mut Launcher, action: Option<ActionId>, target: PanelTarget, tx: &mut Tx) {
     match action {
+        Some(action @ (ActionId::CreateSnippet | ActionId::CreateScript)) => {
+            s.panel = None;
+            s.form_begin_new(action == ActionId::CreateSnippet);
+            focus_form_field(s, tx);
+        }
+        Some(ActionId::CycleClipboardFilter) => {
+            s.panel = None;
+            s.cycle_clipboard_type_filter();
+            focus_feature_or_search(s, tx);
+        }
+        Some(ActionId::ExtensionSection(index)) => {
+            s.panel = None;
+            let section = index
+                .checked_sub(1)
+                .and_then(|index| s.extension_section_options().into_iter().nth(index));
+            if index == 0 || section.is_some() {
+                s.set_extension_section_filter(section);
+            }
+            focus_feature_or_search(s, tx);
+        }
         Some(ActionId::Primary) => {
             s.panel = None;
             activate(s, tx);
@@ -1343,6 +1603,47 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                         s.status = "That command link is no longer available.".to_owned();
                     }
                 }
+            }
+        }
+        Some(action @ (ActionId::ConfigureCommand | ActionId::ShowAdvancedOptions)) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                let command_id = match s.local.mode.as_ref() {
+                    Some(crate::features::FeatureMode::Extensions(mode)) => {
+                        mode.extension_id().map(|id| format!("extension:{id}"))
+                    }
+                    _ => None,
+                };
+                s.open_settings_for_command(command_id.as_deref().unwrap_or(id.as_str()), tx);
+                s.settings.show_application_details = action == ActionId::ShowAdvancedOptions;
+            }
+        }
+        Some(ActionId::DisableApplication) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                s.toggle_application_enabled(&id);
+            }
+            focus_feature_or_search(s, tx);
+        }
+        Some(ActionId::ToggleApplicationGame) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                s.toggle_application_game(&id);
+            }
+            focus_feature_or_search(s, tx);
+        }
+        Some(
+            action @ (ActionId::CopyName
+            | ActionId::RevealApplication
+            | ActionId::OpenApplicationWorkingDirectory
+            | ActionId::RelaunchApplication
+            | ActionId::RunAsAdministrator
+            | ActionId::RunAsDifferentUser
+            | ActionId::ManageInstalledApps),
+        ) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                execute_application_action(s, action, &id, tx);
             }
         }
         Some(ActionId::ToggleFavorite) => {
@@ -1612,6 +1913,59 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
         }
         _ => {
             s.panel = None;
+        }
+    }
+}
+
+fn execute_application_action(s: &mut Launcher, action: ActionId, id: &CommandId, tx: &mut Tx) {
+    let Some(command) = s.engine.catalog().iter().find(|command| &command.id == id) else {
+        return;
+    };
+    if action == ActionId::CopyName {
+        let title = command.title.clone();
+        s.status = match s.copy_text(&title) {
+            Ok(()) => format!("Copied {title}"),
+            Err(error) => format!("Copy failed: {error}"),
+        };
+        focus_feature_or_search(s, tx);
+        return;
+    }
+    let ansa_domain::CommandKind::Application { path } = &command.kind else {
+        return;
+    };
+    let entry = s
+        .native_entries
+        .iter()
+        .find(|entry| entry.id == id.as_str());
+    let result = match action {
+        ActionId::RevealApplication => {
+            let path = entry
+                .and_then(|entry| entry.target.as_deref())
+                .filter(|target| std::path::Path::new(target).exists())
+                .unwrap_or(path);
+            ansa_platform_api::reveal_in_file_manager(path)
+        }
+        ActionId::OpenApplicationWorkingDirectory => entry
+            .and_then(|entry| entry.working_directory.as_deref())
+            .filter(|directory| std::path::Path::new(directory).is_dir())
+            .ok_or_else(|| "The application's working directory is unavailable".to_owned())
+            .and_then(ansa_platform_api::open_path),
+        ActionId::RelaunchApplication => entry
+            .ok_or_else(|| "Refresh Applications to update this launch target".to_owned())
+            .and_then(ansa_platform_api::launch_another_instance),
+        #[cfg(windows)]
+        ActionId::RunAsAdministrator | ActionId::RunAsDifferentUser => {
+            ansa_platform_windows::open_application_as(path, action == ActionId::RunAsDifferentUser)
+        }
+        #[cfg(windows)]
+        ActionId::ManageInstalledApps => ansa_platform_windows::open_installed_apps(),
+        _ => return,
+    };
+    match result {
+        Ok(()) => s.dismiss(true),
+        Err(error) => {
+            s.status = error;
+            focus_feature_or_search(s, tx);
         }
     }
 }

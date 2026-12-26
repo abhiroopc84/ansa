@@ -113,6 +113,7 @@ pub(crate) struct SettingsState {
     pub(crate) scroll_initialized: bool,
     /// Command selected in the Extensions tab's two-pane detail view.
     pub(crate) selected_command: Option<String>,
+    pub(crate) show_application_details: bool,
     /// Open Animation dropdown state for the Open Camera command details.
     pub(crate) camera_animation: crate::views::camera::CameraSettingsState,
     /// Set when Settings was opened from Actions -> Configure Command so
@@ -122,6 +123,7 @@ pub(crate) struct SettingsState {
 
 impl SettingsState {
     pub(crate) fn reset_open(&mut self) {
+        self.show_application_details = false;
         self.hotkey = None;
         self.focus = 0;
         self.scroll_initialized = false;

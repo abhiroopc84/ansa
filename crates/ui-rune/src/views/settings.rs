@@ -401,8 +401,7 @@ fn section_icon(index: usize) -> Icon {
     }
 }
 
-/// Real non-application commands from the launcher catalog and installed
-/// extensions, used by the Extensions tab's two-pane browser.
+/// Includes hidden apps and disabled extensions so they can be re-enabled.
 pub(crate) fn extension_commands(s: &Launcher) -> Vec<Command> {
     let mut seen = HashSet::new();
     let mut commands = Vec::new();
@@ -412,13 +411,17 @@ pub(crate) fn extension_commands(s: &Launcher) -> Vec<Command> {
         .iter()
         .cloned()
         .chain(s.extensions.commands())
+        .chain(crate::daily::app_commands(&s.native_entries))
+        .chain(s.extensions.extensions().iter().filter_map(|extension| {
+            Some(Command::new(
+                ansa_domain::CommandId::from_parts("extension", &extension.id).ok()?,
+                extension.name.clone(),
+                CommandKind::Feature {
+                    namespace: "extension".to_owned(),
+                },
+            ))
+        }))
     {
-        if matches!(
-            command.kind,
-            CommandKind::Application { .. } | CommandKind::Quicklink { .. }
-        ) {
-            continue;
-        }
         if seen.insert(command.id.as_str().to_owned()) {
             commands.push(command);
         }
@@ -500,6 +503,7 @@ fn extension_settings_view(s: &Launcher, t: &Theme, scale: f32) -> El {
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
                     s.settings.selected_command = Some(id.clone());
+                    s.settings.show_application_details = false;
                     s.settings.camera_animation =
                         crate::views::camera::CameraSettingsState::default();
                 })
@@ -640,6 +644,96 @@ fn extension_command_detail(s: &Launcher, command: &Command, t: &Theme, scale: f
                 .child(crate::views::camera::camera_open_animation_control(
                     s, t, scale,
                 ));
+    } else if let CommandKind::Application { path } = &command.kind {
+        let id = command.id.clone();
+        let game_id = id.clone();
+        let enabled = !s.home.history.disabled_applications.contains(id.as_str());
+        let game = s.home.history.game_applications.contains(id.as_str());
+        content = content
+            .child(el().h(22.0))
+            .child(toggle_row(
+                "settings-application-enabled",
+                "Show in launcher",
+                "Include this application in search and favorites.",
+                enabled,
+                t,
+                move |s, _tx| s.toggle_application_enabled(&id),
+            ))
+            .child(toggle_row(
+                "settings-application-game",
+                "Treat as game",
+                "Include this application when searching for games.",
+                game,
+                t,
+                move |s, _tx| s.toggle_application_game(&game_id),
+            ))
+            .child(toggle_row(
+                "settings-application-advanced",
+                "Show advanced options",
+                "Inspect the native launch entry and its resolved arguments.",
+                s.settings.show_application_details,
+                t,
+                |s, _tx| s.settings.show_application_details = !s.settings.show_application_details,
+            ));
+        if s.settings.show_application_details {
+            let mut fields = vec![("Application entry", path.as_str())];
+            if let Some(entry) = s
+                .native_entries
+                .iter()
+                .find(|entry| entry.id == command.id.as_str())
+            {
+                fields.extend(
+                    [
+                        ("Executable", entry.target.as_deref()),
+                        ("Launch arguments", entry.arguments.as_deref()),
+                        ("Working directory", entry.working_directory.as_deref()),
+                    ]
+                    .into_iter()
+                    .filter_map(|(label, value)| {
+                        Some((label, value.filter(|value| !value.is_empty())?))
+                    }),
+                );
+            }
+            for (label, value) in fields {
+                content = content
+                    .child(el().h(14.0))
+                    .child(text(label).font(sans(12.5, 500.0)).color(t.muted_text))
+                    .child(
+                        text(value.to_owned())
+                            .font(mono(11.0, 450.0))
+                            .color(t.text)
+                            .wrap(),
+                    );
+            }
+        }
+    } else if let Some(extension) = (command.id.namespace() == "extension")
+        .then(|| s.extensions.extension(command.id.local()))
+        .flatten()
+    {
+        let id = extension.id.clone();
+        let enabled = extension.enabled;
+        content = content.child(el().h(22.0)).child(toggle_row(
+            "settings-extension-enabled",
+            "Enable extension",
+            "Show its commands in the launcher.",
+            enabled,
+            t,
+            move |s, _tx| s.set_extension_enabled(&id, !enabled),
+        ));
+    } else if let CommandKind::Quicklink { url } = &command.kind {
+        content = content
+            .child(el().h(22.0))
+            .child(
+                text("Destination")
+                    .font(sans(12.5, 500.0))
+                    .color(t.muted_text),
+            )
+            .child(
+                text(url.clone())
+                    .font(mono(11.0, 450.0))
+                    .color(t.text)
+                    .wrap(),
+            );
     } else {
         content = content
             .child(el().h(22.0))
@@ -1401,7 +1495,11 @@ fn keycap_side_badge(side: &'static str, width: f32, height: f32, font_size: f32
 
 fn field_keycap(label: &str, side: Option<&'static str>, error: bool, t: &Theme) -> El {
     let mut cap = t
-        .control(row(), t.surface_raised, t.border_strong)
+        .control(
+            row(),
+            t.surface_raised,
+            if error { t.danger } else { t.border_strong },
+        )
         .h(26.0)
         .min_w(38.0)
         .px(8.0)
@@ -1416,11 +1514,7 @@ fn field_keycap(label: &str, side: Option<&'static str>, error: bool, t: &Theme)
 
 fn popover_keycap(label: &str, side: Option<&'static str>, t: &Theme) -> El {
     let mut cap = t
-        .control(
-            row(),
-            t.surface_raised,
-            if error { t.danger } else { t.border_strong },
-        )
+        .control(row(), t.surface_raised, t.border_strong)
         .h(32.0)
         .min_w(42.0)
         .px(12.0)

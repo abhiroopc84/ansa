@@ -584,7 +584,7 @@ impl Launcher {
         }
     }
 
-    fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
+    pub(crate) fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
         match self.extensions.set_enabled(id, enabled) {
             Ok(()) => {
                 let name = self

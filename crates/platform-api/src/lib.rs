@@ -431,6 +431,27 @@ pub fn launch_or_switch_selected(entry: &AppEntry) -> LaunchOutcome {
     imp::launch_or_switch_selected(entry)
 }
 
+/// Requests another launch without switching to an existing window. Apps may
+/// still reuse their own process or window according to their own policy.
+pub fn launch_another_instance(entry: &AppEntry) -> Result<(), String> {
+    #[cfg(windows)]
+    return open_application(&entry.path);
+    #[cfg(target_os = "macos")]
+    return imp::launch_new_instance(entry);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let outcome = launch_or_switch_selected(entry);
+        if outcome.is_success() {
+            Ok(())
+        } else {
+            Err(outcome
+                .reason()
+                .unwrap_or("Application could not be launched")
+                .to_owned())
+        }
+    }
+}
+
 /// Opens an `http` or `https` URL using the host's registered handler.
 ///
 /// Any other scheme is rejected before the host is called.

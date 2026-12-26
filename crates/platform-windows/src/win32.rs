@@ -33,6 +33,14 @@ pub(crate) fn open_application(path: &str) -> Result<(), String> {
     shell_open(target.as_os_str())
 }
 
+pub(crate) fn open_application_as(path: &str, different_user: bool) -> Result<(), String> {
+    let target = prepare_application_target(path)?;
+    shell_execute(
+        if different_user { "runasuser" } else { "runas" },
+        target.as_os_str(),
+    )
+}
+
 /// Open any existing absolute local file or folder with its registered
 /// default application. Never constructs a command line.
 pub(crate) fn open_document(path: &str) -> Result<(), String> {
@@ -131,7 +139,11 @@ fn prepare_application_target(path: &str) -> Result<PathBuf, String> {
 }
 
 fn shell_open(target: &OsStr) -> Result<(), String> {
-    let operation = wide_string("open");
+    shell_execute("open", target)
+}
+
+fn shell_execute(operation: &str, target: &OsStr) -> Result<(), String> {
+    let operation = wide_string(operation);
     let file = wide_os_string(target)?;
 
     // SAFETY: both wide strings are NUL-terminated and alive for the duration

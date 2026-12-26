@@ -455,7 +455,26 @@ impl Launcher {
         self.resync_search();
     }
 
-    pub(crate) fn replace_catalog(&mut self, commands: Vec<Command>) {
+    pub(crate) fn replace_catalog(&mut self, mut commands: Vec<Command>) {
+        commands.retain(|command| {
+            !matches!(command.kind, ansa_domain::CommandKind::Application { .. })
+                || !self
+                    .home
+                    .history
+                    .disabled_applications
+                    .contains(command.id.as_str())
+        });
+        for command in &mut commands {
+            if self
+                .home
+                .history
+                .game_applications
+                .contains(command.id.as_str())
+            {
+                command.keywords.push("game".to_owned());
+                command.keywords.push("games".to_owned());
+            }
+        }
         self.engine.replace_catalog(commands);
         self.registry
             .register_provider(ansa_alpha::CatalogSearchProvider::new(
@@ -667,6 +686,62 @@ impl Launcher {
         } else {
             rune::ColorScheme::Dark
         });
+    }
+
+    pub(crate) fn toggle_application_enabled(&mut self, id: &CommandId) {
+        let mut history = self.home.history.clone();
+        let enabled = history.disabled_applications.remove(id.as_str());
+        if !enabled {
+            history.disabled_applications.insert(id.as_str().to_owned());
+        }
+        self.save_application_history(
+            history,
+            if enabled {
+                "Command enabled"
+            } else {
+                "Command disabled"
+            },
+        );
+    }
+
+    pub(crate) fn toggle_application_game(&mut self, id: &CommandId) {
+        let mut history = self.home.history.clone();
+        let was_game = history.game_applications.remove(id.as_str());
+        if !was_game {
+            history.game_applications.insert(id.as_str().to_owned());
+        }
+        self.save_application_history(
+            history,
+            if was_game {
+                "Application no longer treated as a game"
+            } else {
+                "Application added to game search"
+            },
+        );
+    }
+
+    fn save_application_history(&mut self, history: ansa_storage::LauncherHistory, notice: &str) {
+        let Some(driver) = self.driver.as_ref() else {
+            self.status = "Profile storage is unavailable".to_owned();
+            return;
+        };
+        let result = driver
+            .get_setting(SettingKey::LauncherHistory)
+            .and_then(|setting| {
+                driver.set_setting(
+                    SettingKey::LauncherHistory,
+                    &SettingValue::LauncherHistory(history.clone()),
+                    setting.and_then(|setting| setting.revision),
+                )
+            });
+        match result {
+            Ok(_) => {
+                self.home.history = history;
+                self.refresh_catalog_sync();
+                self.status = notice.to_owned();
+            }
+            Err(error) => self.status = format!("Could not save application settings: {error}"),
+        }
     }
 
     pub(crate) fn toggle_theme(&mut self) {
