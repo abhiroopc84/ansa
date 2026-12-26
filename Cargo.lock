@@ -75,7 +75,11 @@ dependencies = [
 name = "ansa-camera"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "image",
+ "libc",
+ "objc2",
+ "objc2-foundation",
  "tempfile",
  "windows",
  "windows-core",
@@ -556,6 +560,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "710f1dd022ef4e93f8a438b4ba958de7f64308434fa6a87104481645cc30068b"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "block2"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
+dependencies = [
+ "objc2",
 ]
 
 [[package]]

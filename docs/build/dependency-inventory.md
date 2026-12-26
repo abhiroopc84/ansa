@@ -6,14 +6,14 @@ This file is generated from `Cargo.lock`, `cargo metadata --locked --offline`
 and `scripts/dependencies/review-status.toml`. It is a build/tooling artifact,
 not a legal review or a claim that every locked package is used on every OS.
 
-- Cargo.lock SHA-256 (LF-normalized): `881e887f283805dcd91a37f195332d5375ee589109173ff0f50ad890cd332784`
+- Cargo.lock SHA-256 (LF-normalized): `22323e53dda86af844299e3653075f491cbd77f8a28dd0c2f9bf1b6e2364f42c`
 - Lock identity normalizes CRLF pairs to LF only; lone CR, UTF-8 and all
   other bytes are preserved. Registry artifact checksums below are raw.
 - Lockfile format: v3
-- Packages: **411** (23 first-party workspace, 388 third-party)
-- License declared: **411**; license unknown: **0**
-- SPDX expression emitted: **395**; `NOASSERTION`: **16** (allowlist/legacy limitation, not an invalid-license judgment)
-- Review status: **23 reviewed, 388 unreviewed**
+- Packages: **412** (23 first-party workspace, 389 third-party)
+- License declared: **412**; license unknown: **0**
+- SPDX expression emitted: **396**; `NOASSERTION`: **16** (allowlist/legacy limitation, not an invalid-license judgment)
+- Review status: **23 reviewed, 389 unreviewed**
 - Review policy: first-party workspace members with a declared license are
   marked reviewed for that manifest declaration; this is not a legal review.
   Third-party packages remain unreviewed unless explicitly recorded in
@@ -33,7 +33,7 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 | Filter | Packages observed |
 |---|---:|
 | linux | 347 |
-| macos | 276 |
+| macos | 277 |
 | windows | 290 |
 
 ## License expressions
@@ -41,7 +41,7 @@ libraries, Rust toolchain components, GitHub Actions, and the excluded
 | Declared license | Packages |
 |---|---:|
 | MIT OR Apache-2.0 | 180 |
-| MIT | 99 |
+| MIT | 100 |
 | Apache-2.0 OR MIT | 33 |
 | Apache-2.0 | 25 |
 | Unicode-3.0 | 18 |
@@ -122,6 +122,7 @@ legacy forms are not normalised into a different SPDX expression.
 | block-buffer | 0.10.4 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71 | MIT OR Apache-2.0 | unreviewed |
 | block-buffer | 0.12.1 | linux | registry+https://github.com/rust-lang/crates.io-index | d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa | MIT OR Apache-2.0 | unreviewed |
 | block-padding | 0.4.2 | linux | registry+https://github.com/rust-lang/crates.io-index | 710f1dd022ef4e93f8a438b4ba958de7f64308434fa6a87104481645cc30068b | MIT OR Apache-2.0 | unreviewed |
+| block2 | 0.6.2 | macos | registry+https://github.com/rust-lang/crates.io-index | cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5 | MIT | unreviewed |
 | blocking | 1.7.0 | linux | registry+https://github.com/rust-lang/crates.io-index | a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa | Apache-2.0 OR MIT | unreviewed |
 | bumpalo | 3.20.3 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649 | MIT OR Apache-2.0 | unreviewed |
 | bytemuck | 1.25.2 | windows, macos, linux | registry+https://github.com/rust-lang/crates.io-index | 95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797 | Zlib OR Apache-2.0 OR MIT | unreviewed |

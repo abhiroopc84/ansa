@@ -1123,6 +1123,32 @@
       ]
     },
     {
+      "SPDXID": "SPDXRef-Package-block2-0.6.2-d62b9e0ba4",
+      "name": "block2",
+      "versionInfo": "0.6.2",
+      "downloadLocation": "https://crates.io/api/v1/crates/block2/0.6.2/download",
+      "sourceInfo": "registry+https://github.com/rust-lang/crates.io-index",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "MIT",
+      "copyrightText": "NOASSERTION",
+      "licenseComments": "Review status: unreviewed; no entry in scripts/dependencies/review-status.toml; Platform scope: declared-ci-target; Platforms: macos; Cargo source: registry+https://github.com/rust-lang/crates.io-index; License verbatim: MIT",
+      "comment": "Review status: unreviewed; platform scope: declared-ci-target",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
+        }
+      ],
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:cargo/block2@0.6.2"
+        }
+      ]
+    },
+    {
       "SPDXID": "SPDXRef-Package-blocking-1.7.0-93ceb1b21a",
       "name": "blocking",
       "versionInfo": "1.7.0",
@@ -10523,6 +10549,11 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-block2-0.6.2-d62b9e0ba4"
+    },
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
       "relatedSpdxElement": "SPDXRef-Package-blocking-1.7.0-93ceb1b21a"
     },
     {
@@ -12513,7 +12544,27 @@
     {
       "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-block2-0.6.2-d62b9e0ba4"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-image-0.25.10-4e9befc4d3"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-libc-0.2.191-016860a851"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-objc2-0.6.5-bed3e32158"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-objc2-foundation-0.3.2-1f43dfc729"
     },
     {
       "spdxElementId": "SPDXRef-Package-ansa-camera-0.1.0-412655e351",
@@ -13504,6 +13555,11 @@
       "spdxElementId": "SPDXRef-Package-block-padding-0.4.2-25789521be",
       "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-hybrid-array-0.4.15-5035fded8f"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-block2-0.6.2-d62b9e0ba4",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-objc2-0.6.5-bed3e32158"
     },
     {
       "spdxElementId": "SPDXRef-Package-blocking-1.7.0-93ceb1b21a",
@@ -18274,6 +18330,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-881e887f283805dcd91a37f195332d5375ee589109173ff0f50ad890cd332784-69a1143a0e177955442013f494b1c3d063cc730792132b4ccfa1eca48f7ad439",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 881e887f283805dcd91a37f195332d5375ee589109173ff0f50ad890cd332784. SPDX content digest: 69a1143a0e177955442013f494b1c3d063cc730792132b4ccfa1eca48f7ad439."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-22323e53dda86af844299e3653075f491cbd77f8a28dd0c2f9bf1b6e2364f42c-26a6df95fb0ae3c391568d3be0fda1dd41221c34d902870f9b0e0d0ecb519d6c",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 22323e53dda86af844299e3653075f491cbd77f8a28dd0c2f9bf1b6e2364f42c. SPDX content digest: 26a6df95fb0ae3c391568d3be0fda1dd41221c34d902870f9b0e0d0ecb519d6c."
 }
