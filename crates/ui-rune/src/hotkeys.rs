@@ -170,6 +170,15 @@ impl Hotkeys {
             }
             Err(error) => {
                 self.notice = Some(error.to_string());
+                // Keep the route available for rebinding even if the saved
+                // shortcut couldn't be acquired during startup.
+                let binding = saved_primary
+                    .and_then(|saved| HotkeyBinding::parse(saved).ok())
+                    .unwrap_or(HotkeyBinding::DEFAULT);
+                self.primary = Some(HotkeyRegistration::suspended(
+                    binding,
+                    callback(ShortcutKind::Summon),
+                ));
             }
         }
         for (kind, raw) in [
@@ -218,8 +227,7 @@ impl Hotkeys {
         }
     }
 
-    pub(crate) fn probe(&self, kind: ShortcutKind, binding: HotkeyBinding) -> Result<(), String> {
-        // The primary shortcut conflicts with every other binding.
+    fn check_conflicts(&self, kind: ShortcutKind, binding: HotkeyBinding) -> Result<(), String> {
         for other in [
             ShortcutKind::Summon,
             ShortcutKind::ClipboardHistory,
@@ -236,6 +244,11 @@ impl Hotkeys {
                 ));
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn probe(&self, kind: ShortcutKind, binding: HotkeyBinding) -> Result<(), String> {
+        self.check_conflicts(kind, binding)?;
         let registration = self
             .registration(kind)
             .ok_or_else(|| "Global shortcut registration is unavailable.".to_owned())?;
@@ -250,6 +263,7 @@ impl Hotkeys {
         binding: HotkeyBinding,
         save: impl FnOnce(HotkeyBinding) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.check_conflicts(kind, binding)?;
         let registration = match kind {
             ShortcutKind::Summon => self.primary.as_mut(),
             ShortcutKind::ClipboardHistory => self.history.as_mut(),
@@ -271,5 +285,30 @@ impl Hotkeys {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_conflict_keeps_launcher_shortcut_editable() {
+        let saved = "Ctrl+Alt+Shift+F23";
+        let binding = HotkeyBinding::parse(saved).unwrap();
+        let reservation = HotkeyRegistration::register_binding(binding, |_| {}).unwrap();
+        let mut hotkeys = Hotkeys::default();
+        hotkeys.install(Some(saved), || {});
+        assert!(!hotkeys.primary_registered());
+        assert_eq!(hotkeys.binding(ShortcutKind::Summon), Some(binding));
+
+        drop(reservation);
+        hotkeys
+            .rebind(ShortcutKind::Summon, binding, |confirmed| {
+                assert_eq!(confirmed, binding);
+                Ok(())
+            })
+            .unwrap();
+        assert!(hotkeys.primary_registered());
     }
 }

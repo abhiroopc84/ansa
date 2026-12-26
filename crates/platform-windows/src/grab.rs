@@ -28,6 +28,7 @@ const WM_SYSKEYDOWN: u32 = 0x0104;
 const WM_SYSKEYUP: u32 = 0x0105;
 
 const VK_ESCAPE: u16 = 0x1B;
+const VK_TAB: u16 = 0x09;
 const VK_SPACE: u16 = 0x20;
 const VK_SHIFT: u16 = 0x10;
 const VK_CONTROL: u16 = 0x11;
@@ -143,15 +144,17 @@ impl GrabEvent {
 }
 
 struct Camera {
-    modifiers: u8,
+    pressed: [bool; 256],
     events: Vec<GrabEvent>,
     lease: Option<Instant>,
+    tab_navigation: bool,
 }
 
 static CAMERA: Mutex<Camera> = Mutex::new(Camera {
-    modifiers: 0,
+    pressed: [false; 256],
     events: Vec::new(),
     lease: None,
+    tab_navigation: false,
 });
 
 static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -191,6 +194,9 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: usize, lparam: isize)
             if !live {
                 camera.lease = None;
                 false
+            } else if camera.tab_navigation && key == VK_TAB && camera.modifiers() == 0 {
+                // Keep regular Tab traversal available to the Settings field.
+                false
             } else {
                 camera.apply(key, down);
                 true
@@ -206,24 +212,29 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: usize, lparam: isize)
 }
 
 impl Camera {
+    fn modifiers(&self) -> u8 {
+        let held = |key: u16| self.pressed[usize::from(key)];
+        let ctrl = held(VK_CONTROL) || held(VK_LCONTROL) || held(VK_RCONTROL);
+        let alt = held(VK_MENU) || held(VK_LMENU) || held(VK_RMENU);
+        let shift = held(VK_SHIFT) || held(VK_LSHIFT) || held(VK_RSHIFT);
+        let logo = held(VK_LWIN) || held(VK_RWIN);
+        (u8::from(ctrl) * CTRL)
+            | (u8::from(alt) * ALT)
+            | (u8::from(shift) * SHIFT)
+            | (u8::from(logo) * SUPER)
+    }
+
     fn apply(&mut self, key: u16, down: bool) {
-        let bit = match key {
-            VK_SHIFT | VK_LSHIFT | VK_RSHIFT => SHIFT,
-            VK_CONTROL | VK_LCONTROL | VK_RCONTROL => CTRL,
-            VK_MENU | VK_LMENU | VK_RMENU => ALT,
-            VK_LWIN | VK_RWIN => SUPER,
-            _ => 0,
-        };
-        if bit != 0 {
-            if down {
-                self.modifiers |= bit;
-            } else {
-                self.modifiers &= !bit;
+        if let Some(pressed) = self.pressed.get_mut(usize::from(key)) {
+            // An auto-repeated key is still part of the same recording.
+            if *pressed == down {
+                return;
             }
+            *pressed = down;
         }
         self.events.push(GrabEvent {
             key,
-            modifiers: self.modifiers,
+            modifiers: self.modifiers(),
             down,
         });
     }
@@ -241,14 +252,20 @@ impl KeyGrab {
     /// Install the camera. Must be called on the UI thread, which owns the
     /// message loop the hook is delivered to.
     pub fn install() -> Result<Self, String> {
+        Self::install_with_tab_navigation(false)
+    }
+
+    /// Install capture with the option to pass plain Tab to the focused window.
+    pub fn install_with_tab_navigation(tab_navigation: bool) -> Result<Self, String> {
         if INSTALLED.swap(true, Ordering::SeqCst) {
             return Err("the shortcut recorder is already capturing keys".to_owned());
         }
         {
             let mut camera = lock();
-            camera.modifiers = 0;
+            camera.pressed.fill(false);
             camera.events.clear();
             camera.lease = Some(Instant::now() + LEASE);
+            camera.tab_navigation = tab_navigation;
         }
         // SAFETY: the hook procedure is a plain function; a null module handle
         // resolves to the current process image, which is what a low-level
@@ -287,7 +304,7 @@ impl Drop for KeyGrab {
         unsafe { UnhookWindowsHookEx(self.hook as HookHandle) };
         INSTALLED.store(false, Ordering::SeqCst);
         let mut camera = lock();
-        camera.modifiers = 0;
+        camera.pressed.fill(false);
         camera.events.clear();
         camera.lease = None;
     }
@@ -349,14 +366,18 @@ mod tests {
     #[test]
     fn camera_tracks_modifiers_across_key_transitions() {
         let mut camera = Camera {
-            modifiers: 0,
+            pressed: [false; 256],
             events: Vec::new(),
             lease: Some(Instant::now() + LEASE),
+            tab_navigation: false,
         };
         camera.apply(VK_LCONTROL, true);
+        camera.apply(VK_RCONTROL, true);
+        camera.apply(VK_LCONTROL, false);
+        camera.apply(0x4B, true);
         camera.apply(0x4B, true);
         camera.apply(0x4B, false);
-        camera.apply(VK_LCONTROL, false);
+        camera.apply(VK_RCONTROL, false);
         camera.apply(0x4B, true);
         let keys: Vec<u8> = camera
             .events
