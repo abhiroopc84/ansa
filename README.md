@@ -150,6 +150,12 @@ Also in the box: a sandboxed WebAssembly extension runtime with an in-app **Exte
 
 Type `=2+2` for the calculator, `color #ff6600` for the Color Picker, or `clipboard`, `snippets`, `scripts`, `windows` or `extensions` to enter those surfaces. Extensions are documented in [docs/extensions.md](docs/extensions.md). In clipboard history, `Ctrl+P` cycles the type filter, `Ctrl+1`…`Ctrl+9` and `Ctrl+0` paste the first ten visible pinned items, `Space` opens Quick Look, `Ctrl+Enter` runs the secondary activation (swapped with `Enter` by the default-action setting), and `Alt+Up`/`Alt+Down` reorder a pinned entry. Type `About Ansa` or `Settings` for those panels. With a result selected, `Ctrl+K` opens the action panel; arrows or `Ctrl+N` / `Ctrl+P` move, `Tab` reaches footer controls, and `Escape` leaves one layer at a time.
 
+### Command deeplinks
+
+Select **Settings → General → Command links (ansa:)** to register Ansa as the link handler. Select a command in the launcher and choose **Actions → Copy Deeplink** to get a URL such as `ansa://command/?id=builtin%3Aabout`. Opening the link asks you to confirm before it runs. Ansa uses the command’s stable ID, so changing its alias doesn’t break the link. The command must be available in the receiving Ansa profile.
+
+Deeplinks work with installed apps, HTTP(S) quicklinks, built-in commands, feature entry points, and enabled extensions. They carry a command ID only; scripts, snippet expansion, and individual clipboard or window actions aren’t deeplink targets. You can also pass a link directly to the `ansa-desktop` executable as its only argument. On macOS, opening links from other apps requires an app bundle that declares the `ansa` scheme in `CFBundleURLTypes`.
+
 ## Privacy and security
 
 - **No account, no telemetry, no analytics, no crash reporting.** Query text is not logged and never leaves the machine. There is no cloud sync, remote configuration or background update check.

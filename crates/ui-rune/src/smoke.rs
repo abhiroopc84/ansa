@@ -293,6 +293,7 @@ mod tests {
         for scale in [1.0, 1.25] {
             let args = app::LaunchArgs {
                 data_dir: profile.path().to_path_buf(),
+                data_dir_overridden: false,
                 demo: false,
                 light: true,
                 glass: false,

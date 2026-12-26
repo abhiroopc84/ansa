@@ -7,11 +7,20 @@ use ansa_platform_api::window::WindowAction;
 use rune::{Key, KeyEvent, Tx};
 
 use crate::Launcher;
+use crate::app::DeeplinkConfirmFocus;
 use crate::features::FeatureKind;
 use crate::home::favoriteable;
 
 pub(crate) fn on_key(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    key_capture(s, ev, tx)
+    let handled = key_capture(s, ev, tx);
+    if handled {
+        s.process_pending_deeplinks(tx);
+    }
+    handled
+}
+
+pub(crate) fn on_open_url(s: &mut Launcher, url: &str, tx: &mut Tx) {
+    s.on_open_url(url, tx);
 }
 
 fn key_text_char(key: &Key) -> Option<char> {
@@ -29,6 +38,27 @@ fn key_text_char(key: &Key) -> Option<char> {
 }
 
 pub(crate) fn key_capture(s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // External command-link confirmation is modal over every surface. Cancel
+    // is focused by default so an incidental Enter never runs the command.
+    if s.deeplink_confirm.is_some() {
+        let runnable = s
+            .deeplink_confirm
+            .as_ref()
+            .is_some_and(|confirm| confirm.runnable);
+        match &ev.key {
+            Key::Escape => s.cancel_deeplink_confirm(tx),
+            Key::Enter => s.activate_deeplink_confirm(tx),
+            Key::Text(text) if text == " " => s.activate_deeplink_confirm(tx),
+            Key::Tab if runnable => s.toggle_deeplink_confirm_focus(),
+            Key::Left | Key::Up => s.set_deeplink_confirm_focus(DeeplinkConfirmFocus::Cancel),
+            Key::Right | Key::Down if runnable => {
+                s.set_deeplink_confirm_focus(DeeplinkConfirmFocus::Run)
+            }
+            _ => {}
+        }
+        return true;
+    }
+
     // First-run setup card is modal over the launcher.
     if s.setup.is_some() {
         if s.setup_shortcut_recording() {
@@ -1141,6 +1171,11 @@ pub(crate) fn toggle_actions(s: &mut Launcher, tx: &mut Tx) {
             crate::result_presentation::copy_action(&command).unwrap_or("Copy"),
         ),
     ];
+    if ansa_alpha::deeplink::is_linkable(&command)
+        && ansa_alpha::deeplink::command_url(&command).is_some()
+    {
+        entries.push(ActionEntry::new(ActionId::CopyDeeplink, "Copy Deeplink"));
+    }
     if favoriteable(&command) {
         let favorite = s
             .home
@@ -1291,6 +1326,23 @@ fn execute_action_id(s: &mut Launcher, action: Option<ActionId>, target: PanelTa
                     }
                 }
                 _ => copy_target(s),
+            }
+        }
+        Some(ActionId::CopyDeeplink) => {
+            s.panel = None;
+            if let PanelTarget::Command { id, .. } = target {
+                let url = s
+                    .resolve_linkable_root_command(&id)
+                    .and_then(|command| ansa_alpha::deeplink::command_url(&command));
+                match url {
+                    Some(url) => match s.copy_text(&url) {
+                        Ok(()) => s.status = "Copied deeplink".to_owned(),
+                        Err(error) => s.status = format!("Copy failed: {error}"),
+                    },
+                    None => {
+                        s.status = "That command link is no longer available.".to_owned();
+                    }
+                }
             }
         }
         Some(ActionId::ToggleFavorite) => {

@@ -745,7 +745,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
             pane = pane
                 .child(section_title(
                     "General",
-                    "Window size, global shortcut and launcher status.",
+                    "Window size, global shortcut, command links and launcher status.",
                     t,
                 ))
                 .child(card(
@@ -787,6 +787,13 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                             t,
                             |s, tx| s.open_setup_from_settings(false, tx),
                         ),
+                        action_row(
+                            "settings-deeplink",
+                            "Command links (ansa:)",
+                            &s.settings.deeplink.status_label(),
+                            t,
+                            |s, tx| s.register_deeplink_scheme(tx),
+                        ),
                     ],
                     t,
                 ))
@@ -799,6 +806,22 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                     ],
                     t,
                 ));
+            if let Some(notice) = &s.settings.deeplink.notice {
+                pane = pane.child(
+                    text(notice.clone())
+                        .font(sans(12.0, 450.0).lh(18.0))
+                        .color(t.muted_text)
+                        .wrap(),
+                );
+            }
+            if let Some(error) = &s.settings.deeplink.error {
+                pane = pane.child(
+                    text(error.clone())
+                        .font(sans(12.0, 500.0).lh(18.0))
+                        .color(t.danger)
+                        .wrap(),
+                );
+            }
             if s.demo {
                 pane = pane.child(card(vec![
                     toggle_row(

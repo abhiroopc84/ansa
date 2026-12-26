@@ -105,7 +105,30 @@ fn app_icon_resource(version: &str, development: bool, light: bool) -> u16 {
 /// Run the desktop launcher.
 pub fn run() -> Result<(), String> {
     rune::set_app_id("dev.ansa.launcher");
+    rune::url_schemes([ansa_alpha::deeplink::SCHEME]);
     let args = app::LaunchArgs::from_env();
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let link_args: Vec<&String> = argv
+        .iter()
+        .filter(|arg| ansa_alpha::deeplink::is_deeplink_arg(arg))
+        .collect();
+    let real_launch = !args.demo && !args.fixture_run;
+    if !link_args.is_empty() {
+        if !real_launch {
+            return Err("ansa: links can't be combined with demo or test launches.".to_owned());
+        }
+        if argv.len() != 1 || link_args.len() != 1 {
+            return Err("Pass a single ansa: link with no other arguments.".to_owned());
+        }
+        ansa_alpha::deeplink::parse(link_args[0])
+            .map_err(|error| format!("Invalid ansa: link: {error}"))?;
+    }
+    if real_launch {
+        let instance_id = app::instance_id_for(&args);
+        if !rune::single_instance(&instance_id) {
+            return Ok(());
+        }
+    }
     #[cfg(windows)]
     rune::set_app_icon_resource(app_icon_resource(
         release_version(),
@@ -114,7 +137,11 @@ pub fn run() -> Result<(), String> {
     ));
     rune::run_windows(move |_displays| {
         let spec = app::main_spec();
-        let app = rune::App::new(spec).keep_running().modifier_keys();
+        let app = rune::App::new(spec)
+            .keep_running()
+            .modifier_keys()
+            .on_open_url(crate::input::on_open_url)
+            .on_reopen(|s: &mut Launcher, _has_visible: bool, tx: &mut rune::Tx| s.on_reopen(tx));
         let handle = app.handle();
         let main_window = Arc::new(std::sync::Mutex::new(None));
         let main_window_slot = main_window.clone();

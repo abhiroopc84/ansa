@@ -1,8 +1,11 @@
 //! Application state, startup, polling and window lifecycle for the Rune shell.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use ansa_core::{Engine, action_panel::ActionPanel};
@@ -10,14 +13,42 @@ use ansa_domain::{Command, CommandId};
 use ansa_platform_api::AppEntry;
 use ansa_storage::{SettingKey, SettingValue, Theme as StoredTheme, WindowMode};
 use rune::{AppHandle, TextEdit, Tx, WindowHandle, WindowOptions};
+use sha2::{Digest, Sha256};
 
 use crate::features::{FeatureKind, LocalFeatures};
 use crate::home::{self, Home, PreferenceControl, Presentation};
 use crate::hotkeys::{Hotkeys, ShortcutKind};
-use crate::settings::{SettingsState, settings_spec};
+use crate::settings::{DeeplinkHandlerState, SettingsState, settings_spec};
 use crate::setup::SetupState;
 use crate::theme::{self, Theme, WIDTH};
 use crate::{daily, demo, smoke};
+
+const MAX_PENDING_DEEPLINKS: usize = 16;
+const BASE_INSTANCE_ID: &str = "dev.ansa.launcher";
+
+/// A command-link request received through `on_open_url`, in arrival order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DeeplinkRequest {
+    Command(CommandId),
+    Invalid(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeeplinkConfirmFocus {
+    Run,
+    Cancel,
+}
+
+/// The modal confirmation shown for an external `ansa:` command link.
+#[derive(Clone, Debug)]
+pub(crate) struct DeeplinkConfirm {
+    pub(crate) command_id: Option<CommandId>,
+    pub(crate) title: String,
+    pub(crate) detail: String,
+    pub(crate) url: Option<String>,
+    pub(crate) runnable: bool,
+    pub(crate) focus: DeeplinkConfirmFocus,
+}
 
 pub(crate) struct Launcher {
     pub(crate) handle: AppHandle<Launcher>,
@@ -48,6 +79,9 @@ pub(crate) struct Launcher {
     pub(crate) demo_shadow_disabled: bool,
     pub(crate) setup: Option<SetupState>,
     pub(crate) panel: Option<ActionPanel>,
+    pub(crate) pending_deeplinks: VecDeque<DeeplinkRequest>,
+    pub(crate) deeplink_confirm: Option<DeeplinkConfirm>,
+    pub(crate) deeplink_status_seq: u64,
     pub(crate) emoji_query: Option<String>,
     pub(crate) emoji_results: Vec<ansa_alpha::EmojiHit>,
     pub(crate) emoji_selected: usize,
@@ -90,6 +124,7 @@ pub(crate) struct Launcher {
 /// Inputs resolved from the command line before the window exists.
 pub(crate) struct LaunchArgs {
     pub(crate) data_dir: PathBuf,
+    pub(crate) data_dir_overridden: bool,
     pub(crate) demo: bool,
     pub(crate) light: bool,
     pub(crate) glass: bool,
@@ -121,6 +156,7 @@ impl LaunchArgs {
         };
         Self {
             data_dir,
+            data_dir_overridden: explicit_data_dir,
             demo,
             light: has("--light"),
             glass: !has("--opaque"),
@@ -203,6 +239,9 @@ impl Launcher {
             demo_shadow_disabled: false,
             setup: None,
             panel: None,
+            pending_deeplinks: VecDeque::new(),
+            deeplink_confirm: None,
+            deeplink_status_seq: 0,
             emoji_query: None,
             emoji_results: Vec::new(),
             emoji_selected: 0,
@@ -517,7 +556,9 @@ impl Launcher {
                 || self.detail.is_some()
                 || self.panel.is_some()
                 || self.emoji_query.is_some(),
-            self.panel.is_some() || self.home.alias_target.is_some(),
+            self.panel.is_some()
+                || self.home.alias_target.is_some()
+                || self.deeplink_confirm.is_some(),
             self.home.preferences.window_mode,
         )
     }
@@ -656,6 +697,8 @@ impl Launcher {
         self.ai_prepare_fields();
         self.ai_refresh_cli();
         self.settings.reset_open();
+        self.refresh_deeplink_registration_status();
+        self.deeplink_confirm = None;
         self.handle.hide();
         self.visible = false;
         if self.settings_window.is_none() {
@@ -734,6 +777,8 @@ impl Launcher {
         }
         self.close_quick_look();
         self.leave_camera_on_hide();
+        self.deeplink_confirm = None;
+        self.pending_deeplinks.clear();
         self.visible = false;
         self.handle.hide();
         if restore && self.home.preferences.reset == ansa_storage::RootReset::Immediate {
@@ -1008,11 +1053,467 @@ impl Launcher {
     }
 }
 
+/// The Rune single-instance claim id for a real launch. A profile selected via
+/// `ANSA_DATA_DIR` gets its own channel so separate profiles can run side by
+/// side; the default launch keeps the stable application id.
+pub(crate) fn instance_id_for(args: &LaunchArgs) -> String {
+    if !args.data_dir_overridden || args.demo || args.fixture_run {
+        return BASE_INSTANCE_ID.to_owned();
+    }
+    let default_dir = daily::resolve_data_dir(|key| {
+        if key == daily::DATA_DIR_ENV {
+            None
+        } else {
+            std::env::var_os(key)
+        }
+    });
+    profile_instance_id(&args.data_dir, &default_dir)
+}
+
+fn stable_profile_path(path: &Path, create: bool) -> PathBuf {
+    if create {
+        let _ = std::fs::create_dir_all(path);
+    }
+    std::fs::canonicalize(path).unwrap_or_else(|_| {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(path))
+                .unwrap_or_else(|_| path.to_path_buf())
+        }
+    })
+}
+
+fn profile_instance_id(data_dir: &Path, default_dir: &Path) -> String {
+    let stable = stable_profile_path(data_dir, true);
+    let default_stable = stable_profile_path(default_dir, false);
+    if stable == default_stable {
+        return BASE_INSTANCE_ID.to_owned();
+    }
+    let digest = Sha256::digest(stable.to_string_lossy().as_bytes());
+    let mut suffix = String::with_capacity(16);
+    for byte in digest.iter().take(8) {
+        use std::fmt::Write as _;
+        let _ = write!(&mut suffix, "{byte:02x}");
+    }
+    format!("{BASE_INSTANCE_ID}.{suffix}")
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    struct ThreadWaker(std::thread::Thread);
+    impl Wake for ThreadWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(output) => return output,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
+
 impl Launcher {
+    fn resolve_any_root_command(&self, id: &CommandId) -> Option<Command> {
+        if let Some(command) = self
+            .engine
+            .catalog()
+            .iter()
+            .find(|command| &command.id == id)
+            .cloned()
+        {
+            return Some(command);
+        }
+        self.extensions
+            .commands()
+            .into_iter()
+            .find(|command| &command.id == id)
+    }
+
+    pub(crate) fn resolve_linkable_root_command(&self, id: &CommandId) -> Option<Command> {
+        let command = self.resolve_any_root_command(id)?;
+        if !ansa_alpha::deeplink::is_linkable(&command) {
+            return None;
+        }
+        ansa_alpha::deeplink::command_url(&command)?;
+        Some(command)
+    }
+
+    /// Queues one URL delivered by Rune's `on_open_url` hook. Parsing and
+    /// catalog eligibility are checked later so blocked surfaces can defer it.
+    pub(crate) fn queue_deeplink_url(&mut self, url: &str) {
+        let request = match ansa_alpha::deeplink::parse(url) {
+            Ok(id) => DeeplinkRequest::Command(id),
+            Err(error) => DeeplinkRequest::Invalid(format!(
+                "This link isn't a valid ansa: command link ({error})."
+            )),
+        };
+        if self.pending_deeplinks.len() >= MAX_PENDING_DEEPLINKS {
+            self.pending_deeplinks.pop_front();
+        }
+        self.pending_deeplinks.push_back(request);
+    }
+
+    fn deeplink_blocked(&self) -> bool {
+        self.settings_open
+            || self.setup.is_some()
+            || self.local.form.is_some()
+            || self.window.editor.is_some()
+            || self.ai.quick.open
+            || self.local.clipboard_edit.is_some()
+            || self.local.quick_look.is_some()
+            || self.local.active_run.is_some()
+            || self.extension_running()
+            || self.extension_remote_busy()
+            || self.local.mode.is_some()
+            || self.home.alias_target.is_some()
+            || self.ai.quick.stream.streaming
+            || self.ai.chat.stream.streaming
+            || self
+                .ai
+                .qa_panel
+                .as_ref()
+                .is_some_and(|panel| panel.panel.streaming)
+    }
+
+    /// Shows the next queued link once no confirmation is pending and the
+    /// launcher isn't on onboarding, Settings or a busy child surface.
+    pub(crate) fn process_pending_deeplinks(&mut self, tx: &mut Tx) -> bool {
+        if self.deeplink_confirm.is_some() || self.deeplink_blocked() {
+            return false;
+        }
+        let Some(request) = self.pending_deeplinks.pop_front() else {
+            return false;
+        };
+        self.present_deeplink(request, tx);
+        true
+    }
+
+    fn present_deeplink(&mut self, request: DeeplinkRequest, tx: &mut Tx) {
+        self.panel = None;
+        self.detail = None;
+        self.emoji_query = None;
+        self.emoji_results.clear();
+        self.emoji_error = None;
+        self.action_edit = TextEdit::new("");
+        let confirm = match request {
+            DeeplinkRequest::Command(id) => {
+                if let Some(command) = self.resolve_linkable_root_command(&id) {
+                    let url = ansa_alpha::deeplink::command_url(&command).unwrap_or_default();
+                    DeeplinkConfirm {
+                        command_id: Some(id),
+                        title: command.title.clone(),
+                        detail: "A link is asking ansa to run this command. Nothing runs until you choose Run.".to_owned(),
+                        url: Some(url),
+                        runnable: true,
+                        focus: DeeplinkConfirmFocus::Cancel,
+                    }
+                } else {
+                    let known = self.resolve_any_root_command(&id);
+                    let title = known
+                        .as_ref()
+                        .map(|command| command.title.clone())
+                        .unwrap_or_else(|| "Command unavailable".to_owned());
+                    let detail = match known {
+                        Some(command) if !ansa_alpha::deeplink::is_linkable(&command) => {
+                            format!(
+                                "“{}” can't be opened from an external command link.",
+                                command.title
+                            )
+                        }
+                        Some(_) => "This command isn't available in the current profile right now."
+                            .to_owned(),
+                        None => {
+                            "This link points to a command that isn't in this profile's catalog."
+                                .to_owned()
+                        }
+                    };
+                    DeeplinkConfirm {
+                        command_id: Some(id),
+                        title,
+                        detail,
+                        url: None,
+                        runnable: false,
+                        focus: DeeplinkConfirmFocus::Cancel,
+                    }
+                }
+            }
+            DeeplinkRequest::Invalid(message) => DeeplinkConfirm {
+                command_id: None,
+                title: "Invalid command link".to_owned(),
+                detail: message,
+                url: None,
+                runnable: false,
+                focus: DeeplinkConfirmFocus::Cancel,
+            },
+        };
+        self.deeplink_confirm = Some(confirm);
+        self.show_launcher_for_deeplink(tx);
+    }
+
+    fn show_launcher_for_deeplink(&mut self, tx: &mut Tx) {
+        if !self.visible {
+            self.summon(tx);
+        } else {
+            self.handle.open();
+            self.handle.focus();
+            self.activate_native_window();
+        }
+        self.visible = true;
+        if self.local.mode.is_none() && self.local.form.is_none() {
+            self.query.focused = true;
+            tx.focus("search", false);
+        }
+        self.sync_window_height(tx);
+    }
+
+    fn show_blocked_deeplink(&mut self, command_id: Option<CommandId>, detail: &str) {
+        self.deeplink_confirm = Some(DeeplinkConfirm {
+            command_id,
+            title: "Command link blocked".to_owned(),
+            detail: detail.to_owned(),
+            url: None,
+            runnable: false,
+            focus: DeeplinkConfirmFocus::Cancel,
+        });
+    }
+
+    pub(crate) fn set_deeplink_confirm_focus(&mut self, focus: DeeplinkConfirmFocus) {
+        let Some(confirm) = self.deeplink_confirm.as_mut() else {
+            return;
+        };
+        if focus == DeeplinkConfirmFocus::Run && !confirm.runnable {
+            return;
+        }
+        confirm.focus = focus;
+    }
+
+    pub(crate) fn toggle_deeplink_confirm_focus(&mut self) {
+        let Some(confirm) = self.deeplink_confirm.as_mut() else {
+            return;
+        };
+        if !confirm.runnable {
+            confirm.focus = DeeplinkConfirmFocus::Cancel;
+            return;
+        }
+        confirm.focus = match confirm.focus {
+            DeeplinkConfirmFocus::Run => DeeplinkConfirmFocus::Cancel,
+            DeeplinkConfirmFocus::Cancel => DeeplinkConfirmFocus::Run,
+        };
+    }
+
+    pub(crate) fn activate_deeplink_confirm(&mut self, tx: &mut Tx) {
+        let run = self
+            .deeplink_confirm
+            .as_ref()
+            .is_some_and(|confirm| confirm.runnable && confirm.focus == DeeplinkConfirmFocus::Run);
+        if run {
+            self.run_deeplink_confirm(tx);
+        } else {
+            self.cancel_deeplink_confirm(tx);
+        }
+    }
+
+    pub(crate) fn cancel_deeplink_confirm(&mut self, tx: &mut Tx) {
+        if self.deeplink_confirm.take().is_none() {
+            return;
+        }
+        if self.setup.is_none()
+            && self.local.mode.is_none()
+            && self.local.form.is_none()
+            && !self.settings_open
+        {
+            self.query.focused = true;
+            tx.focus("search", false);
+        }
+        self.sync_window_height(tx);
+    }
+
+    pub(crate) fn run_deeplink_confirm(&mut self, tx: &mut Tx) {
+        let Some(confirm) = self.deeplink_confirm.take() else {
+            return;
+        };
+        if !confirm.runnable {
+            return;
+        }
+        let Some(id) = confirm.command_id else {
+            return;
+        };
+        if self.deeplink_blocked() {
+            self.show_blocked_deeplink(
+                Some(id),
+                "Finish setup, close Settings, or wait for the current task before opening this link.",
+            );
+            self.sync_window_height(tx);
+            return;
+        }
+        let Some(command) = self.resolve_linkable_root_command(&id) else {
+            let title = self
+                .resolve_any_root_command(&id)
+                .map(|command| command.title)
+                .unwrap_or_else(|| "Command unavailable".to_owned());
+            self.deeplink_confirm = Some(DeeplinkConfirm {
+                command_id: Some(id),
+                title,
+                detail:
+                    "This command is no longer available in this profile, so the link wasn't run."
+                        .to_owned(),
+                url: None,
+                runnable: false,
+                focus: DeeplinkConfirmFocus::Cancel,
+            });
+            self.sync_window_height(tx);
+            return;
+        };
+        self.panel = None;
+        self.detail = None;
+        self.emoji_query = None;
+        self.emoji_results.clear();
+        self.action_edit = TextEdit::new("");
+        self.execute_root_command(&command, tx);
+        self.sync_window_height(tx);
+    }
+
+    /// Brings back the running launcher when a normal app launch is forwarded
+    /// through `single_instance`. Settings keeps its own foreground behavior.
+    pub(crate) fn on_reopen(&mut self, tx: &mut Tx) -> bool {
+        if self.settings_open {
+            if let Some(window) = &self.settings_window {
+                window.open();
+                window.focus();
+            }
+            return true;
+        }
+        if !self.visible {
+            self.summon(tx);
+        } else {
+            self.handle.open();
+            self.handle.focus();
+            self.activate_native_window();
+        }
+        self.visible = true;
+        self.sync_window_height(tx);
+        true
+    }
+
+    pub(crate) fn on_open_url(&mut self, url: &str, tx: &mut Tx) {
+        self.queue_deeplink_url(url);
+        self.process_pending_deeplinks(tx);
+    }
+
+    pub(crate) fn refresh_deeplink_registration_status(&mut self) {
+        self.deeplink_status_seq = self.deeplink_status_seq.wrapping_add(1);
+        let seq = self.deeplink_status_seq;
+        self.settings.deeplink.checking = true;
+        self.settings.deeplink.error = None;
+        let handle = self.handle.clone();
+        let query_handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = block_on(query_handle.url_scheme_status(ansa_alpha::deeplink::SCHEME));
+            handle.update(move |s, _tx| {
+                if s.deeplink_status_seq != seq {
+                    return;
+                }
+                let state = &mut s.settings.deeplink;
+                state.checking = false;
+                match result {
+                    Ok(status) => {
+                        state.error = None;
+                        if status
+                            .handler
+                            .as_ref()
+                            .is_some_and(|handler| handler.is_current_app)
+                        {
+                            state.state = DeeplinkHandlerState::Registered;
+                        } else if let Some(handler) = status.handler {
+                            let name = handler
+                                .name
+                                .or(handler.id)
+                                .unwrap_or_else(|| "Another application".to_owned());
+                            state.state = DeeplinkHandlerState::Other(name);
+                        } else if status.can_claim {
+                            state.state = DeeplinkHandlerState::NotRegistered;
+                        } else {
+                            state.state = DeeplinkHandlerState::Unsupported;
+                        }
+                    }
+                    Err(error) => {
+                        state.state = DeeplinkHandlerState::Error(error.to_string());
+                        state.error = Some(format!("Could not check ansa: link handler: {error}"));
+                    }
+                }
+            });
+        });
+    }
+
+    pub(crate) fn register_deeplink_scheme(&mut self, tx: &mut Tx) {
+        if self.demo {
+            self.settings.deeplink.error =
+                Some("Command link registration is disabled in demo mode.".to_owned());
+            return;
+        }
+        if self.fixture_run() {
+            self.settings.deeplink.error =
+                Some("Command link registration is disabled in test runs.".to_owned());
+            return;
+        }
+        if self.settings.deeplink.busy {
+            return;
+        }
+        self.deeplink_status_seq = self.deeplink_status_seq.wrapping_add(1);
+        let seq = self.deeplink_status_seq;
+        self.settings.deeplink.busy = true;
+        self.settings.deeplink.checking = false;
+        self.settings.deeplink.notice = None;
+        self.settings.deeplink.error = None;
+        let handle = self.handle.clone();
+        let request_handle = self.handle.clone();
+        std::thread::spawn(move || {
+            let result = block_on(request_handle.register_url_scheme(ansa_alpha::deeplink::SCHEME));
+            handle.update(move |s, _tx| {
+                if s.deeplink_status_seq != seq {
+                    return;
+                }
+                let ok = result.is_ok();
+                {
+                    let state = &mut s.settings.deeplink;
+                    state.busy = false;
+                    match result {
+                        Ok(()) => {
+                            state.notice = Some(
+                                "Registered ansa: links to open in ansa for this user.".to_owned(),
+                            );
+                            state.error = None;
+                        }
+                        Err(error) => {
+                            state.notice = None;
+                            state.error = Some(format!("Could not register ansa: links: {error}"));
+                        }
+                    }
+                }
+                if ok {
+                    s.refresh_deeplink_registration_status();
+                }
+            });
+        });
+        let _ = tx;
+    }
+
     pub(crate) fn poll(&mut self, _now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
         let (ai_changed, ai_active) = crate::ai::poll_ai(self, tx);
         changed |= ai_changed;
+        if self.process_pending_deeplinks(tx) {
+            changed = true;
+        }
         if self.poll_camera() {
             changed = true;
         }
@@ -1304,5 +1805,66 @@ pub(crate) fn main_spec() -> rune::AppSpec<Launcher> {
             || unreachable!("Launcher is initialized with App::init"),
             crate::views::launcher::view,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn launch_args(data_dir: PathBuf, overridden: bool) -> LaunchArgs {
+        LaunchArgs {
+            data_dir,
+            data_dir_overridden: overridden,
+            demo: false,
+            light: false,
+            glass: true,
+            startup_smoke: false,
+            interaction_smoke: false,
+            a11y_fixture: false,
+            setup_requested: false,
+            fixture_run: false,
+        }
+    }
+
+    #[test]
+    fn default_launch_keeps_the_stable_instance_id() {
+        let args = launch_args(
+            PathBuf::from(r"C:\Users\test\AppData\Local\Ansa\alpha"),
+            false,
+        );
+        assert_eq!(instance_id_for(&args), "dev.ansa.launcher");
+    }
+
+    #[test]
+    fn profile_override_gets_a_distinct_stable_instance_id() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        let default = root.path().join("default");
+        let id = profile_instance_id(&first, &default);
+        assert!(id.starts_with("dev.ansa.launcher."));
+        assert_eq!(id, profile_instance_id(&first, &default));
+        assert_ne!(id, profile_instance_id(&second, &default));
+    }
+
+    #[test]
+    fn fresh_profile_keeps_the_same_channel_after_directory_creation() {
+        let root = tempfile::tempdir().unwrap();
+        let fresh = root.path().join("fresh-profile");
+        let default = root.path().join("default");
+        assert!(!fresh.exists());
+        let cold = profile_instance_id(&fresh, &default);
+        assert!(fresh.exists());
+        let warm = profile_instance_id(&fresh, &default);
+        assert_eq!(cold, warm);
+        assert!(warm.starts_with("dev.ansa.launcher."));
+    }
+
+    #[test]
+    fn override_of_the_default_folder_uses_the_default_instance_id() {
+        let root = tempfile::tempdir().unwrap();
+        let default = root.path().join("default");
+        assert_eq!(profile_instance_id(&default, &default), "dev.ansa.launcher");
     }
 }

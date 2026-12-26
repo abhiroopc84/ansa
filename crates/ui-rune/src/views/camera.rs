@@ -3340,6 +3340,7 @@ mod tests {
         let solid = std::env::var_os("ANSA_CAMERA_CHECK_SOLID").is_some();
         let args = crate::app::LaunchArgs {
             data_dir: dir.path().to_path_buf(),
+            data_dir_overridden: false,
             demo: false,
             light,
             glass: !solid,

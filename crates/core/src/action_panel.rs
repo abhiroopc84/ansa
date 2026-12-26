@@ -25,6 +25,8 @@ pub enum ActionId {
     Primary,
     /// Copies the target's copyable representation.
     CopyTarget,
+    /// Copies the target command's canonical deeplink.
+    CopyDeeplink,
     /// Pins or unpins the selected command.
     ToggleFavorite,
     MoveFavoriteUp,

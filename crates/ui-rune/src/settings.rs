@@ -57,11 +57,63 @@ pub(crate) struct HotkeyEditor {
     pub(crate) modifiers_captured: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(crate) enum DeeplinkHandlerState {
+    #[default]
+    Checking,
+    Registered,
+    NotRegistered,
+    Other(String),
+    Unsupported,
+    Error(String),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DeeplinkSettingsState {
+    pub(crate) state: DeeplinkHandlerState,
+    pub(crate) checking: bool,
+    pub(crate) busy: bool,
+    pub(crate) notice: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+impl Default for DeeplinkSettingsState {
+    fn default() -> Self {
+        Self {
+            state: DeeplinkHandlerState::Checking,
+            checking: false,
+            busy: false,
+            notice: None,
+            error: None,
+        }
+    }
+}
+
+impl DeeplinkSettingsState {
+    pub(crate) fn status_label(&self) -> String {
+        if self.busy {
+            return "Registering…".to_owned();
+        }
+        if self.checking {
+            return "Checking…".to_owned();
+        }
+        match &self.state {
+            DeeplinkHandlerState::Checking => "Checking…".to_owned(),
+            DeeplinkHandlerState::Registered => "Registered".to_owned(),
+            DeeplinkHandlerState::NotRegistered => "Not registered".to_owned(),
+            DeeplinkHandlerState::Other(name) => format!("Handled by {name}"),
+            DeeplinkHandlerState::Unsupported => "Unavailable on this build".to_owned(),
+            DeeplinkHandlerState::Error(_) => "Check failed".to_owned(),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct SettingsState {
     pub(crate) section: usize,
     pub(crate) focus: usize,
     pub(crate) hotkey: Option<HotkeyEditor>,
+    pub(crate) deeplink: DeeplinkSettingsState,
     pub(crate) scroll_initialized: bool,
     /// Command selected in the Extensions tab's two-pane detail view.
     pub(crate) selected_command: Option<String>,
@@ -77,6 +129,11 @@ impl SettingsState {
         self.hotkey = None;
         self.focus = 0;
         self.scroll_initialized = false;
+        self.deeplink.state = DeeplinkHandlerState::Checking;
+        self.deeplink.checking = true;
+        self.deeplink.busy = false;
+        self.deeplink.notice = None;
+        self.deeplink.error = None;
         self.camera_animation = crate::views::camera::CameraSettingsState::default();
         crate::recorder::stop();
     }
@@ -134,6 +191,7 @@ fn settings_on_close(s: &mut Launcher, tx: &mut Tx) {
     let restore_selection = s.settings.take_restore_search_selection();
     s.settings.camera_animation = crate::views::camera::CameraSettingsState::default();
     s.on_settings_closed();
+    s.process_pending_deeplinks(tx);
     if s.setup.is_none() && s.local.mode.is_none() && s.local.form.is_none() {
         s.query.focused = true;
         if restore_selection {

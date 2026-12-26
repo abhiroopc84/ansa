@@ -561,6 +561,9 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     ) {
         panel = panel.child(spotify_login_prompt(&t));
     }
+    if let Some(confirm) = &s.deeplink_confirm {
+        panel = panel.child(deeplink_confirm_card(confirm, &t, ui_scale));
+    }
 
     let mut root = el()
         .key("root")
@@ -4795,6 +4798,7 @@ fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon 
     match action {
         Id::Primary => Icon::Open,
         Id::CopyTarget => Icon::Copy,
+        Id::CopyDeeplink => Icon::Link,
         Id::ToggleFavorite => Icon::Pin,
         Id::MoveFavoriteUp | Id::MoveFavoriteDown => Icon::WindowMove,
         Id::AssignAlias | Id::AssignHotkey => Icon::Doc,
@@ -5482,6 +5486,180 @@ fn modal_overlay(content: El) -> El {
         .center()
         .fill(Color::BLACK.alpha(0.34))
         .child(content)
+}
+
+fn deeplink_confirm_button<F>(
+    key: &'static str,
+    label: &'static str,
+    primary: bool,
+    focused: bool,
+    t: Theme,
+    f: F,
+) -> El
+where
+    F: Fn(&mut Launcher, &mut Tx) + 'static,
+{
+    let fill = if primary {
+        if focused {
+            t.accent_strong
+        } else {
+            t.accent_fill()
+        }
+    } else if focused {
+        t.selected(t.glass)
+    } else {
+        t.tile
+    };
+    let ink = if primary { t.on_accent } else { t.text };
+    let border = if focused {
+        t.accent
+    } else if primary {
+        CLEAR
+    } else {
+        t.border
+    };
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .hit()
+        .h(32.0)
+        .px(14.0)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .fill(fill)
+        .border(if focused { 1.5 } else { 1.0 }, border)
+        .hover(if primary { t.accent_strong } else { t.hover })
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
+        .child(text(label).font(sans(12.0, 600.0)).color(ink))
+}
+
+fn deeplink_confirm_card(confirm: &crate::app::DeeplinkConfirm, t: &Theme, scale: f32) -> El {
+    use crate::app::DeeplinkConfirmFocus;
+    let runnable = confirm.runnable;
+    let run_focused = runnable && confirm.focus == DeeplinkConfirmFocus::Run;
+    let cancel_focused = !run_focused;
+    let glyph = if runnable { Icon::Link } else { Icon::Warning };
+    let mut card = col()
+        .key("deeplink-confirm")
+        .w(460.0)
+        .gap(0.0)
+        .radius(MODAL_RADIUS)
+        .continuous_corners()
+        .fill(t.modal_fill())
+        .backdrop_blur(t.glass_blur(18.0))
+        .border(1.0, t.border_strong)
+        .box_shadow(rune::Shadow {
+            x: 0.0,
+            y: 10.0,
+            blur: 30.0,
+            spread: -4.0,
+            color: Color::BLACK.alpha(0.38),
+            inset: false,
+        })
+        .on_press(|_: &mut Launcher, _: &mut Tx| {});
+    let header = row()
+        .w_full()
+        .px(16.0)
+        .py(14.0)
+        .gap(12.0)
+        .items_center()
+        .child(
+            el().size(34.0, 34.0)
+                .center()
+                .radius(CONTROL_RADIUS)
+                .fill(t.tile)
+                .border(1.0, t.border)
+                .child(centered_icon(glyph, 34.0, 17.0, t.muted_text, scale)),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(confirm.title.clone())
+                        .font(sans(15.0, 600.0).lh(20.0))
+                        .color(t.text)
+                        .truncate(),
+                )
+                .child(
+                    text(if runnable {
+                        "External command link"
+                    } else {
+                        "Command link"
+                    })
+                    .font(mono(10.5, 500.0))
+                    .color(t.faint),
+                ),
+        );
+    let mut body = col().w_full().px(16.0).pb(14.0).gap(10.0).child(
+        text(confirm.detail.clone())
+            .font(sans(12.5, 450.0).lh(18.0))
+            .color(t.muted_text)
+            .wrap(),
+    );
+    if let Some(url) = &confirm.url {
+        body = body.child(
+            el().w_full()
+                .px(10.0)
+                .py(8.0)
+                .radius(CONTROL_RADIUS)
+                .fill(t.field)
+                .border(1.0, t.border)
+                .child(
+                    text(url.clone())
+                        .font(mono(10.5, 450.0).lh(16.0))
+                        .color(t.muted_text)
+                        .truncate(),
+                ),
+        );
+    }
+    let mut footer = row()
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(8.0)
+        .items_center()
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+        .border_layout()
+        .child(
+            text(if runnable {
+                "Tab selects · Enter confirms · Esc cancels"
+            } else {
+                "Enter or Esc closes"
+            })
+            .font(mono(10.0, 450.0))
+            .color(t.faint)
+            .grow(1.0),
+        )
+        .child(deeplink_confirm_button(
+            "deeplink-cancel",
+            if runnable { "Cancel" } else { "Close" },
+            false,
+            cancel_focused,
+            *t,
+            |s, tx| s.cancel_deeplink_confirm(tx),
+        ));
+    if runnable {
+        footer = footer.child(deeplink_confirm_button(
+            "deeplink-run",
+            "Run",
+            true,
+            run_focused,
+            *t,
+            |s, tx| s.run_deeplink_confirm(tx),
+        ));
+    }
+    card = card.child(header).child(body).child(footer);
+    el().key("deeplink-confirm-backdrop")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
+        .fill(Color::BLACK.alpha(0.34))
+        .on_press(|_: &mut Launcher, _: &mut Tx| {})
+        .child(card)
 }
 
 fn detail_panel(detail: &str, t: &Theme) -> El {
