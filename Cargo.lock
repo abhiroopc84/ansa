@@ -65,6 +65,7 @@ dependencies = [
  "ansa-storage",
  "ansa-tools",
  "ansa-vault",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tempfile",

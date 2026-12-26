@@ -12493,6 +12493,11 @@
     {
       "spdxElementId": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76",
       "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-percent-encoding-2.3.2-ad751af308"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-ansa-alpha-0.1.0-68e63e7d76",
+      "relationshipType": "DEPENDS_ON",
       "relatedSpdxElement": "SPDXRef-Package-serde-1.0.229-952e547b0a"
     },
     {
@@ -18269,6 +18274,6 @@
       "comment": "Review statuses are explicit per package. All third-party packages are unreviewed unless review-status.toml records evidence."
     }
   ],
-  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-bbd44820a2e3cab4542e64f7a7ca1244be458109885994e2cb179d52191dc6db-0647fd374496c62ecdb2675a9b0ef43b21310c67502c3e1ce849ba92ade2cc7b",
-  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): bbd44820a2e3cab4542e64f7a7ca1244be458109885994e2cb179d52191dc6db. SPDX content digest: 0647fd374496c62ecdb2675a9b0ef43b21310c67502c3e1ce849ba92ade2cc7b."
+  "documentNamespace": "https://ansa.invalid/spdx/cargo-lock-lf-881e887f283805dcd91a37f195332d5375ee589109173ff0f50ad890cd332784-69a1143a0e177955442013f494b1c3d063cc730792132b4ccfa1eca48f7ad439",
+  "comment": "Cargo.lock SHA-256 (LF-normalized, CRLF pairs only): 881e887f283805dcd91a37f195332d5375ee589109173ff0f50ad890cd332784. SPDX content digest: 69a1143a0e177955442013f494b1c3d063cc730792132b4ccfa1eca48f7ad439."
 }

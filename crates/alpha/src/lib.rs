@@ -30,6 +30,7 @@ mod catalog;
 mod clipboard_provider;
 mod coordinator;
 mod daily_driver;
+pub mod deeplink;
 mod error;
 mod feature_provider;
 mod feature_registry;
