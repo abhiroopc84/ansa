@@ -11,6 +11,7 @@ use super::centered_icon;
 use crate::Launcher;
 use crate::extensions::{ExtensionMode, ExtensionView};
 use crate::features::FeatureMode;
+use crate::icon_tile::glyph_tile;
 use crate::icons::Icon;
 use crate::platform_ui;
 use crate::theme::{
@@ -44,14 +45,6 @@ fn keycap(label: &str, t: Theme) -> El {
                 .font(mono(10.5, 500.0))
                 .color(t.muted_text),
         )
-}
-
-fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool, scale: f32) -> El {
-    el().size(size, size)
-        .center()
-        .radius(8.0)
-        .fill(if selected { t.selected(false) } else { t.tile })
-        .child(centered_icon(glyph, size, size * 0.52, t.text, scale))
 }
 
 fn extension_glyph(extension: &InstalledExtension) -> Icon {

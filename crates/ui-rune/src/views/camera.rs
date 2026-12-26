@@ -1015,7 +1015,7 @@ fn camera_error_title(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
     if lower.contains("no camera") {
         "No camera found"
-    } else if lower.contains("available on windows") || lower.contains("unsupported") {
+    } else if lower.contains("unsupported") || lower.contains("not supported") {
         "Camera unavailable"
     } else if lower.contains("denied") || lower.contains("access") {
         "Camera access denied"
@@ -1028,7 +1028,7 @@ fn camera_error_title(error: &str) -> &'static str {
 
 fn camera_supports_retry(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
-    !(lower.contains("available on windows") || lower.contains("unsupported"))
+    !(lower.contains("unsupported") || lower.contains("not supported"))
 }
 
 impl Launcher {
@@ -1756,8 +1756,6 @@ const OPENED_STATUS_DURATION: Duration = Duration::from_millis(3200);
 const SPINNER_PERIOD_SECS: f32 = 0.9;
 const IRIS_BLADE_COLOR: u32 = 0x232026;
 const IRIS_SEAM_COLOR: u32 = 0x141118;
-const CAMERA_BADGE_TOP: u32 = 0xff5b60;
-const CAMERA_BADGE_BOTTOM: u32 = 0xdc2f3a;
 
 /// Ease-in blade travel over ~280 ms: aperture fraction matches the reference
 /// framing (t^1.5: ~0.20 at +100 ms, ~0.39 at +150 ms, ~0.62 at +200 ms).
@@ -1982,25 +1980,10 @@ fn mono(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).mono()
 }
 
-/// Raycast-style red rounded-square Open Camera badge with an aperture mark.
-/// Shared by search rows, preview, footer bar and command configuration.
-pub(crate) fn camera_badge(size: f32, scale: f32) -> El {
-    let top = rgb(CAMERA_BADGE_TOP);
-    let bottom = rgb(CAMERA_BADGE_BOTTOM);
-    el().size(size, size)
-        .center()
-        .radius((size * 0.27).clamp(5.0, 11.0))
-        .continuous_corners()
-        .fill(bottom)
-        .gradient(top, bottom)
-        .border(1.0, Color::WHITE.alpha(0.18))
-        .child(centered_icon(
-            Icon::Aperture,
-            size,
-            size * 0.62,
-            Color::WHITE,
-            scale,
-        ))
+/// Red Open Camera tile with a two-tone aperture mark, shared by search rows,
+/// preview, the status pill and command configuration.
+pub(crate) fn camera_badge(size: f32, t: &Theme, scale: f32) -> El {
+    crate::icon_tile::glyph_tile(Icon::Aperture, size, *t, false, scale)
 }
 
 fn keycap(label: &str, palette: crate::views::launcher::FloatingPillPalette) -> El {
@@ -2089,7 +2072,7 @@ fn camera_status_pill(s: &Launcher, mode: &CameraUi, t: &Theme, scale: f32) -> E
                     .color(palette.text.alpha(0.9)),
             );
     } else {
-        pill = pill.child(camera_badge(18.0, scale)).child(
+        pill = pill.child(camera_badge(18.0, t, scale)).child(
             text(label)
                 .font(sans(12.0, 500.0).lh(18.0))
                 .color(palette.text),
@@ -2832,12 +2815,12 @@ mod tests {
             "Camera preview stopped"
         );
         assert_eq!(
-            camera_error_title("Open Camera is currently available on Windows."),
+            camera_error_title("Open Camera is not supported on this platform."),
             "Camera unavailable"
         );
         assert!(camera_supports_retry("No cameras found."));
         assert!(!camera_supports_retry(
-            "Open Camera is currently available on Windows."
+            "Open Camera is not supported on this platform."
         ));
     }
 

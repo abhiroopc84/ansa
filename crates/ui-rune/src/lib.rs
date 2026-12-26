@@ -20,6 +20,7 @@ mod extensions_remote;
 mod features;
 mod home;
 mod hotkeys;
+mod icon_tile;
 mod icons;
 mod input;
 mod link_preview;

@@ -14,6 +14,7 @@ use super::centered_icon;
 use crate::Launcher;
 use crate::extensions::{ExtensionConsoleKind, ExtensionMode, ExtensionView};
 use crate::features::{FeatureKind, FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS, quote_arguments};
+use crate::icon_tile::glyph_tile;
 use crate::icons::Icon;
 use crate::platform_ui;
 use crate::setup::{step_body, step_title};
@@ -146,28 +147,6 @@ where
         .child(centered_icon(glyph, 30.0, 16.0, t.muted_text, scale))
 }
 
-fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool, scale: f32) -> El {
-    el().size(size, size)
-        .center()
-        .radius((size * 0.28).clamp(7.0, 11.0))
-        .fill(if selected { t.text.alpha(0.10) } else { t.tile })
-        .border(
-            1.0,
-            if selected {
-                t.text.alpha(0.18)
-            } else {
-                t.border
-            },
-        )
-        .child(centered_icon(
-            glyph,
-            size,
-            size * 0.56,
-            if selected { t.text } else { t.muted_text },
-            scale,
-        ))
-}
-
 fn layout_region_tile(
     region: ansa_platform_api::window::management::Region,
     size: f32,
@@ -186,6 +165,7 @@ fn layout_region_tile(
     el().size(size, size)
         .center()
         .radius((size * 0.28).clamp(7.0, 11.0))
+        .continuous_corners()
         .fill(t.tile)
         .border(1.0, t.border)
         .child(
@@ -306,13 +286,7 @@ fn native_artwork(
         return el()
             .size(size, size)
             .center()
-            .radius((size * 0.28).clamp(6.0, 11.0))
-            .fill(t.tile)
-            .border(1.0, t.border)
-            .child(
-                el().size(size * 0.64, size * 0.64)
-                    .pixels_fit(&pixels, SurfaceFit::Fit),
-            );
+            .child(el().size(size, size).pixels_fit(&pixels, SurfaceFit::Fit));
     }
     glyph_tile(fallback, size, t, selected, scale)
 }
@@ -340,6 +314,7 @@ fn extension_logo_artwork(
         el().size(size, size)
             .center()
             .radius((size * 0.28).clamp(6.0, 11.0))
+            .continuous_corners()
             .fill(t.tile)
             .border(1.0, t.border)
             .child(mark)
@@ -370,7 +345,7 @@ fn command_artwork(
     scale: f32,
 ) -> El {
     if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
-        return crate::views::camera::camera_badge(size, scale);
+        return crate::views::camera::camera_badge(size, &t, scale);
     }
     if command.search_role == ansa_domain::SearchRole::WindowManagement {
         let local = command.id.local();

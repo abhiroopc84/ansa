@@ -14,6 +14,7 @@ use super::centered_icon;
 use crate::Launcher;
 use crate::home::PreferenceControl;
 use crate::hotkeys::ShortcutKind;
+use crate::icon_tile::glyph_tile;
 use crate::icons::Icon;
 use crate::platform_ui;
 use crate::settings::{
@@ -448,21 +449,6 @@ fn resolved_extension_command_id_in(s: &Launcher, commands: &[Command]) -> Optio
         .map(|command| command.id.as_str().to_owned())
 }
 
-fn command_glyph_tile(glyph: Icon, size: f32, t: &Theme, selected: bool, scale: f32) -> El {
-    el().size(size, size)
-        .center()
-        .radius((size * 0.28).clamp(6.0, 10.0))
-        .fill(if selected { t.text.alpha(0.10) } else { t.tile })
-        .border(1.0, t.border)
-        .child(centered_icon(
-            glyph,
-            size,
-            size * 0.56,
-            if selected { t.text } else { t.muted_text },
-            scale,
-        ))
-}
-
 fn extension_settings_view(s: &Launcher, t: &Theme, scale: f32) -> El {
     let commands = extension_commands(s);
     let selected_id = resolved_extension_command_id_in(s, &commands);
@@ -484,9 +470,9 @@ fn extension_settings_view(s: &Launcher, t: &Theme, scale: f32) -> El {
         let presentation = crate::result_presentation::command(command);
         let id = command.id.as_str().to_owned();
         let artwork = if id == crate::daily::CAMERA_COMMAND_ID {
-            crate::views::camera::camera_badge(24.0, scale)
+            crate::views::camera::camera_badge(24.0, t, scale)
         } else {
-            command_glyph_tile(presentation.glyph, 24.0, t, selected, scale)
+            glyph_tile(presentation.glyph, 24.0, *t, selected, scale)
         };
         rows = rows.child(
             row()
@@ -602,9 +588,9 @@ fn extension_command_detail(s: &Launcher, command: &Command, t: &Theme, scale: f
     let presentation = crate::result_presentation::command(command);
     let is_camera = command.id.as_str() == crate::daily::CAMERA_COMMAND_ID;
     let artwork = if is_camera {
-        crate::views::camera::camera_badge(40.0, scale)
+        crate::views::camera::camera_badge(40.0, t, scale)
     } else {
-        command_glyph_tile(presentation.glyph, 40.0, t, false, scale)
+        glyph_tile(presentation.glyph, 40.0, *t, false, scale)
     };
     let description = if is_camera {
         "Open camera to preview inside ansa.".to_owned()

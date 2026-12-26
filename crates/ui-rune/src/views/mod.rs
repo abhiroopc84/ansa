@@ -51,13 +51,23 @@ pub(crate) fn centered_icon(
     color: Color,
     scale: f32,
 ) -> El {
+    centered_glyph(glyph.rune(), box_size, desired_size, color, scale)
+}
+
+/// Same centring and snapping rules as [`centered_icon`] for a resolved Rune
+/// glyph, including filled and two-tone icon variants.
+pub(crate) fn centered_glyph(
+    glyph: &'static rune::Icon,
+    box_size: f32,
+    desired_size: f32,
+    color: Color,
+    scale: f32,
+) -> El {
     let glyph_size = centered_icon_size(box_size, desired_size);
     let side = glyph_size * scale;
     let inset = (box_size - glyph_size) * 0.5 * scale;
     let aligned = (side - side.round()).abs() < 1e-4 && (inset - inset.round()).abs() < 1e-4;
-    icon(glyph.rune(), glyph_size)
-        .color(color)
-        .pixel_snap(aligned)
+    icon(glyph, glyph_size).color(color).pixel_snap(aligned)
 }
 
 /// Static metadata for a feature surface.
