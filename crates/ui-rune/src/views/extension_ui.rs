@@ -368,21 +368,23 @@ pub(crate) fn filter_menu(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: 
                     ),
             );
     }
+    let menu = if t.liquid_glass() {
+        t.popup(col(), 16.0)
+    } else {
+        col().fill(t.surface).border(1.0, t.border_strong)
+    };
     el().key("extension-filter-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .hit()
         .on_press(|s: &mut Launcher, _tx: &mut Tx| s.close_extension_filter())
         .child(
-            col()
-                .key("extension-filter-menu")
+            menu.key("extension-filter-menu")
                 .pin(None, Some(48.0), Some(54.0), None)
                 .w(210.0)
                 .padding(5.0)
                 .gap(2.0)
                 .radius(CARD_RADIUS)
                 .continuous_corners()
-                .fill(t.surface)
-                .border(1.0, t.border_strong)
                 .box_shadow(rune::Shadow {
                     x: 0.0,
                     y: 10.0,

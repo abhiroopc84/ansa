@@ -21,7 +21,9 @@ use crate::settings::{
     EXTENSIONS_SECTION_INDEX, HotkeyEditor, SETTINGS_SECTIONS, SETTINGS_TABS_HEIGHT,
     SETTINGS_TITLEBAR_HEIGHT, section_controls, shortcut_status_label,
 };
-use crate::theme::{CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, KEYCAP_RADIUS, Theme};
+use crate::theme::{
+    CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, CORNER_RADIUS, KEYCAP_RADIUS, Theme,
+};
 
 fn sans(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
@@ -228,7 +230,11 @@ fn segmented(label: &str, detail: &str, options: [SegmentOption; 2], t: &Theme) 
 }
 
 pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
-    let t = s.theme();
+    let t = if cfg!(target_os = "macos") {
+        Theme::new(s.light, s.glass && !cx.system_reduced_transparency())
+    } else {
+        s.theme()
+    };
     cx.caption_color(t.text);
     let insets = cx.chrome_insets();
     let maximized = cx.is_maximized();
@@ -239,6 +245,11 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .w_full()
         .h_full()
         .fill(t.background);
+    let root = if t.liquid_glass() {
+        t.macos_window_glass(root.radius(CORNER_RADIUS).clip_rounded(CORNER_RADIUS))
+    } else {
+        root
+    };
 
     // Raycast-style titlebar: centered window title, native traffic lights on
     // macOS and custom caption buttons on Windows.
@@ -1066,7 +1077,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                 ], t))
                 .child(card(vec![
                     text("Material notes").font(sans(12.0, 600.0)).color(t.text),
-                    text("On macOS the panel uses NSGlassEffectView. On Windows 11 it requests the documented HostBackdropBrush acrylic recipe; on Linux Wayland compositor blur is used where advertised. Elsewhere the translucent fill is the fallback.").font(sans(11.5, 450.0).lh(17.0)).color(t.muted_text).wrap(),
+                    text("On macOS, the launcher and Settings use native Liquid Glass when available, with frosted popups and floating controls. On Windows 11 the launcher requests Acrylic; on Linux Wayland it uses compositor blur where available.").font(sans(11.5, 450.0).lh(17.0)).color(t.muted_text).wrap(),
                 ], t));
         }
         3..=4 => {
@@ -1704,7 +1715,7 @@ fn hotkey_popover(s: &Launcher, editor: &HotkeyEditor, t: &Theme) -> El {
                 .child(text("or").font(sans(11.0, 450.0)).color(t.muted_text))
                 .child(keycap(platform_ui::enter_key(), t)),
         );
-    col()
+    t.popup(col(), 18.0)
         .key(HOTKEY_POPOVER_KEY)
         .role("dialog")
         .label(format!("Edit {}", shortcut_setting_title(kind)))
@@ -1720,9 +1731,6 @@ fn hotkey_popover(s: &Launcher, editor: &HotkeyEditor, t: &Theme) -> El {
         .w(HOTKEY_POPOVER_WIDTH)
         .radius(CARD_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(Shadow {
             x: 0.0,
             y: 10.0,

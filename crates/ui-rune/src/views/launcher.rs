@@ -381,10 +381,6 @@ fn selection_fill(t: Theme, glass: bool, selected: bool) -> Color {
     if selected { t.selected(glass) } else { CLEAR }
 }
 
-fn tint_for(t: Theme, glass: bool) -> Color {
-    t.panel_fill(glass)
-}
-
 fn shell_margin(s: &Launcher) -> f32 {
     if s.demo && s.demo_shadow_disabled {
         0.0
@@ -403,11 +399,15 @@ fn shell_radius(s: &Launcher) -> f32 {
 
 /// The root view function for the launcher window.
 pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
-    let t = s.theme();
+    let effective_glass = s.glass && !s.opaque_glass && !cx.system_reduced_transparency();
+    let t = if cfg!(target_os = "macos") {
+        Theme::new(s.light, effective_glass)
+    } else {
+        s.theme()
+    };
     cx.caption_color(t.text);
     let insets = cx.chrome_insets();
     let ui_scale = cx.env().scale.max(0.1);
-    let effective_glass = s.glass && !s.opaque_glass && !cx.system_reduced_transparency();
     let panel_height = s.launcher_height();
     let content_height = panel_height;
     let expanded = panel_height > HEADER_HEIGHT + 2.5;
@@ -427,7 +427,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .radius(radius)
         .continuous_corners()
         .clip_rounded(radius)
-        .fill(tint_for(t, effective_glass))
+        .fill(t.panel_fill(effective_glass))
         .border(
             1.0,
             if effective_glass {
@@ -443,7 +443,9 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
             panel = panel.box_shadow(shadow);
         }
     }
-    if effective_glass {
+    if t.liquid_glass() {
+        panel = t.macos_window_glass(panel);
+    } else if effective_glass {
         let mut params = MaterialParams::new().saturation(1.25);
         #[cfg(windows)]
         {
@@ -1332,7 +1334,9 @@ fn lerp_pill_color(a: Color, b: Color, t: f32) -> Color {
 
 impl FloatingPillPalette {
     pub(crate) fn from_theme(t: &Theme, panel_open: bool) -> Self {
-        let sheen_top = if t.dark {
+        let sheen_top = if t.liquid_glass() {
+            Color::WHITE.alpha(if t.dark { 0.22 } else { 0.64 })
+        } else if t.dark {
             Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
         } else {
             Color::WHITE.alpha(0.45)
@@ -1391,27 +1395,39 @@ pub(crate) fn floating_pill_with_palette(
     label: String,
     palette: FloatingPillPalette,
 ) -> El {
-    row()
+    let pill = row()
         .key(key)
         .label(label)
         .h(36.0)
         .px(12.0)
         .gap(7.0)
         .center()
-        .radius(18.0)
-        .fill(palette.fill)
-        .backdrop_blur(if palette.glass { 16.0 } else { 0.0 })
-        .gradient(palette.sheen_top, Color::WHITE.alpha(0.0))
-        .border(1.0, palette.border)
-        .box_shadow(rune::Shadow {
-            x: 0.0,
-            y: 4.0,
-            blur: 16.0,
-            spread: -2.0,
-            color: Color::BLACK.alpha(0.32),
-            inset: false,
-        })
-        .hover(palette.hover)
+        .radius(18.0);
+    let pill = if cfg!(target_os = "macos") && palette.glass {
+        pill.continuous_corners()
+            .fill(palette.fill)
+            .backdrop_blur(BackdropBlur::new(16.0).saturate(1.35))
+            .gradient(palette.sheen_top, Color::WHITE.alpha(0.0))
+            .border_gradient(1.0, palette.sheen_top.alpha(0.48), palette.border)
+    } else {
+        pill.fill(palette.fill)
+            .backdrop_blur(if palette.glass { 16.0 } else { 0.0 })
+            .gradient(palette.sheen_top, Color::WHITE.alpha(0.0))
+            .border(1.0, palette.border)
+    };
+    pill.box_shadow(rune::Shadow {
+        x: 0.0,
+        y: 4.0,
+        blur: 16.0,
+        spread: -2.0,
+        color: Color::BLACK.alpha(if cfg!(target_os = "macos") && palette.glass {
+            0.22
+        } else {
+            0.32
+        }),
+        inset: false,
+    })
+    .hover(palette.hover)
 }
 
 pub(crate) fn floating_pill(key: &'static str, label: String, panel_open: bool, t: &Theme) -> El {
@@ -2677,7 +2693,7 @@ fn clipboard_type_menu(s: &Launcher, t: &Theme, scale: f32) -> El {
             s.local.clipboard_type_open = false;
         })
         .child(
-            col()
+            t.popup(col(), 16.0)
                 .key("clip-type-menu")
                 .pin(None, Some(48.0), Some(54.0), None)
                 .w(184.0)
@@ -2685,9 +2701,6 @@ fn clipboard_type_menu(s: &Launcher, t: &Theme, scale: f32) -> El {
                 .gap(2.0)
                 .radius(CARD_RADIUS)
                 .continuous_corners()
-                .fill(t.modal_fill())
-                .backdrop_blur(t.glass_blur(16.0))
-                .border(1.0, t.border_strong)
                 .box_shadow(rune::Shadow {
                     x: 0.0,
                     y: 10.0,
@@ -4945,7 +4958,8 @@ fn action_panel(
     if target_changed {
         header = header.child(text("Changed").font(mono(10.0, 500.0)).color(t.danger));
     }
-    let mut card = col()
+    let mut card = t
+        .popup(col(), 18.0)
         .key("action-panel")
         .pin(
             None,
@@ -4957,9 +4971,6 @@ fn action_panel(
         .gap(0.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,
@@ -5035,16 +5046,14 @@ fn clipboard_editor(s: &Launcher, t: &Theme) -> El {
     let Some(edit) = s.local.clipboard_edit.as_ref() else {
         return el();
     };
-    let mut card = col()
+    let mut card = t
+        .popup(col(), 18.0)
         .key("clipboard-editor")
         .w(520.0)
         .padding(16.0)
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,
@@ -5220,7 +5229,8 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme, scale: f32) -> El {
                 .grow(1.0),
         )
         .child(text(meta).font(mono(10.5, 450.0)).color(t.muted_text));
-    let card = col()
+    let card = t
+        .popup(col(), 18.0)
         .key("clipboard-quick-look")
         .w(720.0)
         .h(460.0)
@@ -5228,9 +5238,6 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme, scale: f32) -> El {
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,
@@ -5247,15 +5254,18 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme, scale: f32) -> El {
 fn spotify_login_prompt(t: &Theme) -> El {
     let configured = ansa_extensions::spotify_login_configured();
     let redirect = ansa_extensions::spotify_login_redirect_uri();
-    let mut card = col()
+    let surface = if t.liquid_glass() {
+        t.popup(col(), 18.0)
+    } else {
+        col().fill(t.surface).border(1.0, t.border_strong)
+    };
+    let mut card = surface
         .key("spotify-login-prompt")
         .w(440.0)
         .padding(20.0)
         .gap(11.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.surface)
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,
@@ -5349,16 +5359,14 @@ fn clipboard_confirm(s: &Launcher, t: &Theme) -> El {
             "This permanently removes every unpinned clipboard entry from this profile. Pinned items are kept.",
         ),
     };
-    let card = col()
+    let card = t
+        .popup(col(), 18.0)
         .key("clipboard-confirm")
         .w(400.0)
         .padding(18.0)
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,
@@ -5400,16 +5408,14 @@ fn alias_editor(s: &Launcher, t: &Theme) -> El {
     let Some(target) = &s.home.alias_target else {
         return el();
     };
-    let card = col()
+    let card = t
+        .popup(col(), 18.0)
         .key("alias-editor")
         .w(360.0)
         .padding(16.0)
         .gap(10.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,
@@ -5517,15 +5523,13 @@ fn deeplink_confirm_card(confirm: &crate::app::DeeplinkConfirm, t: &Theme, scale
     let run_focused = runnable && confirm.focus == DeeplinkConfirmFocus::Run;
     let cancel_focused = !run_focused;
     let glyph = if runnable { Icon::Link } else { Icon::Warning };
-    let mut card = col()
+    let mut card = t
+        .popup(col(), 18.0)
         .key("deeplink-confirm")
         .w(460.0)
         .gap(0.0)
         .radius(MODAL_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 10.0,

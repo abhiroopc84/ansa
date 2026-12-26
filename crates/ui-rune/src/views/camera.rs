@@ -2124,7 +2124,15 @@ fn camera_back_button(t: &Theme, scale: f32) -> El {
     } else {
         rgb(0x454548)
     };
-    row()
+    let plate = row().fill(fill);
+    let plate = if t.liquid_glass() {
+        t.glass_finish(plate, 16.0)
+    } else {
+        plate
+            .backdrop_blur(t.glass_blur(16.0))
+            .border(1.0, Color::WHITE.alpha(0.16))
+    };
+    plate
         .key("camera-back")
         .role("button")
         .label("Back")
@@ -2135,9 +2143,6 @@ fn camera_back_button(t: &Theme, scale: f32) -> El {
         .size(27.0, 27.0)
         .center()
         .radius(8.0)
-        .fill(fill)
-        .backdrop_blur(t.glass_blur(16.0))
-        .border(1.0, Color::WHITE.alpha(0.16))
         .hover(rgb(0x55555a).alpha(0.68))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut Launcher, tx: &mut Tx| s.close_camera(tx))
@@ -2551,14 +2556,12 @@ pub(crate) fn camera_open_animation_control(s: &Launcher, t: &Theme, scale: f32)
                 rows = rows.child(item);
             }
         }
-        let menu_card = col()
+        let menu_card = t
+            .popup(col(), 18.0)
             .key("camera-animation-menu-card")
             .w_full()
             .radius(12.0)
             .continuous_corners()
-            .fill(t.modal_fill())
-            .backdrop_blur(t.glass_blur(18.0))
-            .border(1.0, t.border_strong)
             .box_shadow(rune::Shadow {
                 x: 0.0,
                 y: 10.0,

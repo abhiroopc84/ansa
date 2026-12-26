@@ -1,6 +1,6 @@
 //! Semantic colour tokens and Liquid Glass surface styling for ansa.
 
-use rune::{Color, Shadow};
+use rune::{BackdropBlur, Color, El, Shadow};
 
 /// Horizontal launcher width (logical points), matching the reference panel.
 pub(crate) const WIDTH: f32 = 860.0;
@@ -219,6 +219,14 @@ impl Theme {
     /// Floating footer button fill: a slightly denser glass tint than inner cards.
     pub(crate) fn floating_fill(self, raised: bool) -> Color {
         if self.glass {
+            if cfg!(target_os = "macos") {
+                return match (self.dark, raised) {
+                    (true, true) => rgb(0x454851).alpha(0.52),
+                    (true, false) => rgb(0x333741).alpha(0.42),
+                    (false, true) => Color::WHITE.alpha(0.64),
+                    (false, false) => Color::WHITE.alpha(0.48),
+                };
+            }
             match (self.dark, raised) {
                 (true, true) => Color::WHITE.alpha(0.14),
                 (true, false) => Color::WHITE.alpha(0.09),
@@ -252,6 +260,75 @@ impl Theme {
         } else {
             self.surface
         }
+    }
+
+    /// In-window glass must sample our own content (including camera frames),
+    /// so it is composited above the content instead of using a native underlay.
+    pub(crate) fn popup(self, surface: El, blur: f32) -> El {
+        if self.liquid_glass() {
+            let tint = if self.dark {
+                rgb(0x242631)
+            } else {
+                Color::WHITE
+            };
+            let (top, bottom) = if self.dark {
+                (0.70, 0.54)
+            } else {
+                (0.88, 0.68)
+            };
+            self.glass_finish(surface, blur)
+                .gradient(tint.alpha(top), tint.alpha(bottom))
+        } else {
+            surface
+                .fill(self.modal_fill())
+                .backdrop_blur(self.glass_blur(blur))
+                .border(1.0, self.border_strong)
+        }
+    }
+
+    /// Apply the same top-lit rim and vibrancy to floating glass controls.
+    pub(crate) fn glass_finish(self, surface: El, blur: f32) -> El {
+        surface
+            .continuous_corners()
+            .backdrop_blur(BackdropBlur::new(blur).saturate(1.35))
+            .border_gradient(
+                1.0,
+                Color::WHITE.alpha(if self.dark { 0.38 } else { 0.94 }),
+                if self.dark {
+                    Color::WHITE.alpha(0.15)
+                } else {
+                    Color::BLACK.alpha(0.17)
+                },
+            )
+    }
+
+    pub(crate) fn liquid_glass(self) -> bool {
+        cfg!(target_os = "macos") && self.glass
+    }
+
+    /// Use AppKit's live material with a small tint above it to keep the
+    /// foreground readable over bright or highly saturated backdrops.
+    pub(crate) fn macos_window_glass(self, surface: El) -> El {
+        use rune::{SystemMaterial, el};
+
+        let tint = if self.dark {
+            rgb(0x10131a)
+        } else {
+            Color::WHITE
+        };
+        let opacity = if self.dark { 0.16 } else { 0.14 };
+        surface
+            .fill(tint.alpha(0.78))
+            .system_material(SystemMaterial::Glass)
+            .border_gradient(
+                1.0,
+                Color::WHITE.alpha(if self.dark { 0.31 } else { 0.72 }),
+                Color::WHITE.alpha(if self.dark { 0.08 } else { 0.24 }),
+            )
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .fill(tint.alpha(opacity)),
+            )
     }
 
     /// Panel fill: translucent tint over the live platform material when glass is on.

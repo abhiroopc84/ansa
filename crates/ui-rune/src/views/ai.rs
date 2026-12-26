@@ -913,7 +913,7 @@ pub(crate) fn quick_menu_overlay(s: &Launcher, t: &Theme) -> El {
                 ),
         );
     }
-    col()
+    t.popup(col(), 18.0)
         .key("ai-menu")
         .pin(
             None,
@@ -925,9 +925,6 @@ pub(crate) fn quick_menu_overlay(s: &Launcher, t: &Theme) -> El {
         .gap(0.0)
         .radius(CARD_RADIUS)
         .continuous_corners()
-        .fill(t.modal_fill())
-        .backdrop_blur(t.glass_blur(18.0))
-        .border(1.0, t.border_strong)
         .box_shadow(rune::Shadow {
             x: 0.0,
             y: 12.0,
@@ -1160,14 +1157,12 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     if let Some(menu) = s.ai.chat.menu {
         match menu {
             QuickMenu::Actions => {
-                let mut menu_col = col()
+                let mut menu_col = t
+                    .popup(col(), 16.0)
                     .w_full()
                     .padding(6.0)
                     .gap(1.0)
-                    .radius(CARD_RADIUS)
-                    .fill(t.modal_fill())
-                    .backdrop_blur(t.glass_blur(16.0))
-                    .border(1.0, t.border_strong);
+                    .radius(CARD_RADIUS);
                 let entries = [
                     "Pin / Unpin chat",
                     "Rename…",
@@ -1212,14 +1207,12 @@ pub(crate) fn ai_chat_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
                 conversation = conversation.child(menu_col);
             }
             QuickMenu::Model => {
-                let mut menu_col = col()
+                let mut menu_col = t
+                    .popup(col(), 16.0)
                     .w_full()
                     .padding(6.0)
                     .gap(1.0)
                     .radius(CARD_RADIUS)
-                    .fill(t.modal_fill())
-                    .backdrop_blur(t.glass_blur(16.0))
-                    .border(1.0, t.border_strong)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })

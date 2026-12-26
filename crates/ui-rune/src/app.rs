@@ -278,6 +278,9 @@ impl Launcher {
             next_camera_dialog_id: 0,
         };
         launcher.load(args);
+        if cfg!(target_os = "macos") {
+            launcher.sync_native_appearance();
+        }
         launcher
     }
 
@@ -658,13 +661,17 @@ impl Launcher {
         true
     }
 
-    pub(crate) fn toggle_theme(&mut self) {
-        self.light = !self.light;
+    fn sync_native_appearance(&self) {
         self.handle.set_color_scheme(if self.light {
             rune::ColorScheme::Light
         } else {
             rune::ColorScheme::Dark
         });
+    }
+
+    pub(crate) fn toggle_theme(&mut self) {
+        self.light = !self.light;
+        self.sync_native_appearance();
         if let Some(driver) = self.driver.as_ref() {
             let revision = driver
                 .get_setting(SettingKey::Theme)

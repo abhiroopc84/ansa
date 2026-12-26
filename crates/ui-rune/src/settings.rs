@@ -142,6 +142,7 @@ impl SettingsState {
 pub(crate) fn settings_spec() -> SharedWindowSpec<Launcher> {
     let options = WindowOptions::default()
         .visible(false)
+        .transparent(cfg!(target_os = "macos"))
         .resizable(true)
         .min_size((SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT));
     let titlebar = if cfg!(target_os = "windows") {
