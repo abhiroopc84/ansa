@@ -107,46 +107,6 @@ pub(crate) fn hotkey_token_label(token: &str) -> String {
     mapped.to_owned()
 }
 
-/// Native modifier name for the recorder's held-modifier preview.
-pub(crate) fn hotkey_modifier_name(family: &str) -> &'static str {
-    if is_mac() {
-        match family {
-            "ctrl" => "Control",
-            "alt" => "Option",
-            "shift" => "Shift",
-            "super" => "Command",
-            _ => "",
-        }
-    } else if is_windows() {
-        match family {
-            "ctrl" => "Ctrl",
-            "alt" => "Alt",
-            "shift" => "Shift",
-            "super" => "Win",
-            _ => "",
-        }
-    } else {
-        match family {
-            "ctrl" => "Ctrl",
-            "alt" => "Alt",
-            "shift" => "Shift",
-            "super" => "Super",
-            _ => "",
-        }
-    }
-}
-
-/// Shown under the hotkey recorder keycaps.
-pub(crate) fn hotkey_cycle_hint() -> &'static str {
-    if is_mac() {
-        "Click modifier keycaps to cycle Control → L Control → R Control, Option, Shift and Command."
-    } else if is_windows() {
-        "Click modifier keycaps to cycle Ctrl → L Ctrl → R Ctrl, Alt, Shift and Win."
-    } else {
-        "Click modifier keycaps to cycle Ctrl → L Ctrl → R Ctrl, Alt, Shift and Super."
-    }
-}
-
 /// Placeholder example for custom global shortcuts.
 pub(crate) const fn example_shortcut() -> &'static str {
     if is_mac() {

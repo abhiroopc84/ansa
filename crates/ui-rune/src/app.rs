@@ -1534,6 +1534,10 @@ impl Launcher {
             if !self.hotkeys.accepts(kind, event) {
                 continue;
             }
+            if self.record_registered_hotkey(kind) {
+                changed = true;
+                continue;
+            }
             match kind {
                 ShortcutKind::Summon => {
                     if self.setup_shortcut_recording() {

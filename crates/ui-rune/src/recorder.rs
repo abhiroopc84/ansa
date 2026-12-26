@@ -19,9 +19,9 @@ use ansa_platform_windows::KeyGrab;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) enum Recorded {
-    /// Escape ends the recording and keeps the current shortcut.
+    /// Escape ends the recording.
     Escape,
-    /// An unmodified Enter confirms and closes a shortcut editor.
+    /// An unmodified Enter closes the Settings shortcut popover.
     Confirm,
     /// A complete chord in the shared grammar, for example `Win+Space`.
     Chord,
@@ -37,7 +37,7 @@ static CAMERA: Mutex<Option<KeyGrab>> = Mutex::new(None);
 
 /// Installs the camera. Returns an error string when another camera is already
 /// installed or the platform refused.
-pub(crate) fn start() -> Result<(), String> {
+pub(crate) fn start(tab_navigation: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         let mut camera = CAMERA
@@ -46,11 +46,12 @@ pub(crate) fn start() -> Result<(), String> {
         if camera.is_some() {
             return Ok(());
         }
-        *camera = Some(KeyGrab::install()?);
+        *camera = Some(KeyGrab::install_with_tab_navigation(tab_navigation)?);
         Ok(())
     }
     #[cfg(not(windows))]
     {
+        let _ = tab_navigation;
         Ok(())
     }
 }

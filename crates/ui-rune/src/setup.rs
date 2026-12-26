@@ -161,7 +161,7 @@ impl Launcher {
                 if let Some(setup) = self.setup.as_mut() {
                     setup.session.begin_recording();
                 }
-                if let Err(error) = crate::recorder::start() {
+                if let Err(error) = crate::recorder::start(false) {
                     if let Some(setup) = self.setup.as_mut() {
                         setup.session.stop_recording();
                         setup.session.set_message(error);

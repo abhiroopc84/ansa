@@ -5,7 +5,10 @@ use std::collections::HashSet;
 use ansa_domain::{Command, CommandKind};
 use ansa_platform_api::host_lifecycle::HostBackend;
 use ansa_storage::{LauncherPreferences, SettingKey, SettingValue};
-use rune::{Color, Cursor, Cx, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{
+    Align, BackdropBlur, Color, Cursor, Cx, El, HasPopup, ScrollSpec, Shadow, Side, TextStyle, Tx,
+    col, el, icon, row, text,
+};
 
 use super::centered_icon;
 use crate::Launcher;
@@ -14,10 +17,10 @@ use crate::hotkeys::ShortcutKind;
 use crate::icons::Icon;
 use crate::platform_ui;
 use crate::settings::{
-    EXTENSIONS_SECTION_INDEX, SETTINGS_SECTIONS, SETTINGS_TABS_HEIGHT, SETTINGS_TITLEBAR_HEIGHT,
-    section_controls, shortcut_status_label,
+    EXTENSIONS_SECTION_INDEX, HotkeyEditor, SETTINGS_SECTIONS, SETTINGS_TABS_HEIGHT,
+    SETTINGS_TITLEBAR_HEIGHT, section_controls, shortcut_status_label,
 };
-use crate::theme::{CHIP_RADIUS, CLEAR, MODAL_RADIUS, Theme};
+use crate::theme::{CARD_RADIUS, CHIP_RADIUS, CLEAR, CONTROL_RADIUS, KEYCAP_RADIUS, Theme};
 
 fn sans(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
@@ -368,7 +371,7 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
 
     let mut root = root.child(title).child(tabs).child(body);
     if let Some(editor) = &s.settings.hotkey {
-        root = root.child(hotkey_overlay(s, editor, &t));
+        root = root.child(hotkey_popover(s, editor, &t));
     }
     root
 }
@@ -771,15 +774,7 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                             ],
                             t,
                         ),
-                        action_row(
-                            "settings-hotkey",
-                            "Launcher shortcut",
-                            &shortcut_status_label(s, ShortcutKind::Summon),
-                            t,
-                            |s, _tx| {
-                                s.open_hotkey_editor(ShortcutKind::Summon);
-                            },
-                        ),
+                        shortcut_setting_row(s, ShortcutKind::Summon, t),
                         action_row(
                             "settings-setup",
                             "First-run setup",
@@ -892,20 +887,8 @@ fn settings_content(s: &Launcher, t: &Theme, width: f32, height: f32) -> El {
                         s.local.clipboard_settings.enabled = next;
                     },
                 ),
-                action_row(
-                    "clip-history-shortcut",
-                    "Clipboard history shortcut",
-                    &s.hotkeys.label(ShortcutKind::ClipboardHistory),
-                    t,
-                    |s, _tx| s.open_hotkey_editor(ShortcutKind::ClipboardHistory),
-                ),
-                action_row(
-                    "clip-sequential-shortcut",
-                    "Sequential paste shortcut",
-                    &s.hotkeys.label(ShortcutKind::ClipboardSequential),
-                    t,
-                    |s, _tx| s.open_hotkey_editor(ShortcutKind::ClipboardSequential),
-                ),
+                shortcut_setting_row(s, ShortcutKind::ClipboardHistory, t),
+                shortcut_setting_row(s, ShortcutKind::ClipboardSequential, t),
                 action_row(
                     "clip-default-action",
                     "Default activation",
@@ -1315,137 +1298,454 @@ where
         )
 }
 
-fn hotkey_overlay(_s: &Launcher, editor: &crate::settings::HotkeyEditor, t: &Theme) -> El {
-    let mut keycaps = row().w_full().gap(6.0).items_center().flex_wrap();
-    let tokens: Vec<&str> = editor.draft.split('+').collect();
-    for token in &tokens {
-        let lower = token.to_ascii_lowercase();
-        let family = if lower.contains("ctrl") || lower.contains("control") {
-            Some(("ctrl", token.to_string()))
-        } else if lower.contains("alt") || lower.contains("option") {
-            Some(("alt", token.to_string()))
-        } else if lower.contains("shift") {
-            Some(("shift", token.to_string()))
-        } else if lower.contains("super")
-            || lower.contains("win")
-            || lower.contains("cmd")
-            || lower.contains("command")
+const HOTKEY_POPOVER_WIDTH: f32 = 320.0;
+const HOTKEY_POPOVER_TOP_HEIGHT: f32 = 128.0;
+const HOTKEY_POPOVER_FOOTER_HEIGHT: f32 = 40.0;
+const HOTKEY_POPOVER_GAP: f32 = 8.0;
+const HOTKEY_POPOVER_KEY: &str = "settings-hotkey-popover";
+
+fn shortcut_slug(kind: ShortcutKind) -> &'static str {
+    match kind {
+        ShortcutKind::Summon => "launcher",
+        ShortcutKind::ClipboardHistory => "clipboard-history",
+        ShortcutKind::ClipboardSequential => "clipboard-sequential",
+    }
+}
+
+fn shortcut_setting_title(kind: ShortcutKind) -> &'static str {
+    match kind {
+        ShortcutKind::Summon => "Launcher shortcut",
+        ShortcutKind::ClipboardHistory => "Clipboard history shortcut",
+        ShortcutKind::ClipboardSequential => "Sequential paste shortcut",
+    }
+}
+
+fn shortcut_controls_key(kind: ShortcutKind) -> String {
+    format!("settings-shortcut-controls-{}", shortcut_slug(kind))
+}
+
+fn hotkey_tokens(label: &str) -> Vec<String> {
+    label
+        .split('+')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn hotkey_modifier_family(token: &str) -> Option<&'static str> {
+    match token {
+        "Ctrl" | "Control" => Some("ctrl"),
+        "Alt" | "Option" => Some("alt"),
+        "Shift" => Some("shift"),
+        "Super" | "Win" | "Command" => Some("super"),
+        _ => None,
+    }
+}
+
+/// Splits a native modifier token into its base label and optional physical side.
+/// Windows/macOS spell sides as `L Ctrl` / `R Command`; Linux uses `LCtrl` / `RAlt`.
+fn modifier_side_and_base(token: &str) -> (&str, Option<&'static str>) {
+    for side in ["L", "R"] {
+        if let Some(base) = token.strip_prefix(side).map(str::trim_start)
+            && hotkey_modifier_family(base).is_some()
         {
-            Some(("super", token.to_string()))
-        } else {
-            None
-        };
-        if let Some((family, label)) = family {
-            let label = platform_ui::hotkey_token_label(&label);
-            keycaps = keycaps.child(
-                row()
-                    .key(format!("hotkey-key-{family}"))
-                    .role("button")
-                    .label(format!("Cycle {label} side"))
-                    .focusable(true)
-                    .hit()
-                    .h(26.0)
-                    .px(8.0)
-                    .center()
-                    .radius(CHIP_RADIUS)
-                    .fill(t.tile)
-                    .border(1.0, t.border)
-                    .hover(t.hover)
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.cycle_hotkey_side(family))
-                    .child(text(label).font(mono(11.0, 550.0)).color(t.text)),
-            );
-        } else {
-            keycaps = keycaps.child(keycap(&platform_ui::hotkey_token_label(token), t));
+            return (base, Some(side));
         }
     }
-    if editor.modifier_preview != 0 && !editor.modifiers_captured {
-        keycaps = keycaps.child(
-            text(format!("{} (incomplete)", editor.preview_label()))
-                .font(mono(11.0, 500.0))
-                .color(t.muted_text),
+    (token, None)
+}
+
+fn keycap_side_badge(side: &'static str, width: f32, height: f32, font_size: f32, t: &Theme) -> El {
+    let badge_blur = BackdropBlur::new(2.5);
+    let badge_blur = if t.dark {
+        badge_blur.contrast(0.90)
+    } else {
+        badge_blur.brightness(0.94)
+    };
+    let tint = t.text.alpha(if t.dark { 0.06 } else { 0.05 });
+    let rim = t.text.alpha(if t.dark { 0.18 } else { 0.14 });
+    let glyph = t.text;
+    el().pin(Some(-2.0), None, None, Some(-2.0))
+        .size(width, height)
+        .radius((height * 0.30).clamp(2.5, 3.5))
+        .backdrop_blur(badge_blur)
+        .fill(tint)
+        .border(1.0, rim)
+        .shape_with(move |[w, h], _scale| {
+            let glyph_h = (h * 0.50).clamp(4.0, 6.5);
+            let stroke = (font_size * 0.15).clamp(1.0, 1.25);
+            let radius = stroke * 0.5;
+            let cx = w * 0.5;
+            let cy = h * 0.5;
+            let top = cy - glyph_h * 0.5 + radius;
+            let bottom = cy + glyph_h * 0.5 - radius;
+            let ink_w = glyph_h * if side == "L" { 0.58 } else { 0.72 };
+            let x0 = cx - ink_w * 0.5 + radius;
+            let x1 = cx + ink_w * 0.5 - radius;
+            let mut shape = rune::Shape::new();
+            if side == "L" {
+                shape = shape.stroke(vec![[x0, top], [x0, bottom], [x1, bottom]], stroke, glyph);
+            } else {
+                let mid = top + (bottom - top) * 0.46;
+                shape = shape
+                    .stroke(vec![[x0, top], [x0, bottom]], stroke, glyph)
+                    .stroke(
+                        vec![[x0, top], [x1, top], [x1, mid], [x0, mid]],
+                        stroke,
+                        glyph,
+                    )
+                    .stroke(
+                        vec![[x0 + (x1 - x0) * 0.42, mid], [x1, bottom]],
+                        stroke,
+                        glyph,
+                    );
+            }
+            shape
+        })
+}
+
+fn field_keycap(label: &str, side: Option<&'static str>, error: bool, t: &Theme) -> El {
+    let mut cap = row()
+        .h(26.0)
+        .min_w(38.0)
+        .px(8.0)
+        .center()
+        .radius(KEYCAP_RADIUS)
+        .fill(t.surface_raised)
+        .border(1.0, if error { t.danger } else { t.border_strong })
+        .child(text(label.to_owned()).font(mono(10.5, 600.0)).color(t.text));
+    if let Some(side) = side {
+        cap = cap.child(keycap_side_badge(side, 11.5, 10.0, 7.0, t));
+    }
+    cap
+}
+
+fn popover_keycap(label: &str, side: Option<&'static str>, t: &Theme) -> El {
+    let mut cap = row()
+        .h(32.0)
+        .min_w(42.0)
+        .px(12.0)
+        .center()
+        .radius(KEYCAP_RADIUS)
+        .fill(t.surface_raised)
+        .border(1.0, t.border_strong)
+        .child(text(label.to_owned()).font(mono(12.0, 600.0)).color(t.text));
+    if let Some(side) = side {
+        cap = cap.child(keycap_side_badge(side, 15.0, 12.0, 8.0, t));
+    }
+    cap
+}
+
+fn popover_modifier_keycap(
+    cap: El,
+    token: &str,
+    family: &'static str,
+    target: ShortcutKind,
+    t: &Theme,
+) -> El {
+    cap.role("button")
+        .label(format!("Cycle {token} side"))
+        .description("Cycle this modifier between any side, left, and right.")
+        .focusable(true)
+        .hit()
+        .hover(t.hover)
+        .hover_border(t.accent)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+            s.cycle_hotkey_side(target, family);
+        })
+}
+
+/// Row-anchored shortcut recorder field used in General and Clipboard settings.
+fn shortcut_setting_row(s: &Launcher, kind: ShortcutKind, t: &Theme) -> El {
+    let active = s
+        .settings
+        .hotkey
+        .as_ref()
+        .filter(|editor| editor.target == kind);
+    let message = active.and_then(|editor| editor.message.clone());
+    let has_error = message.is_some();
+    let raw_label = s.hotkeys.label(kind);
+    let status_label = shortcut_status_label(s, kind);
+    let tokens = hotkey_tokens(&raw_label);
+    let title = shortcut_setting_title(kind);
+    let slug = shortcut_slug(kind);
+    let field_key = format!("settings-shortcut-field-{slug}");
+    let focus_key = field_key.clone();
+    let reset_key = format!("settings-shortcut-reset-{slug}");
+    let field_fill = if has_error {
+        t.danger.alpha(0.10)
+    } else if active.is_some() {
+        t.hover
+    } else {
+        CLEAR
+    };
+    let description = match &message {
+        Some(message) => message.clone(),
+        None if active.is_some() => {
+            format!("Recording a new {title}. Press a shortcut; Escape or Enter closes.")
+        }
+        None => format!("{status_label}. Click to record a new shortcut."),
+    };
+    let help_text = match &message {
+        Some(message) => message.clone(),
+        None if active.is_some() => "Recording — click to close".to_owned(),
+        None => format!("{status_label} — click to change"),
+    };
+    let mut field_content = row().gap(4.0).items_center().justify_end();
+    for (index, token) in tokens.iter().enumerate() {
+        let (label, side) = modifier_side_and_base(token);
+        field_content = field_content.child(
+            field_keycap(label, side, has_error, t)
+                .key(format!("settings-shortcut-keycap-{slug}-{index}")),
         );
     }
-    let mut card = col()
-        .key("hotkey-editor")
-        .w(390.0)
-        .padding(16.0)
+    let mut field = row()
+        .key(field_key)
+        .role("button")
+        .label(title.to_owned())
+        .description(description)
+        .has_popup(HasPopup::Dialog)
+        .expanded(active.is_some())
+        .focusable(true)
+        .hit()
+        .h(32.0)
+        .px(4.0)
+        .items_center()
+        .justify_center()
+        .radius(CONTROL_RADIUS)
+        .fill(field_fill)
+        .hover(t.hover)
+        .cursor(Cursor::Pointer)
+        .help(help_text)
+        .on_press(move |s: &mut Launcher, tx: &mut Tx| {
+            let recording = s
+                .settings
+                .hotkey
+                .as_ref()
+                .is_some_and(|editor| editor.target == kind && editor.recording);
+            if recording {
+                s.close_hotkey_editor();
+                return;
+            }
+            // Starts a new session, or retries the same field when the recorder failed.
+            s.open_hotkey_editor(kind);
+            tx.focus(focus_key.clone(), false);
+        })
+        .child(field_content);
+    if has_error {
+        field = field.invalid(true);
+    }
+    if active.is_some() {
+        field = field.controls(HOTKEY_POPOVER_KEY);
+    }
+    let reset_label = format!("Reset {title} to default");
+    let reset = row()
+        .key(reset_key)
+        .role("button")
+        .label(reset_label.clone())
+        .help(reset_label)
+        .focusable(true)
+        .hit()
+        .size(32.0, 32.0)
+        .center()
+        .radius(CONTROL_RADIUS)
+        .fill(t.field)
+        .border(1.0, t.border)
+        .hover(t.hover)
+        .hover_border(t.border_strong)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.reset_hotkey(kind))
+        .child(icon(Icon::Refresh.rune(), 15.0).color(t.text));
+    let controls = row()
+        .key(shortcut_controls_key(kind))
+        .gap(8.0)
+        .items_center()
+        .on_any_press(move |s: &mut Launcher, _button, p, tx| {
+            let Some(editor) = s.settings.hotkey.as_ref() else {
+                return;
+            };
+            if editor.target != kind {
+                return;
+            }
+            if p.x >= 0.0 && p.y >= 0.0 && p.x <= p.w && p.y <= p.h {
+                return;
+            }
+            tx.element_at_in(
+                HOTKEY_POPOVER_KEY,
+                p.window_x,
+                p.window_y,
+                move |s: &mut Launcher, hit, tx| {
+                    if hit.is_none()
+                        && s.settings
+                            .hotkey
+                            .as_ref()
+                            .is_some_and(|editor| editor.target == kind)
+                    {
+                        s.close_hotkey_editor();
+                    } else {
+                        tx.live_only();
+                    }
+                },
+            );
+        })
+        .child(field)
+        .child(reset);
+    row()
+        .key(format!("settings-shortcut-row-{slug}"))
+        .w_full()
+        .min_h(44.0)
+        .px(10.0)
+        .py(6.0)
         .gap(10.0)
-        .radius(MODAL_RADIUS)
+        .items_center()
+        .child(
+            col().grow(1.0).min_w(0.0).child(
+                text(title.to_owned())
+                    .font(sans(13.0, 500.0).lh(18.0))
+                    .color(t.text)
+                    .truncate(),
+            ),
+        )
+        .child(controls)
+}
+
+fn hotkey_popover(s: &Launcher, editor: &HotkeyEditor, t: &Theme) -> El {
+    let kind = editor.target;
+    let preview_mask = editor.modifier_preview & 0x0f;
+    let show_preview = editor.recording && preview_mask != 0;
+    let current_label = s.hotkeys.label(kind);
+    let tokens = hotkey_tokens(&current_label);
+    let mut keycaps = row()
+        .flex_wrap()
+        .justify_center()
+        .items_center()
+        .gap(6.0)
+        .max_w(HOTKEY_POPOVER_WIDTH - 32.0);
+    if show_preview {
+        for (bit, family) in [(1u8, "Ctrl"), (2, "Alt"), (4, "Shift"), (8, "Super")] {
+            if preview_mask & bit != 0 {
+                keycaps = keycaps.child(popover_keycap(
+                    &platform_ui::hotkey_token_label(family),
+                    None,
+                    t,
+                ));
+            }
+        }
+        keycaps = keycaps.child(popover_keycap("…", None, t).opacity(0.55));
+    } else {
+        for (index, token) in tokens.iter().enumerate() {
+            let (label, side) = modifier_side_and_base(token);
+            let cap = popover_keycap(label, side, t).key(format!("hotkey-popover-keycap-{index}"));
+            let cap = match hotkey_modifier_family(label) {
+                Some(family) => popover_modifier_keycap(cap, token, family, kind, t),
+                None => cap,
+            };
+            keycaps = keycaps.child(cap);
+        }
+    }
+    let feedback = if let Some(message) = &editor.message {
+        col()
+            .key("hotkey-popover-error")
+            .role("alert")
+            .w_full()
+            .items_center()
+            .child(
+                text(message.clone())
+                    .font(sans(11.5, 500.0).lh(16.0))
+                    .color(t.danger)
+                    .align(Align::Center)
+                    .wrap(),
+            )
+    } else {
+        row()
+            .items_center()
+            .justify_center()
+            .gap(5.0)
+            .child(
+                text("Click keys to edit further")
+                    .font(sans(11.5, 450.0))
+                    .color(t.muted_text),
+            )
+            .child(
+                icon(Icon::Info.rune(), 14.0)
+                    .color(t.faint)
+                    .help("L: left side only. R: right side only. No badge: both sides."),
+            )
+    };
+    let top = col()
+        .key("hotkey-popover-top")
+        .w_full()
+        .h(HOTKEY_POPOVER_TOP_HEIGHT)
+        .center()
+        .gap(10.0)
+        .px(16.0)
+        .corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
+        .fill(if editor.recording { t.field } else { CLEAR })
+        .child(keycaps)
+        .child(feedback);
+    let footer = row()
+        .key("hotkey-popover-footer")
+        .w_full()
+        .h(HOTKEY_POPOVER_FOOTER_HEIGHT)
+        .px(12.0)
+        .gap(6.0)
+        .items_center()
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+        .border_layout()
+        .child(text("ansa").font(sans(12.0, 600.0)).color(t.text))
+        .child(el().grow(1.0))
+        .child(
+            row()
+                .key("hotkey-popover-close")
+                .role("button")
+                .label("Close shortcut editor")
+                .description("Close the shortcut editor. Escape or Enter also closes it.")
+                .focusable(true)
+                .hit()
+                .h(28.0)
+                .px(8.0)
+                .gap(5.0)
+                .items_center()
+                .radius(CHIP_RADIUS)
+                .fill(CLEAR)
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .on_press(|s: &mut Launcher, _tx: &mut Tx| s.close_hotkey_editor())
+                .child(text("Close").font(sans(11.0, 450.0)).color(t.muted_text))
+                .child(keycap("Esc", t))
+                .child(text("or").font(sans(11.0, 450.0)).color(t.muted_text))
+                .child(keycap(platform_ui::enter_key(), t)),
+        );
+    col()
+        .key(HOTKEY_POPOVER_KEY)
+        .role("dialog")
+        .label(format!("Edit {}", shortcut_setting_title(kind)))
+        .description(
+            "Press a shortcut to record it. Click modifier keycaps to change sides. Escape or Enter closes.",
+        )
+        .anchored(
+            shortcut_controls_key(kind),
+            Side::Top,
+            Align::End,
+            HOTKEY_POPOVER_GAP,
+        )
+        .w(HOTKEY_POPOVER_WIDTH)
+        .radius(CARD_RADIUS)
         .continuous_corners()
         .fill(t.modal_fill())
         .backdrop_blur(t.glass_blur(18.0))
         .border(1.0, t.border_strong)
-        .box_shadow(rune::Shadow {
+        .box_shadow(Shadow {
             x: 0.0,
             y: 10.0,
             blur: 30.0,
             spread: -4.0,
-            color: Color::BLACK.alpha(0.4),
+            color: Color::BLACK.alpha(0.38),
             inset: false,
         })
-        .child(
-            text(editor.target_label().to_owned())
-                .font(sans(15.0, 600.0))
-                .color(t.text),
-        )
-        .child(
-            text(if editor.recording {
-                format!(
-                    "Press the shortcut keys, then {} to confirm.",
-                    platform_ui::hotkey_token_label("Enter")
-                )
-            } else {
-                format!(
-                    "{} confirms · Esc cancels and keeps the current shortcut.",
-                    platform_ui::hotkey_token_label("Enter")
-                )
-            })
-            .font(sans(12.0, 450.0))
-            .color(t.muted_text)
-            .wrap(),
-        )
-        .child(keycaps)
-        .child(
-            text(platform_ui::hotkey_cycle_hint().to_owned())
-                .font(sans(10.5, 450.0))
-                .color(t.faint)
-                .wrap(),
-        );
-    if let Some(message) = &editor.message {
-        card = card.child(
-            text(message.clone())
-                .font(sans(11.5, 500.0))
-                .color(t.danger)
-                .wrap(),
-        );
-    }
-    card = card.child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .justify_end()
-            .child(action_button_local(
-                "hotkey-cancel",
-                "Cancel",
-                false,
-                t,
-                |s, _tx| s.close_hotkey_editor(),
-            ))
-            .child(action_button_local(
-                "hotkey-confirm",
-                "Confirm",
-                true,
-                t,
-                |s, _tx| {
-                    s.confirm_hotkey_editor();
-                },
-            )),
-    );
-    el().key("hotkey-modal")
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .center()
-        .fill(Color::BLACK.alpha(0.28))
-        .on_press(|s: &mut Launcher, _tx: &mut Tx| s.close_hotkey_editor())
-        .child(card.on_press(|_: &mut Launcher, _: &mut Tx| {}))
+        .on_press(|_: &mut Launcher, _: &mut Tx| {})
+        .child(top)
+        .child(footer)
 }
