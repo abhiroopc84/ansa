@@ -24,6 +24,7 @@ use rune::{
     SurfaceFit, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input,
 };
 
+use super::centered_icon;
 use crate::Launcher;
 use crate::features::FeatureMode;
 use crate::icons::Icon;
@@ -1983,7 +1984,7 @@ fn mono(size: f32, weight: f32) -> TextStyle {
 
 /// Raycast-style red rounded-square Open Camera badge with an aperture mark.
 /// Shared by search rows, preview, footer bar and command configuration.
-pub(crate) fn camera_badge(size: f32) -> El {
+pub(crate) fn camera_badge(size: f32, scale: f32) -> El {
     let top = rgb(CAMERA_BADGE_TOP);
     let bottom = rgb(CAMERA_BADGE_BOTTOM);
     el().size(size, size)
@@ -1993,7 +1994,13 @@ pub(crate) fn camera_badge(size: f32) -> El {
         .fill(bottom)
         .gradient(top, bottom)
         .border(1.0, Color::WHITE.alpha(0.18))
-        .child(icon(Icon::Aperture.rune(), (size * 0.62).round()).color(Color::WHITE))
+        .child(centered_icon(
+            Icon::Aperture,
+            size,
+            size * 0.62,
+            Color::WHITE,
+            scale,
+        ))
 }
 
 fn keycap(label: &str, palette: crate::views::launcher::FloatingPillPalette) -> El {
@@ -2024,7 +2031,7 @@ fn spinner_radial_el(size: f32, phase: f32, color: Color) -> El {
         .shape(spinner_radial_shape(size, phase, color))
 }
 
-fn camera_status_pill(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
+fn camera_status_pill(s: &Launcher, mode: &CameraUi, t: &Theme, scale: f32) -> El {
     let panel_open = s.panel.is_some();
     let opened = mode.show_opened_status();
     let retro_loading = mode.show_retro_loading();
@@ -2082,7 +2089,7 @@ fn camera_status_pill(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
                     .color(palette.text.alpha(0.9)),
             );
     } else {
-        pill = pill.child(camera_badge(18.0)).child(
+        pill = pill.child(camera_badge(18.0, scale)).child(
             text(label)
                 .font(sans(12.0, 500.0).lh(18.0))
                 .color(palette.text),
@@ -2122,7 +2129,7 @@ fn camera_take_photo_pill(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
     .child(keycap(platform_ui::enter_key(), palette))
 }
 
-fn camera_back_button(t: &Theme) -> El {
+fn camera_back_button(t: &Theme, scale: f32) -> El {
     let fill = if t.dark {
         if t.glass {
             rgb(0x3c3c3e).alpha(0.52)
@@ -2151,7 +2158,7 @@ fn camera_back_button(t: &Theme) -> El {
         .hover(rgb(0x55555a).alpha(0.68))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut Launcher, tx: &mut Tx| s.close_camera(tx))
-        .child(icon(Icon::Back.rune(), 14.0).color(Color::WHITE))
+        .child(centered_icon(Icon::Back, 27.0, 13.0, Color::WHITE, scale))
 }
 
 fn minimal_loading_overlay(mode: &CameraUi) -> El {
@@ -2172,7 +2179,13 @@ fn minimal_loading_overlay(mode: &CameraUi) -> El {
         )
 }
 
-fn camera_error_overlay(title: &str, message: &str, over_frame: bool, hint: Option<String>) -> El {
+fn camera_error_overlay(
+    title: &str,
+    message: &str,
+    over_frame: bool,
+    hint: Option<String>,
+    scale: f32,
+) -> El {
     let mut layer = el()
         .key("camera-error")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
@@ -2192,7 +2205,13 @@ fn camera_error_overlay(title: &str, message: &str, over_frame: bool, hint: Opti
                 .radius(14.0)
                 .fill(rgb(0xff6b6b).alpha(0.16))
                 .border(1.0, rgb(0xff6b6b).alpha(0.30))
-                .child(icon(Icon::Warning.rune(), 22.0).color(rgb(0xff8a8a))),
+                .child(centered_icon(
+                    Icon::Warning,
+                    46.0,
+                    22.0,
+                    rgb(0xff8a8a),
+                    scale,
+                )),
         )
         .child(
             text(title.to_owned())
@@ -2222,7 +2241,7 @@ fn camera_error_overlay(title: &str, message: &str, over_frame: bool, hint: Opti
 /// Full-panel Open Camera surface: edge-to-edge preview with no reserved
 /// footer, custom iris/spinner opening layers, error state, floating launcher
 /// pills (status, Take Photo, Actions) and floating back button.
-pub(crate) fn camera_surface(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
+pub(crate) fn camera_surface(s: &Launcher, mode: &CameraUi, t: &Theme, scale: f32) -> El {
     let stage_fill = match mode.animation {
         CameraOpenAnimation::Retro => rgb(IRIS_BLADE_COLOR),
         CameraOpenAnimation::Minimal => rgb(0x1c1b1f),
@@ -2281,6 +2300,7 @@ pub(crate) fn camera_surface(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
             error,
             mode.pixels.is_some(),
             hint,
+            scale,
         ));
     } else if !mode.loading && mode.devices.is_empty() && mode.pixels.is_none() {
         let hint = mode.can_retry().then(|| {
@@ -2294,6 +2314,7 @@ pub(crate) fn camera_surface(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
             "Connect a camera, then reopen Open Camera.",
             false,
             hint,
+            scale,
         ));
     }
     let actions_open = s.panel.is_some() || (s.ai.quick.open && s.ai.quick.menu.is_some());
@@ -2311,9 +2332,9 @@ pub(crate) fn camera_surface(s: &Launcher, mode: &CameraUi, t: &Theme) -> El {
         .child(camera_take_photo_pill(s, mode, t))
         .child(crate::views::launcher::floating_actions_button_with_palette(actions_palette));
     surface = surface
-        .child(camera_status_pill(s, mode, t))
+        .child(camera_status_pill(s, mode, t, scale))
         .child(right_pills)
-        .child(camera_back_button(t));
+        .child(camera_back_button(t, scale));
     surface
 }
 
@@ -2427,7 +2448,7 @@ pub(crate) fn camera_actions_status(mode: &CameraUi, t: &Theme) -> Option<El> {
 
 /// Open Camera command detail control for the Extensions settings tab:
 /// "Open Animation" label, combobox and searchable Minimal/Retro dropdown.
-pub(crate) fn camera_open_animation_control(s: &Launcher, t: &Theme) -> El {
+pub(crate) fn camera_open_animation_control(s: &Launcher, t: &Theme, scale: f32) -> El {
     let current = s.home.preferences.camera_open_animation;
     let state = &s.settings.camera_animation;
     let combo_open = state.animation_open;
@@ -2458,17 +2479,17 @@ pub(crate) fn camera_open_animation_control(s: &Launcher, t: &Theme) -> El {
                 .color(t.text)
                 .grow(1.0),
         )
-        .child(
-            icon(
-                if combo_open {
-                    Icon::ChevronUp.rune()
-                } else {
-                    Icon::ChevronDown.rune()
-                },
-                14.0,
-            )
-            .color(t.muted_text),
-        );
+        .child(centered_icon(
+            if combo_open {
+                Icon::ChevronUp
+            } else {
+                Icon::ChevronDown
+            },
+            42.0,
+            14.0,
+            t.muted_text,
+            scale,
+        ));
     let mut section = col()
         .key("camera-open-animation")
         .w_full()

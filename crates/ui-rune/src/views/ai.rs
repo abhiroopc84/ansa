@@ -9,6 +9,7 @@ use rune::{
     Color, Cursor, Cx, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text, text_input,
 };
 
+use super::centered_icon;
 use crate::Launcher;
 use crate::ai::{self, QuickMenu};
 use crate::icons::Icon;
@@ -468,7 +469,7 @@ fn message_block(
 
 // --- Quick AI surface (palette) ----------------------------------------------
 
-pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
+pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme, scale: f32) -> El {
     let quick = &s.ai.quick;
     let chat = &quick.chat;
     let mut pane = col()
@@ -508,7 +509,7 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
                 .on_press(|s: &mut Launcher, _tx: &mut rune::Tx| {
                     ai::toggle_quick_menu(s, Some(QuickMenu::Model));
                 })
-                .child(icon(Icon::Layers.rune(), 12.0).color(t.muted_text))
+                .child(centered_icon(Icon::Layers, 26.0, 12.0, t.muted_text, scale))
                 .child(
                     text(model_label)
                         .font(sans(11.0, 500.0))
@@ -570,7 +571,7 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut Launcher, _tx: &mut rune::Tx| s.ai_toggle_web_search())
-                .child(icon(Icon::Search.rune(), 12.0).color(t.muted_text))
+                .child(centered_icon(Icon::Search, 26.0, 12.0, t.muted_text, scale))
                 .child(
                     text(if s.ai.config.web_search {
                         "Web search on"
@@ -600,7 +601,7 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
             .on_press(|s: &mut Launcher, _tx: &mut rune::Tx| {
                 ai::toggle_quick_menu(s, Some(QuickMenu::Plus));
             })
-            .child(icon(Icon::Plus.rune(), 13.0).color(t.muted_text)),
+            .child(centered_icon(Icon::Plus, 26.0, 13.0, t.muted_text, scale)),
     );
     pane = pane.child(top);
 
@@ -732,18 +733,17 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
                     .radius(CHIP_RADIUS)
                     .fill(t.surface_raised)
                     .border(1.0, t.border)
-                    .child(
-                        icon(
-                            match kind {
-                                "image" => Icon::Image,
-                                "pdf" => Icon::Doc,
-                                _ => Icon::Documents,
-                            }
-                            .rune(),
-                            12.0,
-                        )
-                        .color(t.muted_text),
-                    )
+                    .child(centered_icon(
+                        match kind {
+                            "image" => Icon::Image,
+                            "pdf" => Icon::Doc,
+                            _ => Icon::Documents,
+                        },
+                        28.0,
+                        12.0,
+                        t.muted_text,
+                        scale,
+                    ))
                     .child(
                         text(compact_attach_metadata(
                             &attachment.name,
@@ -772,7 +772,7 @@ pub(crate) fn quick_ai_surface(s: &Launcher, t: &Theme) -> El {
                                     s.ai.quick.attachments.remove(index);
                                 }
                             })
-                            .child(icon(Icon::Close.rune(), 12.0).color(t.muted_text)),
+                            .child(centered_icon(Icon::Close, 18.0, 12.0, t.muted_text, scale)),
                     ),
             );
         }

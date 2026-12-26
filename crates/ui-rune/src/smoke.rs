@@ -280,3 +280,69 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
     );
     tx.quit();
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use crate::{Launcher, app, theme};
+
+    #[test]
+    fn quick_ai_attachment_glyph_paints_at_button_center() {
+        let profile = tempfile::tempdir().expect("temporary profile");
+        for scale in [1.0, 1.25] {
+            let args = app::LaunchArgs {
+                data_dir: profile.path().to_path_buf(),
+                demo: false,
+                light: true,
+                glass: false,
+                startup_smoke: true,
+                interaction_smoke: false,
+                a11y_fixture: false,
+                setup_requested: false,
+                fixture_run: true,
+            };
+            let app = rune::App::new(app::main_spec());
+            let handle = app.handle();
+            let init_handle = handle.clone();
+            let size = (
+                theme::WIDTH + 2.0 * theme::SHELL_MARGIN,
+                theme::HEADER_HEIGHT + theme::CONTENT_HEIGHT + 2.0 * theme::SHELL_MARGIN,
+            );
+            let mut runtime = app
+                .init(move || Launcher::new(init_handle, args, Arc::new(Mutex::new(None))))
+                .headless_runtime(size, rune::Env::new(true, scale));
+            handle.update(|launcher, tx| {
+                launcher.ai.config.enabled = true;
+                launcher.open_quick_ai("", tx);
+            });
+            runtime.frame(0.0);
+
+            let button = runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some("ai-plus"))
+                .expect("Quick AI attachment button");
+            let [left, top, width, height] = button.rect.map(|value| value * scale);
+            let [x, y, w, h] = runtime
+                .instances()
+                .iter()
+                .find(|instance| {
+                    let [x, y, w, h] = instance.rect;
+                    instance.params[1] == rune::render::KIND_GLYPH
+                        && x >= left
+                        && x + w <= left + width
+                        && y >= top
+                        && y + h <= top + height
+                })
+                .expect("glyph drawn inside the attachment button")
+                .rect;
+            let offset_x = (x + w / 2.0) - (left + width / 2.0);
+            let offset_y = (y + h / 2.0) - (top + height / 2.0);
+            assert!(
+                offset_x.abs() < 0.1 && offset_y.abs() < 0.1,
+                "attachment glyph offset ({offset_x}, {offset_y}) at {scale}×"
+            );
+        }
+    }
+}

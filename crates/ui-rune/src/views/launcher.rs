@@ -10,6 +10,7 @@ use rune::{
 
 use ansa_extensions::{ExtensionAction, ExtensionLogo, ExtensionResult, InstalledExtension};
 
+use super::centered_icon;
 use crate::Launcher;
 use crate::extensions::{ExtensionConsoleKind, ExtensionMode, ExtensionView};
 use crate::features::{FeatureKind, FeatureMode, MAX_CLIPBOARD_PREVIEW_CHARS, quote_arguments};
@@ -118,7 +119,14 @@ where
         .child(text(label).font(sans(12.0, 600.0)).color(ink))
 }
 
-fn icon_button<F>(key: &'static str, label: &'static str, glyph: Icon, t: Theme, f: F) -> El
+fn icon_button<F>(
+    key: &'static str,
+    label: &'static str,
+    glyph: Icon,
+    t: Theme,
+    scale: f32,
+    f: F,
+) -> El
 where
     F: Fn(&mut Launcher, &mut Tx) + 'static,
 {
@@ -135,10 +143,10 @@ where
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
-        .child(icon(glyph.rune(), 16.0).color(t.muted_text))
+        .child(centered_icon(glyph, 30.0, 16.0, t.muted_text, scale))
 }
 
-fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool) -> El {
+fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool, scale: f32) -> El {
     el().size(size, size)
         .center()
         .radius((size * 0.28).clamp(7.0, 11.0))
@@ -151,13 +159,13 @@ fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool) -> El {
                 t.border
             },
         )
-        .child(
-            icon(glyph.rune(), (size * 0.56).round()).color(if selected {
-                t.text
-            } else {
-                t.muted_text
-            }),
-        )
+        .child(centered_icon(
+            glyph,
+            size,
+            size * 0.56,
+            if selected { t.text } else { t.muted_text },
+            scale,
+        ))
 }
 
 fn layout_region_tile(
@@ -290,6 +298,7 @@ fn native_artwork(
     size: f32,
     t: Theme,
     selected: bool,
+    scale: f32,
 ) -> El {
     if let Some(source) = source
         && let Some(pixels) = s.icon_pixels_for(source)
@@ -305,7 +314,7 @@ fn native_artwork(
                     .pixels_fit(&pixels, SurfaceFit::Fit),
             );
     }
-    glyph_tile(fallback, size, t, selected)
+    glyph_tile(fallback, size, t, selected, scale)
 }
 
 fn extension_logo_artwork(
@@ -321,7 +330,6 @@ fn extension_logo_artwork(
         .size(logo_size, logo_size)
         .pixels_fit(pixels.as_ref(), SurfaceFit::Fit);
     let badge_size = (size * 0.55).round().clamp(17.0, 24.0);
-    let badge_glyph = (badge_size * 0.65).round();
     let badge_blur = BackdropBlur::new(6.0);
     let badge_blur = if t.dark {
         badge_blur.contrast(0.58)
@@ -342,7 +350,13 @@ fn extension_logo_artwork(
                     .center()
                     .radius(badge_size * 0.5)
                     .backdrop_blur(badge_blur)
-                    .child(icon(Icon::Puzzle.rune(), badge_glyph).color(t.text)),
+                    .child(centered_icon(
+                        Icon::Puzzle,
+                        badge_size,
+                        badge_size * 0.65,
+                        t.text,
+                        scale,
+                    )),
             ),
     )
 }
@@ -356,7 +370,7 @@ fn command_artwork(
     scale: f32,
 ) -> El {
     if command.id.as_str() == crate::daily::CAMERA_COMMAND_ID {
-        return crate::views::camera::camera_badge(size);
+        return crate::views::camera::camera_badge(size, scale);
     }
     if command.search_role == ansa_domain::SearchRole::WindowManagement {
         let local = command.id.local();
@@ -384,6 +398,7 @@ fn command_artwork(
         size,
         t,
         selected,
+        scale,
     )
 }
 
@@ -473,19 +488,19 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     // compact back affordance over the preview.
     let mut content = col().key("shell").w_full().h(content_height).min_h(0.0);
     if !camera_active {
-        content = content.child(header(s, &t, insets));
+        content = content.child(header(s, &t, insets, ui_scale));
     }
 
     let body = if let Some(setup) = &s.setup {
-        setup_card(s, setup, &t)
+        setup_card(s, setup, &t, ui_scale)
     } else if let Some(detail) = &s.detail {
         detail_panel(detail, &t)
     } else if let Some(editor) = s.window.editor.as_ref() {
-        window_editor_view(s, editor, &t)
+        window_editor_view(s, editor, &t, ui_scale)
     } else if s.local.form.is_some() {
         form_view(s, &t)
     } else if s.ai.quick.open {
-        crate::views::ai::quick_ai_surface(s, &t)
+        crate::views::ai::quick_ai_surface(s, &t, ui_scale)
     } else if let Some(mode) = s.local.mode.as_ref() {
         feature_surface(s, mode, &t, ui_scale)
     } else if s.emoji_query.is_some() {
@@ -503,7 +518,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
 
     // Floating footer buttons over the fading content.
     if show_floating_actions {
-        panel = panel.child(floating_search(s, &t));
+        panel = panel.child(floating_search(s, &t, ui_scale));
         if s.active_feature_kind() == Some(FeatureKind::Extensions) {
             panel = panel.child(crate::views::extension_ui::floating_footer(s, &t));
         } else {
@@ -513,7 +528,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
 
     // Overlays anchored inside the panel.
     if let Some(panel_state) = &s.panel {
-        panel = panel.child(action_panel(s, panel_state, &t));
+        panel = panel.child(action_panel(s, panel_state, &t, ui_scale));
     }
     if s.local.clipboard_edit.is_some() {
         panel = panel.child(clipboard_editor(s, &t));
@@ -522,13 +537,13 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         panel = panel.child(clipboard_confirm(s, &t));
     }
     if s.local.quick_look.is_some() {
-        panel = panel.child(clipboard_quick_look(s, &t));
+        panel = panel.child(clipboard_quick_look(s, &t, ui_scale));
     }
     if s.home.alias_target.is_some() {
         panel = panel.child(alias_editor(s, &t));
     }
     if s.local.clipboard_type_open && s.active_feature_kind() == Some(FeatureKind::Clipboard) {
-        panel = panel.child(clipboard_type_menu(s, &t));
+        panel = panel.child(clipboard_type_menu(s, &t, ui_scale));
     }
     if s.ai.quick.open && s.ai.quick.menu.is_some() {
         panel = panel.child(crate::views::ai::quick_menu_overlay(s, &t));
@@ -536,7 +551,9 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     if let Some(FeatureMode::Extensions(mode)) = s.local.mode.as_ref()
         && mode.filter_open
     {
-        panel = panel.child(crate::views::extension_ui::filter_menu(s, mode, &t));
+        panel = panel.child(crate::views::extension_ui::filter_menu(
+            s, mode, &t, ui_scale,
+        ));
     }
     if matches!(
         s.local.mode.as_ref(),
@@ -565,7 +582,7 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
     root
 }
 
-fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
+fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El {
     let placeholder: String = if s.ai.quick.open {
         format!("Ask AI… ({} or Tab to send)", platform_ui::enter_key())
     } else if s.setup.is_some() {
@@ -606,16 +623,23 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
         input = input.read_only(true);
     }
     let leading = if s.ai.quick.open {
-        icon_button("ai-back", "Close Quick AI", Icon::Back, *t, |s, tx| {
-            s.close_quick_ai(tx);
-        })
+        icon_button(
+            "ai-back",
+            "Close Quick AI",
+            Icon::Back,
+            *t,
+            scale,
+            |s, tx| {
+                s.close_quick_ai(tx);
+            },
+        )
     } else if s.local.form.is_some() {
-        icon_button("form-back", "Back", Icon::Back, *t, |s, tx| {
+        icon_button("form-back", "Back", Icon::Back, *t, scale, |s, tx| {
             s.close_form();
             tx.focus("search", false);
         })
     } else if s.active_feature_kind().is_some() {
-        icon_button("header-back", "Back", Icon::Back, *t, |s, tx| {
+        icon_button("header-back", "Back", Icon::Back, *t, scale, |s, tx| {
             if s.window.editor.is_some() {
                 s.close_window_editor(tx);
             } else {
@@ -722,7 +746,7 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
                 .on_press(|s: &mut Launcher, _tx: &mut Tx| {
                     s.local.clipboard_type_open = !s.local.clipboard_type_open;
                 })
-                .child(icon(Icon::Layers.rune(), 14.0).color(t.faint))
+                .child(centered_icon(Icon::Layers, 30.0, 14.0, t.faint, scale))
                 .child(
                     text(if filter == ClipboardTypeFilter::All {
                         "All Types".to_owned()
@@ -732,7 +756,7 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
                     .font(sans(12.0, 500.0))
                     .color(t.muted_text),
                 )
-                .child(icon(Icon::ChevronDown.rune(), 12.0).color(t.faint)),
+                .child(centered_icon(Icon::ChevronDown, 30.0, 12.0, t.faint, scale)),
         );
     }
     if let Some(FeatureMode::Extensions(mode)) = s.local.mode.as_ref()
@@ -756,13 +780,13 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut Launcher, _tx: &mut Tx| s.toggle_extension_filter())
-                .child(icon(Icon::Layers.rune(), 13.0).color(t.faint))
+                .child(centered_icon(Icon::Layers, 30.0, 13.0, t.faint, scale))
                 .child(
                     text(filter_label)
                         .font(sans(12.0, 500.0))
                         .color(t.muted_text),
                 )
-                .child(icon(Icon::ChevronDown.rune(), 12.0).color(t.faint)),
+                .child(centered_icon(Icon::ChevronDown, 30.0, 12.0, t.faint, scale)),
         );
     }
     if s.setup.is_none()
@@ -801,6 +825,7 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets) -> El {
         "Open Settings",
         Icon::Settings,
         *t,
+        scale,
         |s, tx| s.show_settings(tx),
     ));
     let _ = insets;
@@ -1415,7 +1440,7 @@ pub(crate) fn floating_pill(key: &'static str, label: String, panel_open: bool, 
     floating_pill_with_palette(key, label, FloatingPillPalette::from_theme(t, panel_open))
 }
 
-fn floating_search(s: &Launcher, t: &Theme) -> El {
+fn floating_search(s: &Launcher, t: &Theme, scale: f32) -> El {
     let (glyph, label): (Icon, String) = if s.window.editor.is_some() {
         (Icon::WindowLayout, "Window Editor".to_owned())
     } else if let Some(kind) = s.active_feature_kind() {
@@ -1463,7 +1488,7 @@ fn floating_search(s: &Launcher, t: &Theme) -> El {
                 tx.focus("search", false);
             }
         })
-        .child(icon(glyph.rune(), 15.0).color(t.muted_text))
+        .child(centered_icon(glyph, 36.0, 15.0, t.muted_text, scale))
         .child(text(label).font(sans(12.0, 500.0).lh(18.0)).color(t.text))
 }
 
@@ -1558,12 +1583,12 @@ fn empty_state_with_icon(glyph: Icon, title: &str, body: &str, t: &Theme) -> El 
 
 fn feature_surface(s: &Launcher, mode: &FeatureMode, t: &Theme, scale: f32) -> El {
     match mode {
-        FeatureMode::Clipboard(clipboard) => clipboard_surface(s, clipboard, t),
-        FeatureMode::Snippets(snippets) => snippets_surface(s, snippets, t),
-        FeatureMode::Scripts(scripts) => scripts_surface(s, scripts, t),
-        FeatureMode::Windows(windows) => windows_surface(s, windows, t),
+        FeatureMode::Clipboard(clipboard) => clipboard_surface(s, clipboard, t, scale),
+        FeatureMode::Snippets(snippets) => snippets_surface(s, snippets, t, scale),
+        FeatureMode::Scripts(scripts) => scripts_surface(s, scripts, t, scale),
+        FeatureMode::Windows(windows) => windows_surface(s, windows, t, scale),
         FeatureMode::Extensions(extensions) => extensions_surface(s, extensions, t, scale),
-        FeatureMode::Camera(camera) => crate::views::camera::camera_surface(s, camera, t),
+        FeatureMode::Camera(camera) => crate::views::camera::camera_surface(s, camera, t, scale),
     }
 }
 
@@ -1577,7 +1602,15 @@ fn installed_extension_artwork(
     extension
         .logo()
         .and_then(|logo| extension_logo_artwork(logo, size, t, scale))
-        .unwrap_or_else(|| glyph_tile(catalog_glyph(extension.icon.as_deref()), size, *t, selected))
+        .unwrap_or_else(|| {
+            glyph_tile(
+                catalog_glyph(extension.icon.as_deref()),
+                size,
+                *t,
+                selected,
+                scale,
+            )
+        })
 }
 
 fn extension_action_glyph(action: &ExtensionAction) -> Icon {
@@ -1621,7 +1654,9 @@ fn extensions_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32)
             extension_store_surface(s, mode, t, scale)
         }
         ExtensionView::Manager => extension_manager_surface(s, mode, t, scale),
-        ExtensionView::Detail { .. } => crate::views::extension_ui::detail_surface(s, mode, t),
+        ExtensionView::Detail { .. } => {
+            crate::views::extension_ui::detail_surface(s, mode, t, scale)
+        }
     }
 }
 
@@ -1640,7 +1675,7 @@ fn catalog_glyph(icon: Option<&str>) -> Icon {
     }
 }
 
-fn extension_store_preview(t: &Theme) -> El {
+fn extension_store_preview(t: &Theme, scale: f32) -> El {
     col()
         .key("extension-preview")
         .w_full()
@@ -1657,7 +1692,7 @@ fn extension_store_preview(t: &Theme) -> El {
                 .w_full()
                 .gap(12.0)
                 .items_center()
-                .child(glyph_tile(Icon::Layers, 44.0, *t, false))
+                .child(glyph_tile(Icon::Layers, 44.0, *t, false, scale))
                 .child(
                     col()
                         .grow(1.0)
@@ -1825,7 +1860,13 @@ fn extension_store_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale:
                     ExtensionLogo::for_catalog_id(&entry.id)
                         .and_then(|logo| extension_logo_artwork(logo, 28.0, t, scale))
                         .unwrap_or_else(|| {
-                            glyph_tile(catalog_glyph(entry.icon.as_deref()), 28.0, *t, selected)
+                            glyph_tile(
+                                catalog_glyph(entry.icon.as_deref()),
+                                28.0,
+                                *t,
+                                selected,
+                                scale,
+                            )
                         }),
                 )
                 .child(
@@ -1932,7 +1973,7 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scal
                 tx.focus("feature-search", false);
                 s.open_extension_store();
             })
-            .child(glyph_tile(Icon::Layers, 28.0, *t, store_selected))
+            .child(glyph_tile(Icon::Layers, 28.0, *t, store_selected, scale))
             .child(
                 col()
                     .grow(1.0)
@@ -2049,7 +2090,7 @@ fn extension_manager_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scal
         );
     }
     let pane = if mode.selected == 0 {
-        extension_store_preview(t)
+        extension_store_preview(t, scale)
     } else {
         match filtered.get(mode.selected - 1).copied() {
             Some(extension) => extension_manager_preview(extension, t, scale),
@@ -2228,7 +2269,7 @@ fn extension_manager_preview(extension: &InstalledExtension, t: &Theme, scale: f
 }
 
 #[allow(dead_code)]
-fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32) -> El {
     let extension = mode
         .extension_id()
         .and_then(|id| s.extensions.extension(id));
@@ -2294,7 +2335,13 @@ fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El
                 .radius(8.0)
                 .fill(Color::srgb_u8(red, green, blue))
                 .border(1.0, t.border),
-            None => glyph_tile(extension_action_glyph(&result.action), 28.0, *t, selected),
+            None => glyph_tile(
+                extension_action_glyph(&result.action),
+                28.0,
+                *t,
+                selected,
+                scale,
+            ),
         };
         rows.push(
             row()
@@ -2365,7 +2412,7 @@ fn extension_detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El
     let pane = if show_console {
         extension_console_preview(mode, t)
     } else if let Some(result) = mode.selected_result() {
-        extension_result_preview(extension, result, mode, t)
+        extension_result_preview(extension, result, mode, t, scale)
     } else {
         empty_state(
             &title,
@@ -2384,6 +2431,7 @@ fn extension_result_preview(
     result: &ExtensionResult,
     mode: &ExtensionMode,
     t: &Theme,
+    scale: f32,
 ) -> El {
     let leading = match result.swatch {
         Some([red, green, blue]) => el()
@@ -2391,7 +2439,13 @@ fn extension_result_preview(
             .radius(12.0)
             .fill(Color::srgb_u8(red, green, blue))
             .border(1.0, t.border),
-        None => glyph_tile(extension_action_glyph(&result.action), 44.0, *t, false),
+        None => glyph_tile(
+            extension_action_glyph(&result.action),
+            44.0,
+            *t,
+            false,
+            scale,
+        ),
     };
     let target_label = match result.action {
         ExtensionAction::Run { .. } => "Command",
@@ -2593,7 +2647,7 @@ fn extension_console_preview(mode: &ExtensionMode, t: &Theme) -> El {
                 .child(console),
         )
 }
-fn clipboard_type_menu(s: &Launcher, t: &Theme) -> El {
+fn clipboard_type_menu(s: &Launcher, t: &Theme, scale: f32) -> El {
     let filter = s
         .local
         .mode
@@ -2606,37 +2660,37 @@ fn clipboard_type_menu(s: &Launcher, t: &Theme) -> El {
     let mut items = col().w_full().gap(2.0);
     for candidate in ClipboardTypeFilter::ALL {
         let selected = candidate == filter;
-        items = items.child(
-            row()
-                .key(format!("clip-type-{}", candidate.label()))
-                .role("button")
-                .label(candidate.label().to_owned())
-                .focusable(true)
-                .hit()
-                .w_full()
-                .h(30.0)
-                .px(9.0)
-                .gap(8.0)
-                .items_center()
-                .radius(CHIP_RADIUS)
-                .fill(if selected { t.selected(s.glass) } else { CLEAR })
-                .hover(t.hover)
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
-                    s.set_clipboard_type_filter(candidate);
-                })
-                .child(
-                    text(candidate.label().to_owned())
-                        .font(sans(12.5, if selected { 600.0 } else { 500.0 }))
-                        .color(if selected { t.text } else { t.muted_text })
-                        .grow(1.0),
-                )
-                .child(
-                    icon(Icon::Right.rune(), 12.0)
-                        .color(t.text)
-                        .opacity(if selected { 1.0 } else { 0.0 }),
-                ),
-        );
+        items =
+            items.child(
+                row()
+                    .key(format!("clip-type-{}", candidate.label()))
+                    .role("button")
+                    .label(candidate.label().to_owned())
+                    .focusable(true)
+                    .hit()
+                    .w_full()
+                    .h(30.0)
+                    .px(9.0)
+                    .gap(8.0)
+                    .items_center()
+                    .radius(CHIP_RADIUS)
+                    .fill(if selected { t.selected(s.glass) } else { CLEAR })
+                    .hover(t.hover)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+                        s.set_clipboard_type_filter(candidate);
+                    })
+                    .child(
+                        text(candidate.label().to_owned())
+                            .font(sans(12.5, if selected { 600.0 } else { 500.0 }))
+                            .color(if selected { t.text } else { t.muted_text })
+                            .grow(1.0),
+                    )
+                    .child(
+                        centered_icon(Icon::Right, 30.0, 12.0, t.text, scale)
+                            .opacity(if selected { 1.0 } else { 0.0 }),
+                    ),
+            );
     }
     el().key("clip-type-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -2669,7 +2723,7 @@ fn clipboard_type_menu(s: &Launcher, t: &Theme) -> El {
         )
 }
 
-fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
+fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme, scale: f32) -> El {
     let mut rows = Vec::new();
     let pinned = mode.status() == &ClipboardStatus::Paused;
     let private = mode.status() == &ClipboardStatus::Private;
@@ -2767,6 +2821,7 @@ fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
                 28.0,
                 *t,
                 selected,
+                scale,
             ))
             .child(
                 col()
@@ -2804,7 +2859,7 @@ fn clipboard_surface(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
             t,
         ));
     }
-    let preview = clipboard_preview_pane(s, mode, t);
+    let preview = clipboard_preview_pane(s, mode, t, scale);
     split_layout(list_shell(rows), preview, t)
 }
 
@@ -2886,7 +2941,7 @@ fn preview_meta_row(label: &'static str, value: String, t: &Theme) -> El {
         )
 }
 
-fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
+fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme, scale: f32) -> El {
     let Some(preview) = mode.preview() else {
         return col()
             .key("clip-preview")
@@ -2934,6 +2989,7 @@ fn clipboard_preview_pane(s: &Launcher, mode: &ClipboardMode, t: &Theme) -> El {
                 preview.link.as_ref(),
                 s.local.link_pixels.get(&url_key),
                 t,
+                scale,
             ));
         }
         ClipboardKind::Files => {
@@ -3173,6 +3229,7 @@ fn link_preview_card(
     link: Option<&LinkPreview>,
     pixels: Option<&crate::features::LinkImagePixels>,
     t: &Theme,
+    scale: f32,
 ) -> El {
     let banner = match link {
         Some(LinkPreview {
@@ -3194,7 +3251,7 @@ fn link_preview_card(
                     .fill(t.surface)
                     .border(1.0, t.border)
                     .center()
-                    .child(glyph_tile(Icon::Link, 40.0, *t, false))
+                    .child(glyph_tile(Icon::Link, 40.0, *t, false, scale))
             }
         }
         Some(LinkPreview {
@@ -3223,7 +3280,7 @@ fn link_preview_card(
             .fill(t.surface)
             .border(1.0, t.border)
             .center()
-            .child(glyph_tile(Icon::Link, 40.0, *t, false)),
+            .child(glyph_tile(Icon::Link, 40.0, *t, false, scale)),
     };
     banner.grow(1.0).min_h(0.0)
 }
@@ -3283,7 +3340,7 @@ fn placeholder_spans(body: &str, t: &Theme) -> Vec<rune::Span> {
     spans
 }
 
-fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme) -> El {
+fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme, scale: f32) -> El {
     let mut rows = Vec::new();
     let mut toolbar = row().w_full().h(30.0).px(10.0).items_center().gap(6.0);
     toolbar = toolbar
@@ -3306,7 +3363,7 @@ fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme) -> El {
                 .keyword
                 .as_ref()
                 .map(|keyword| keyword_chip(keyword, t))
-                .unwrap_or_else(|| glyph_tile(Icon::Doc, 28.0, *t, selected)),
+                .unwrap_or_else(|| glyph_tile(Icon::Doc, 28.0, *t, selected, scale)),
         );
         let subtitle = row_data.preview.replace('\n', " ");
         let mut item = row()
@@ -3462,7 +3519,7 @@ fn snippets_surface(s: &Launcher, mode: &SnippetMode, t: &Theme) -> El {
     split_layout(list_shell(rows), pane, t)
 }
 
-fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme) -> El {
+fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme, scale: f32) -> El {
     let mut rows = Vec::new();
     let mut toolbar = row().w_full().h(30.0).px(4.0).items_center().gap(6.0);
     toolbar = toolbar
@@ -3507,7 +3564,7 @@ fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme) -> El {
             .hover(t.hover)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut Launcher, _tx: &mut Tx| s.select_feature_row(index))
-            .child(glyph_tile(Icon::Code, 28.0, *t, selected))
+            .child(glyph_tile(Icon::Code, 28.0, *t, selected, scale))
             .child(
                 col()
                     .grow(1.0)
@@ -3701,7 +3758,12 @@ fn scripts_surface(s: &Launcher, mode: &ScriptsMode, t: &Theme) -> El {
     split_layout(list_shell(rows), pane, t)
 }
 
-fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor, t: &Theme) -> El {
+fn window_editor_view(
+    s: &Launcher,
+    editor: &crate::window_editor::WindowEditor,
+    t: &Theme,
+    scale: f32,
+) -> El {
     use crate::window_editor::{EditorKind, parse_display, parse_preset, parse_region};
 
     let mut preview = col()
@@ -3718,7 +3780,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
     match &editor.kind {
         EditorKind::Settings => {
             preview = preview
-                .child(glyph_tile(Icon::Settings, 42.0, *t, false))
+                .child(glyph_tile(Icon::Settings, 42.0, *t, false, scale))
                 .child(text("Window Management").font(sans(14.0, 600.0)).color(t.text))
                 .child(
                     text("Gaps apply to layout commands. Native maximize keeps the system placement.")
@@ -3738,7 +3800,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
             if let Some(region) = s.window_command_preview(id).and_then(|op| op.preview()) {
                 preview = preview.child(window_layout_preview(region, 190.0, t));
             } else {
-                preview = preview.child(glyph_tile(Icon::WindowLayout, 42.0, *t, false));
+                preview = preview.child(glyph_tile(Icon::WindowLayout, 42.0, *t, false, scale));
             }
             preview = preview
                 .child(
@@ -3803,7 +3865,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
                     ansa_platform_api::window::management::Region::from_edges(entry.edges)
                 };
                 let tile = region.map_or_else(
-                    || glyph_tile(Icon::Windows, 24.0, *t, selected),
+                    || glyph_tile(Icon::Windows, 24.0, *t, selected, scale),
                     |region| layout_region_tile(region, 24.0, t),
                 );
                 list = list.child(
@@ -3883,6 +3945,7 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
                     42.0,
                     *t,
                     false,
+                    scale,
                 ))
                 .child(
                     text(if *resize {
@@ -4174,7 +4237,12 @@ fn window_editor_view(s: &Launcher, editor: &crate::window_editor::WindowEditor,
         )
 }
 
-fn windows_surface(s: &Launcher, mode: &crate::views::windows::WindowMode, t: &Theme) -> El {
+fn windows_surface(
+    s: &Launcher,
+    mode: &crate::views::windows::WindowMode,
+    t: &Theme,
+    scale: f32,
+) -> El {
     let mut rows = Vec::new();
     let mut family = String::new();
     let selected_id = mode.selected().map(|row| row.id);
@@ -4212,6 +4280,7 @@ fn windows_surface(s: &Launcher, mode: &crate::views::windows::WindowMode, t: &T
                     28.0,
                     *t,
                     selected,
+                    scale,
                 )
             };
         let subtitle = if row_data.focused {
@@ -4416,6 +4485,7 @@ fn windows_surface(s: &Launcher, mode: &crate::views::windows::WindowMode, t: &T
                         48.0,
                         *t,
                         false,
+                        scale,
                     ))
                     .child(
                         col()
@@ -4749,7 +4819,12 @@ fn action_icon(action: ansa_core::action_panel::ActionId, camera: bool) -> Icon 
     }
 }
 
-fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &Theme) -> El {
+fn action_panel(
+    s: &Launcher,
+    panel: &ansa_core::action_panel::ActionPanel,
+    t: &Theme,
+    scale: f32,
+) -> El {
     let target_command = match panel.target() {
         PanelTarget::Command { id, .. } => s
             .engine
@@ -4831,7 +4906,7 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                     s.panel = None;
                     execute_panel_entry(s, action, target.clone(), tx);
                 })
-                .child(icon(glyph.rune(), 15.0).color(t.muted_text))
+                .child(centered_icon(glyph, 36.0, 15.0, t.muted_text, scale))
                 .child(
                     text(entry.title.clone())
                         .font(sans(12.5, 500.0).lh(18.0))
@@ -4950,7 +5025,7 @@ fn action_panel(s: &Launcher, panel: &ansa_core::action_panel::ActionPanel, t: &
                     .radius(CONTROL_RADIUS)
                     .fill(t.field)
                     .border(1.0, t.border)
-                    .child(icon(Icon::Search.rune(), 14.0).color(t.faint))
+                    .child(centered_icon(Icon::Search, 32.0, 14.0, t.faint, scale))
                     .child(search),
             ),
     );
@@ -5050,7 +5125,7 @@ fn clipboard_editor(s: &Launcher, t: &Theme) -> El {
     modal_overlay(card)
 }
 
-fn clipboard_quick_look(s: &Launcher, t: &Theme) -> El {
+fn clipboard_quick_look(s: &Launcher, t: &Theme, scale: f32) -> El {
     let Some(state) = s.local.quick_look.as_ref() else {
         return el();
     };
@@ -5073,7 +5148,7 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme) -> El {
                     .radius(CARD_RADIUS)
                     .fill(t.surface)
                     .border(1.0, t.border)
-                    .child(glyph_tile(Icon::ClipboardFile, 44.0, *t, false))
+                    .child(glyph_tile(Icon::ClipboardFile, 44.0, *t, false, scale))
                     .child(
                         text(media.path.clone())
                             .font(mono(12.0, 450.0))
@@ -5617,7 +5692,7 @@ where
         )
 }
 
-fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme) -> El {
+fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme, scale: f32) -> El {
     let registered = s.hotkeys.primary_registered();
     let view = setup.session.view(registered);
     let controls = setup.session.controls();
@@ -5731,7 +5806,7 @@ fn setup_card(s: &Launcher, setup: &crate::setup::SetupState, t: &Theme) -> El {
                 .radius(CARD_RADIUS)
                 .fill(t.tile)
                 .border(1.0, t.border)
-                .child(glyph_tile(Icon::App, 28.0, *t, false))
+                .child(glyph_tile(Icon::App, 28.0, *t, false, scale))
                 .child(
                     col()
                         .grow(1.0)

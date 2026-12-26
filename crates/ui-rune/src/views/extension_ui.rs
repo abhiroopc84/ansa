@@ -7,6 +7,7 @@
 use ansa_extensions::{ExtensionAction, ExtensionResult, InstalledExtension};
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 
+use super::centered_icon;
 use crate::Launcher;
 use crate::extensions::{ExtensionMode, ExtensionView};
 use crate::features::FeatureMode;
@@ -45,12 +46,12 @@ fn keycap(label: &str, t: Theme) -> El {
         )
 }
 
-fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool) -> El {
+fn glyph_tile(glyph: Icon, size: f32, t: Theme, selected: bool, scale: f32) -> El {
     el().size(size, size)
         .center()
         .radius(8.0)
         .fill(if selected { t.selected(false) } else { t.tile })
-        .child(icon(glyph.rune(), size * 0.52).color(t.text))
+        .child(centered_icon(glyph, size, size * 0.52, t.text, scale))
 }
 
 fn extension_glyph(extension: &InstalledExtension) -> Icon {
@@ -334,7 +335,7 @@ pub(crate) fn floating_footer(s: &Launcher, t: &Theme) -> El {
 }
 
 /// Section filter dropdown menu anchored under the header filter control.
-pub(crate) fn filter_menu(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+pub(crate) fn filter_menu(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32) -> El {
     let current = mode.section_filter.clone();
     let mut options: Vec<Option<String>> = vec![None];
     options.extend(s.extension_section_options().into_iter().map(Some));
@@ -342,37 +343,37 @@ pub(crate) fn filter_menu(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
     for option in options {
         let selected = option == current;
         let label = option.clone().unwrap_or_else(|| "All".to_owned());
-        items = items.child(
-            row()
-                .key(format!("extension-filter-{}", label))
-                .role("button")
-                .label(label.clone())
-                .focusable(true)
-                .hit()
-                .w_full()
-                .h(30.0)
-                .px(9.0)
-                .gap(8.0)
-                .items_center()
-                .radius(CHIP_RADIUS)
-                .fill(if selected { t.selected(s.glass) } else { CLEAR })
-                .hover(t.hover)
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
-                    s.set_extension_section_filter(option.clone());
-                })
-                .child(
-                    text(label)
-                        .font(sans(12.5, if selected { 600.0 } else { 500.0 }))
-                        .color(if selected { t.text } else { t.muted_text })
-                        .grow(1.0),
-                )
-                .child(
-                    icon(Icon::Right.rune(), 12.0)
-                        .color(t.text)
-                        .opacity(if selected { 1.0 } else { 0.0 }),
-                ),
-        );
+        items =
+            items.child(
+                row()
+                    .key(format!("extension-filter-{}", label))
+                    .role("button")
+                    .label(label.clone())
+                    .focusable(true)
+                    .hit()
+                    .w_full()
+                    .h(30.0)
+                    .px(9.0)
+                    .gap(8.0)
+                    .items_center()
+                    .radius(CHIP_RADIUS)
+                    .fill(if selected { t.selected(s.glass) } else { CLEAR })
+                    .hover(t.hover)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut Launcher, _tx: &mut Tx| {
+                        s.set_extension_section_filter(option.clone());
+                    })
+                    .child(
+                        text(label)
+                            .font(sans(12.5, if selected { 600.0 } else { 500.0 }))
+                            .color(if selected { t.text } else { t.muted_text })
+                            .grow(1.0),
+                    )
+                    .child(
+                        centered_icon(Icon::Right, 30.0, 12.0, t.text, scale)
+                            .opacity(if selected { 1.0 } else { 0.0 }),
+                    ),
+            );
     }
     el().key("extension-filter-backdrop")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -492,6 +493,7 @@ fn brew_preview(
     result: &ExtensionResult,
     mode: &ExtensionMode,
     t: &Theme,
+    scale: f32,
 ) -> El {
     let status = result
         .subtitle
@@ -527,7 +529,13 @@ fn brew_preview(
                 .w_full()
                 .gap(12.0)
                 .items_center()
-                .child(glyph_tile(action_glyph(&result.action), 40.0, *t, false))
+                .child(glyph_tile(
+                    action_glyph(&result.action),
+                    40.0,
+                    *t,
+                    false,
+                    scale,
+                ))
                 .child(
                     col()
                         .grow(1.0)
@@ -615,7 +623,7 @@ fn brew_preview(
 /// Detail surface for a single extension. GitHub, Color Picker and Spotify use
 /// a full-width Raycast-style list; Homebrew keeps the split list + detail
 /// card layout.
-pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> El {
+pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: f32) -> El {
     let extension_id = mode.extension_id();
     let extension = extension_id.and_then(|id| s.extensions.extension(id));
     let title = extension
@@ -724,7 +732,7 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
                     .border(1.0, t.border),
             ),
             None => el().w(24.0).center().child(
-                icon(action_glyph(&result.action).rune(), 17.0).color(if selected {
+                icon(action_glyph(&result.action).rune(), 16.0).color(if selected {
                     t.text
                 } else {
                     t.muted_text
@@ -825,7 +833,7 @@ pub(crate) fn detail_surface(s: &Launcher, mode: &ExtensionMode, t: &Theme) -> E
         let pane = if show_console {
             console_preview(mode, t)
         } else if let Some(result) = mode.selected_result() {
-            brew_preview(extension, result, mode, t)
+            brew_preview(extension, result, mode, t, scale)
         } else {
             col()
                 .w_full()
