@@ -108,6 +108,8 @@ cargo run --locked -p ansa-desktop
   "unverified" outcome reported as success.
 - Keep module size sane; the UI shell is already large. New surfaces get their
   own file under `crates/ui-rune/src/`.
+- ANSA product work is cross-platform by default: implement Windows, macOS and
+  Linux behaviour together unless the issue explicitly scopes a platform.
 
 ## Testing expectations
 
