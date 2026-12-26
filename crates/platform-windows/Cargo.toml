@@ -13,7 +13,7 @@ path = "src/lib.rs"
 
 [target.'cfg(windows)'.dependencies]
 ansa-clipboard = { path = "../clipboard" }
-windows = { version = "=0.61.3", features = [
+windows = { version = "=0.101.0", features = [
     "System",
     "UI_Composition",
     "UI_Composition_Desktop",
