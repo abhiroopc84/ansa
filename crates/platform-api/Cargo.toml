@@ -43,11 +43,11 @@ x11rb = { version = "0.13", features = ["randr", "xkb", "xtest"] }
 x11rb-protocol = "0.13"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-plist = { version = "=1.10.4", default-features = false, features = ["enable_unstable_features_that_may_break_with_minor_version_bumps"] }
+plist = { version = "=1.11.0", default-features = false, features = ["enable_unstable_features_that_may_break_with_minor_version_bumps"] }
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSPasteboard", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSURL", "NSValue"] }
 
 [dev-dependencies]
-plist = { version = "=1.10.4", default-features = false, features = ["enable_unstable_features_that_may_break_with_minor_version_bumps"] }
+plist = { version = "=1.11.0", default-features = false, features = ["enable_unstable_features_that_may_break_with_minor_version_bumps"] }
 tempfile = "3"
