@@ -8,7 +8,7 @@ license.workspace = true
 ansa-domain = { path = "../domain" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 wasmi = "2.0"
 
 [dev-dependencies]
