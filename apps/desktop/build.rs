@@ -26,6 +26,10 @@ fn main() {
         // debug builds; Windows' default 1 MiB main-thread stack is too small for it.
         println!("cargo:rustc-link-arg-bins=/STACK:16777216");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        embed_macos_info_plist();
+        return;
+    }
     println!("cargo:rerun-if-env-changed=ANSA_RC");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -113,6 +117,41 @@ fn release_version(manifest_dir: &Path) -> String {
         }
     }
     std::env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_owned())
+}
+
+/// Embeds the macOS bundle metadata in the executable's `__info_plist`
+/// section. Bare `cargo run` binaries still get camera usage text and URL
+/// scheme metadata; `scripts/macos/bundle.sh` additionally packages the binary
+/// inside an `.app` so LaunchServices can register the `ansa://` handler.
+fn embed_macos_info_plist() {
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    let template = manifest_dir.join("Info.plist");
+    println!("cargo:rerun-if-changed={}", template.display());
+    println!("cargo:rerun-if-changed=../../VERSION");
+    let version = release_version(&manifest_dir);
+    let contents = match std::fs::read_to_string(&template) {
+        Ok(contents) => contents.replace("__VERSION__", &version),
+        Err(error) => {
+            println!(
+                "cargo:warning=could not read {}: {error}; macOS bundle metadata was not embedded",
+                template.display()
+            );
+            return;
+        }
+    };
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
+    let plist_path = out_dir.join("Info.plist");
+    if let Err(error) = std::fs::write(&plist_path, contents) {
+        println!(
+            "cargo:warning=could not write {}: {error}; macOS bundle metadata was not embedded",
+            plist_path.display()
+        );
+        return;
+    }
+    println!(
+        "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
+        plist_path.display()
+    );
 }
 
 /// Numeric form of the crate version, zero padded to four fields.

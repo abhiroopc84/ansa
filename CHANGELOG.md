@@ -18,6 +18,7 @@ semver core (`scripts/release/version.py --check` enforces the pair).
 
 ### Added
 
+- **macOS app bundle metadata.** `scripts/macos/bundle.sh` builds `ansa.app` with an `Info.plist` that declares the `ansa:` URL scheme (for command deeplinks) and the camera usage description. Desktop builds also embed the plist in the executable for bare `cargo run` launches.
 - **Extension logos in search.** Color Picker, Spotify, GitHub and Homebrew have dedicated logos with a small extension badge. GitHub's logo adapts to light and dark themes.
 - **Confetti.** Run **Confetti** from the launcher to fire a burst from the bottom corners of every connected display. The transparent overlay lets clicks through, and firing again adds another burst.
 - **Open Camera (Windows, macOS, Linux).** Preview a connected camera in a full-width launcher view, switch devices, mirror the preview, and save a PNG photo. Choose a retro shutter or minimal opening animation in the command's settings. The camera opens only when you run the command.

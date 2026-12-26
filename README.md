@@ -154,7 +154,7 @@ Type `=2+2` for the calculator, `color #ff6600` for the Color Picker, or `clipbo
 
 Select **Settings → General → Command links (ansa:)** to register Ansa as the link handler. Select a command in the launcher and choose **Actions → Copy Deeplink** to get a URL such as `ansa://command/?id=builtin%3Aabout`. Opening the link asks you to confirm before it runs. Ansa uses the command’s stable ID, so changing its alias doesn’t break the link. The command must be available in the receiving Ansa profile.
 
-Deeplinks work with installed apps, HTTP(S) quicklinks, built-in commands, feature entry points, and enabled extensions. They carry a command ID only; scripts, snippet expansion, and individual clipboard or window actions aren’t deeplink targets. You can also pass a link directly to the `ansa-desktop` executable as its only argument. On macOS, opening links from other apps requires an app bundle that declares the `ansa` scheme in `CFBundleURLTypes`.
+Deeplinks work with installed apps, HTTP(S) quicklinks, built-in commands, feature entry points, and enabled extensions. They carry a command ID only; scripts, snippet expansion, and individual clipboard or window actions aren’t deeplink targets. You can also pass a link directly to the `ansa-desktop` executable as its only argument. On macOS, build the app bundle with `scripts/macos/bundle.sh` (add `debug` for a debug build) so LaunchServices sees the `ansa` scheme in `CFBundleURLTypes` and can register Ansa as the link handler.
 
 ## Privacy and security
 
