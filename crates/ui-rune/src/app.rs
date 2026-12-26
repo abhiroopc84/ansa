@@ -1139,10 +1139,16 @@ impl Launcher {
     }
 
     pub(crate) fn resolve_linkable_root_command(&self, id: &CommandId) -> Option<Command> {
-        let command = self.resolve_any_root_command(id)?;
-        if !ansa_alpha::deeplink::is_linkable(&command) {
-            return None;
-        }
+        let command = self.resolve_any_root_command(id).or_else(|| {
+            if id.namespace() != "builtin" {
+                return None;
+            }
+            self.engine
+                .catalog()
+                .iter()
+                .find(|command| ansa_alpha::deeplink::target_id(command).as_ref() == Some(id))
+                .cloned()
+        })?;
         ansa_alpha::deeplink::command_url(&command)?;
         Some(command)
     }

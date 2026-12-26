@@ -1,7 +1,7 @@
 //! Stable command links. A link is only a catalog lookup key; the launcher
 //! resolves it against the current profile and asks before dispatching it.
 
-use ansa_domain::{Command, CommandId, CommandKind};
+use ansa_domain::{BuiltinCommand, Command, CommandId, CommandKind};
 use ansa_quicklinks::{encode_component, is_unreserved, is_web_scheme, scheme_of};
 use percent_encoding::percent_decode_str;
 
@@ -57,8 +57,24 @@ pub fn parse(url: &str) -> Result<CommandId, &'static str> {
 /// Only stable catalog commands with a supported root action may be linked.
 /// Check this when showing Copy Deeplink and again immediately before running.
 pub fn is_linkable(command: &Command) -> bool {
-    match &command.kind {
-        CommandKind::Builtin(builtin) => command.id == CommandId::builtin(*builtin),
+    target_id(command).is_some()
+}
+
+/// Return the portable ID encoded in a link. Rune's fallback catalog also
+/// supplies the macOS/Linux desktop catalog and retains older IDs for these
+/// built-ins so existing favorites and usage history keep working.
+pub fn target_id(command: &Command) -> Option<CommandId> {
+    let linkable = match &command.kind {
+        CommandKind::Builtin(builtin) => {
+            let canonical = CommandId::builtin(*builtin);
+            let legacy = matches!(
+                (builtin, command.id.as_str()),
+                (BuiltinCommand::About, "ansa:about")
+                    | (BuiltinCommand::Settings, "ansa:settings")
+                    | (BuiltinCommand::RefreshApplications, "ansa:refresh")
+            );
+            return (legacy || command.id == canonical).then_some(canonical);
+        }
         CommandKind::Application { .. } => command.id.namespace() == "app",
         CommandKind::Quicklink { url } => {
             command.id.namespace() == "quicklink"
@@ -75,15 +91,14 @@ pub fn is_linkable(command: &Command) -> bool {
                             | crate::WINDOW_CATALOG_COMMAND_ID
                     ))
         }
-    }
+    };
+    linkable.then(|| command.id.clone())
 }
 
 /// Create a shareable URL from the stable ID, independent of aliases and titles.
 pub fn command_url(command: &Command) -> Option<String> {
-    if !is_linkable(command) {
-        return None;
-    }
-    let url = format!("{COMMAND_ROUTE}{}", encode_component(command.id.as_str()));
+    let target = target_id(command)?;
+    let url = format!("{COMMAND_ROUTE}{}", encode_component(target.as_str()));
     (url.len() <= MAX_URL_BYTES).then_some(url)
 }
 
@@ -113,6 +128,28 @@ mod tests {
             parse("ANSA://COMMAND?id=builtin:about"),
             Ok(CommandId::builtin(BuiltinCommand::About))
         );
+    }
+
+    #[test]
+    fn legacy_rune_builtins_share_their_canonical_links() {
+        for (id, builtin) in [
+            ("ansa:about", BuiltinCommand::About),
+            ("ansa:settings", BuiltinCommand::Settings),
+            ("ansa:refresh", BuiltinCommand::RefreshApplications),
+        ] {
+            let legacy = Command::new(
+                CommandId::new(id).unwrap(),
+                builtin.title(),
+                CommandKind::Builtin(builtin),
+            );
+            assert_eq!(command_url(&legacy), command_url(&builtin.command()));
+        }
+        let setup = Command::new(
+            CommandId::new("ansa:setup").unwrap(),
+            "Start Setup",
+            CommandKind::Builtin(BuiltinCommand::Settings),
+        );
+        assert!(!is_linkable(&setup));
     }
 
     #[test]

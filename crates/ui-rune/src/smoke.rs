@@ -68,6 +68,14 @@ pub(crate) fn run(s: &mut Launcher, tx: &mut Tx) {
         }
     };
     check("built-in catalog loaded", s.engine.catalog().len() >= 4);
+    let about_id = ansa_domain::CommandId::builtin(ansa_domain::BuiltinCommand::About);
+    check(
+        "canonical About deeplink resolves in the live catalog",
+        s.resolve_linkable_root_command(&about_id)
+            .and_then(|command| ansa_alpha::deeplink::command_url(&command))
+            .as_deref()
+            == Some("ansa://command/?id=builtin%3Aabout"),
+    );
     let camera_command = s
         .engine
         .catalog()
