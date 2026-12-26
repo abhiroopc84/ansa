@@ -2125,7 +2125,7 @@ fn camera_back_button(t: &Theme, scale: f32) -> El {
         rgb(0x454548)
     };
     let plate = row().fill(fill);
-    let plate = if t.liquid_glass() {
+    let plate = if t.glass {
         t.glass_finish(plate, 16.0)
     } else {
         plate

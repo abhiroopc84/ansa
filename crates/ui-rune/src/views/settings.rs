@@ -34,14 +34,12 @@ fn mono(size: f32, weight: f32) -> TextStyle {
 }
 
 fn keycap(label: &str, t: &Theme) -> El {
-    row()
+    t.control(row(), t.surface_raised, t.border)
         .h(22.0)
         .min_w(22.0)
         .px(6.0)
         .center()
         .radius(7.0)
-        .fill(t.surface_raised)
-        .border(1.0, t.border)
         .child(
             text(label.to_owned())
                 .font(mono(10.5, 500.0))
@@ -181,26 +179,28 @@ fn segmented(label: &str, detail: &str, options: [SegmentOption; 2], t: &Theme) 
     let mut control = row().gap(4.0);
     for (name, active, action) in options {
         control = control.child(
-            row()
-                .key(name)
-                .role("button")
-                .label(name)
-                .focusable(true)
-                .hit()
-                .h(28.0)
-                .px(12.0)
-                .center()
-                .radius(8.0)
-                .fill(if active { t.accent } else { CLEAR })
-                .border(1.0, if active { CLEAR } else { t.border })
-                .hover(if active { t.accent_strong } else { t.hover })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut Launcher, tx: &mut Tx| action(s, tx))
-                .child(text(name).font(sans(12.0, 550.0)).color(if active {
-                    t.on_accent
-                } else {
-                    t.text
-                })),
+            t.control(
+                row(),
+                if active { t.accent } else { CLEAR },
+                if active { CLEAR } else { t.border },
+            )
+            .key(name)
+            .role("button")
+            .label(name)
+            .focusable(true)
+            .hit()
+            .h(28.0)
+            .px(12.0)
+            .center()
+            .radius(8.0)
+            .hover(if active { t.accent_strong } else { t.hover })
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Launcher, tx: &mut Tx| action(s, tx))
+            .child(text(name).font(sans(12.0, 550.0)).color(if active {
+                t.on_accent
+            } else {
+                t.text
+            })),
         );
     }
     row()
@@ -230,11 +230,7 @@ fn segmented(label: &str, detail: &str, options: [SegmentOption; 2], t: &Theme) 
 }
 
 pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
-    let t = if cfg!(target_os = "macos") {
-        Theme::new(s.light, s.glass && !cx.system_reduced_transparency())
-    } else {
-        s.theme()
-    };
+    let t = Theme::new(s.light, s.glass && !cx.system_reduced_transparency());
     cx.caption_color(t.text);
     let insets = cx.chrome_insets();
     let maximized = cx.is_maximized();
@@ -245,11 +241,12 @@ pub(crate) fn settings_view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
         .w_full()
         .h_full()
         .fill(t.background);
-    let root = if t.liquid_glass() {
+    let root = if cfg!(target_os = "macos") && t.glass {
         t.macos_window_glass(root.radius(CORNER_RADIUS).clip_rounded(CORNER_RADIUS))
     } else {
         root
     };
+    let root = if t.glass { t.window_sheen(root) } else { root };
 
     // Raycast-style titlebar: centered window title, native traffic lights on
     // macOS and custom caption buttons on Windows.
@@ -1403,14 +1400,13 @@ fn keycap_side_badge(side: &'static str, width: f32, height: f32, font_size: f32
 }
 
 fn field_keycap(label: &str, side: Option<&'static str>, error: bool, t: &Theme) -> El {
-    let mut cap = row()
+    let mut cap = t
+        .control(row(), t.surface_raised, t.border_strong)
         .h(26.0)
         .min_w(38.0)
         .px(8.0)
         .center()
         .radius(KEYCAP_RADIUS)
-        .fill(t.surface_raised)
-        .border(1.0, if error { t.danger } else { t.border_strong })
         .child(text(label.to_owned()).font(mono(10.5, 600.0)).color(t.text));
     if let Some(side) = side {
         cap = cap.child(keycap_side_badge(side, 11.5, 10.0, 7.0, t));
@@ -1419,14 +1415,17 @@ fn field_keycap(label: &str, side: Option<&'static str>, error: bool, t: &Theme)
 }
 
 fn popover_keycap(label: &str, side: Option<&'static str>, t: &Theme) -> El {
-    let mut cap = row()
+    let mut cap = t
+        .control(
+            row(),
+            t.surface_raised,
+            if error { t.danger } else { t.border_strong },
+        )
         .h(32.0)
         .min_w(42.0)
         .px(12.0)
         .center()
         .radius(KEYCAP_RADIUS)
-        .fill(t.surface_raised)
-        .border(1.0, t.border_strong)
         .child(text(label.to_owned()).font(mono(12.0, 600.0)).color(t.text));
     if let Some(side) = side {
         cap = cap.child(keycap_side_badge(side, 15.0, 12.0, 8.0, t));

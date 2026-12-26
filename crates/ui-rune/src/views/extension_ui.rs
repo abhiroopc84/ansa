@@ -368,7 +368,7 @@ pub(crate) fn filter_menu(s: &Launcher, mode: &ExtensionMode, t: &Theme, scale: 
                     ),
             );
     }
-    let menu = if t.liquid_glass() {
+    let menu = if t.glass {
         t.popup(col(), 16.0)
     } else {
         col().fill(t.surface).border(1.0, t.border_strong)

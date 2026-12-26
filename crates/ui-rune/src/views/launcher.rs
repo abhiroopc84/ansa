@@ -54,14 +54,12 @@ fn logo_style(size: f32) -> TextStyle {
 pub(crate) const MAX_SEARCH_RESULTS: usize = 24;
 
 pub(super) fn keycap(label: &str, t: Theme) -> El {
-    row()
+    t.control(row(), t.tile, t.border)
         .h(20.0)
         .min_w(20.0)
         .px(5.0)
         .center()
         .radius(KEYCAP_RADIUS)
-        .fill(t.tile)
-        .border(1.0, t.border)
         .child(text(label).font(mono(10.0, 500.0)).color(t.muted_text))
 }
 
@@ -69,7 +67,7 @@ fn ghost_button<F>(key: &'static str, label: &'static str, t: Theme, f: F) -> El
 where
     F: Fn(&mut Launcher, &mut Tx) + 'static,
 {
-    row()
+    t.control(row(), t.tile, t.border)
         .key(key)
         .role("button")
         .label(label)
@@ -80,8 +78,6 @@ where
         .center()
         .gap(5.0)
         .radius(CONTROL_RADIUS)
-        .fill(t.tile)
-        .border(1.0, t.border)
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
@@ -102,7 +98,7 @@ where
     let fill = if primary { t.accent_fill() } else { t.tile };
     let ink = if primary { t.on_accent } else { t.text };
     let border = if primary { CLEAR } else { t.border };
-    row()
+    t.control(row(), fill, border)
         .key(key)
         .role("button")
         .label(label.clone())
@@ -112,8 +108,6 @@ where
         .px(12.0)
         .center()
         .radius(CONTROL_RADIUS)
-        .fill(fill)
-        .border(1.0, border)
         .hover(if primary { t.accent_strong } else { t.hover })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
@@ -131,7 +125,13 @@ fn icon_button<F>(
 where
     F: Fn(&mut Launcher, &mut Tx) + 'static,
 {
-    el().key(key)
+    let surface = if t.glass && key != "header-settings" {
+        t.control(el(), t.tile, t.border)
+    } else {
+        el().fill(CLEAR)
+    };
+    surface
+        .key(key)
         .role("button")
         .label(label)
         .help(label)
@@ -140,7 +140,6 @@ where
         .size(30.0, 30.0)
         .center()
         .radius(CONTROL_RADIUS)
-        .fill(CLEAR)
         .hover(t.hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut Launcher, tx: &mut Tx| f(s, tx))
@@ -399,12 +398,8 @@ fn shell_radius(s: &Launcher) -> f32 {
 
 /// The root view function for the launcher window.
 pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
-    let effective_glass = s.glass && !s.opaque_glass && !cx.system_reduced_transparency();
-    let t = if cfg!(target_os = "macos") {
-        Theme::new(s.light, effective_glass)
-    } else {
-        s.theme()
-    };
+    let t = Theme::new(s.light, s.glass && !cx.system_reduced_transparency());
+    let effective_glass = t.glass && !s.opaque_glass;
     cx.caption_color(t.text);
     let insets = cx.chrome_insets();
     let ui_scale = cx.env().scale.max(0.1);
@@ -443,15 +438,15 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
             panel = panel.box_shadow(shadow);
         }
     }
-    if t.liquid_glass() {
+    if cfg!(target_os = "macos") && effective_glass {
         panel = t.macos_window_glass(panel);
     } else if effective_glass {
-        let mut params = MaterialParams::new().saturation(1.25);
+        let mut params = MaterialParams::new().saturation(1.08);
         #[cfg(windows)]
         {
             params = params
                 .tint(t.background)
-                .tint_opacity(if t.dark { 0.74 } else { 0.06 })
+                .tint_opacity(if t.dark { 0.66 } else { 0.06 })
                 .luminosity_opacity(if t.dark { 0.62 } else { 0.38 });
         }
         #[cfg(not(windows))]
@@ -459,6 +454,9 @@ pub(crate) fn view(s: &Launcher, cx: &mut Cx<Launcher>) -> El {
             params = params.luminosity_opacity(0.58).tint_opacity(0.10);
         }
         panel = panel.system_material_with(SystemMaterial::Glass, params);
+    }
+    if t.glass {
+        panel = t.window_sheen(panel);
     }
 
     // Header / search row. Open Camera is edge-to-edge and draws its own
@@ -704,8 +702,13 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El
                 _ => None,
             })
             .unwrap_or(ClipboardTypeFilter::All);
+        let fill = if s.local.clipboard_type_open {
+            t.selected(t.glass)
+        } else {
+            CLEAR
+        };
         bar = bar.child(
-            row()
+            t.control(row(), fill, CLEAR)
                 .key("clipboard-type")
                 .role("button")
                 .label("Filter clipboard type")
@@ -716,11 +719,6 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El
                 .gap(6.0)
                 .center()
                 .radius(CONTROL_RADIUS)
-                .fill(if s.local.clipboard_type_open {
-                    t.selected(s.glass)
-                } else {
-                    CLEAR
-                })
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut Launcher, _tx: &mut Tx| {
@@ -745,7 +743,7 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El
         let filter_label = s.extension_filter_label();
         let open = mode.filter_open;
         bar = bar.child(
-            row()
+            t.control(row(), if open { t.selected(t.glass) } else { CLEAR }, CLEAR)
                 .key("extension-filter")
                 .role("button")
                 .label(format!("Filter: {filter_label}"))
@@ -756,7 +754,6 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El
                 .gap(6.0)
                 .center()
                 .radius(CONTROL_RADIUS)
-                .fill(if open { t.selected(s.glass) } else { CLEAR })
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut Launcher, _tx: &mut Tx| s.toggle_extension_filter())
@@ -779,7 +776,7 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El
         && s.ai.config.enabled
     {
         bar = bar.child(
-            row()
+            t.control(row(), CLEAR, CLEAR)
                 .key("header-ask-ai")
                 .role("button")
                 .label("Ask AI")
@@ -790,7 +787,6 @@ fn header(s: &Launcher, t: &Theme, insets: rune::ChromeInsets, scale: f32) -> El
                 .gap(6.0)
                 .center()
                 .radius(CONTROL_RADIUS)
-                .fill(CLEAR)
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut Launcher, tx: &mut Tx| {
@@ -1313,6 +1309,7 @@ fn emoji_view(s: &Launcher, t: &Theme) -> El {
 pub(crate) struct FloatingPillPalette {
     pub(crate) fill: Color,
     pub(crate) sheen_top: Color,
+    rim_top: Color,
     pub(crate) border: Color,
     pub(crate) hover: Color,
     pub(crate) text: Color,
@@ -1334,8 +1331,8 @@ fn lerp_pill_color(a: Color, b: Color, t: f32) -> Color {
 
 impl FloatingPillPalette {
     pub(crate) fn from_theme(t: &Theme, panel_open: bool) -> Self {
-        let sheen_top = if t.liquid_glass() {
-            Color::WHITE.alpha(if t.dark { 0.22 } else { 0.64 })
+        let sheen_top = if t.glass {
+            Color::WHITE.alpha(if t.dark { 0.12 } else { 0.52 })
         } else if t.dark {
             Color::WHITE.alpha(if panel_open { 0.09 } else { 0.06 })
         } else {
@@ -1344,6 +1341,7 @@ impl FloatingPillPalette {
         Self {
             fill: t.floating_fill(panel_open),
             sheen_top,
+            rim_top: Color::WHITE.alpha(if t.dark { 0.34 } else { 0.76 }),
             border: if panel_open {
                 t.border_strong
             } else {
@@ -1364,6 +1362,7 @@ impl FloatingPillPalette {
         Self {
             fill: lerp_pill_color(self.fill, other.fill, t),
             sheen_top: lerp_pill_color(self.sheen_top, other.sheen_top, t),
+            rim_top: lerp_pill_color(self.rim_top, other.rim_top, t),
             border: lerp_pill_color(self.border, other.border, t),
             hover: lerp_pill_color(self.hover, other.hover, t),
             text: lerp_pill_color(self.text, other.text, t),
@@ -1403,15 +1402,14 @@ pub(crate) fn floating_pill_with_palette(
         .gap(7.0)
         .center()
         .radius(18.0);
-    let pill = if cfg!(target_os = "macos") && palette.glass {
+    let pill = if palette.glass {
         pill.continuous_corners()
             .fill(palette.fill)
-            .backdrop_blur(BackdropBlur::new(16.0).saturate(1.35))
+            .backdrop_blur(BackdropBlur::new(16.0).saturate(1.08))
             .gradient(palette.sheen_top, Color::WHITE.alpha(0.0))
-            .border_gradient(1.0, palette.sheen_top.alpha(0.48), palette.border)
+            .border_gradient(1.0, palette.rim_top, palette.border)
     } else {
         pill.fill(palette.fill)
-            .backdrop_blur(if palette.glass { 16.0 } else { 0.0 })
             .gradient(palette.sheen_top, Color::WHITE.alpha(0.0))
             .border(1.0, palette.border)
     };
@@ -1420,11 +1418,7 @@ pub(crate) fn floating_pill_with_palette(
         y: 4.0,
         blur: 16.0,
         spread: -2.0,
-        color: Color::BLACK.alpha(if cfg!(target_os = "macos") && palette.glass {
-            0.22
-        } else {
-            0.32
-        }),
+        color: Color::BLACK.alpha(if palette.glass { 0.22 } else { 0.32 }),
         inset: false,
     })
     .hover(palette.hover)
@@ -5254,7 +5248,7 @@ fn clipboard_quick_look(s: &Launcher, t: &Theme, scale: f32) -> El {
 fn spotify_login_prompt(t: &Theme) -> El {
     let configured = ansa_extensions::spotify_login_configured();
     let redirect = ansa_extensions::spotify_login_redirect_uri();
-    let surface = if t.liquid_glass() {
+    let surface = if t.glass {
         t.popup(col(), 18.0)
     } else {
         col().fill(t.surface).border(1.0, t.border_strong)

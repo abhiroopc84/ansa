@@ -1,6 +1,6 @@
 //! Semantic colour tokens and Liquid Glass surface styling for ansa.
 
-use rune::{BackdropBlur, Color, El, Shadow};
+use rune::{BackdropBlur, Color, El, Shadow, el};
 
 /// Horizontal launcher width (logical points), matching the reference panel.
 pub(crate) const WIDTH: f32 = 860.0;
@@ -203,8 +203,8 @@ impl Theme {
                 } else {
                     rgb(0x242424)
                 },
-                glass_tint: rgb(0x121212).alpha(0.64),
-                glass_rim: Color::WHITE.alpha(0.20),
+                glass_tint: rgb(0x121212).alpha(0.50),
+                glass_rim: Color::WHITE.alpha(0.34),
                 glass,
                 dark: true,
             }
@@ -219,19 +219,11 @@ impl Theme {
     /// Floating footer button fill: a slightly denser glass tint than inner cards.
     pub(crate) fn floating_fill(self, raised: bool) -> Color {
         if self.glass {
-            if cfg!(target_os = "macos") {
-                return match (self.dark, raised) {
-                    (true, true) => rgb(0x454851).alpha(0.52),
-                    (true, false) => rgb(0x333741).alpha(0.42),
-                    (false, true) => Color::WHITE.alpha(0.64),
-                    (false, false) => Color::WHITE.alpha(0.48),
-                };
-            }
             match (self.dark, raised) {
-                (true, true) => Color::WHITE.alpha(0.14),
-                (true, false) => Color::WHITE.alpha(0.09),
-                (false, true) => rgb(0xe4e4e4).alpha(0.66),
-                (false, false) => rgb(0xf1f1f1).alpha(0.58),
+                (true, true) => rgb(0x282828).alpha(0.62),
+                (true, false) => rgb(0x1a1a1a).alpha(0.50),
+                (false, true) => Color::WHITE.alpha(0.60),
+                (false, false) => Color::WHITE.alpha(0.42),
             }
         } else if raised {
             self.surface_raised
@@ -249,40 +241,18 @@ impl Theme {
         }
     }
 
-    /// Overlay/menu surface: denser than inner cards so blurred content never clashes with text.
-    pub(crate) fn modal_fill(self) -> Color {
-        if self.glass {
-            if self.dark {
-                rgb(0x1e1e1e).alpha(0.62)
-            } else {
-                rgb(0xf4f4f4).alpha(0.68)
-            }
-        } else {
-            self.surface
-        }
-    }
-
     /// In-window glass must sample our own content (including camera frames),
     /// so it is composited above the content instead of using a native underlay.
     pub(crate) fn popup(self, surface: El, blur: f32) -> El {
-        if self.liquid_glass() {
-            let tint = if self.dark {
-                rgb(0x242631)
-            } else {
-                Color::WHITE
-            };
+        if self.glass {
             let (top, bottom) = if self.dark {
-                (0.70, 0.54)
+                (rgb(0x303030).alpha(0.87), rgb(0x171717).alpha(0.84))
             } else {
-                (0.88, 0.68)
+                (Color::WHITE.alpha(0.92), rgb(0xf0f0f0).alpha(0.83))
             };
-            self.glass_finish(surface, blur)
-                .gradient(tint.alpha(top), tint.alpha(bottom))
+            self.glass_finish(surface, blur).gradient(top, bottom)
         } else {
-            surface
-                .fill(self.modal_fill())
-                .backdrop_blur(self.glass_blur(blur))
-                .border(1.0, self.border_strong)
+            surface.fill(self.surface).border(1.0, self.border_strong)
         }
     }
 
@@ -290,10 +260,10 @@ impl Theme {
     pub(crate) fn glass_finish(self, surface: El, blur: f32) -> El {
         surface
             .continuous_corners()
-            .backdrop_blur(BackdropBlur::new(blur).saturate(1.35))
+            .backdrop_blur(BackdropBlur::new(blur).saturate(1.08))
             .border_gradient(
                 1.0,
-                Color::WHITE.alpha(if self.dark { 0.38 } else { 0.94 }),
+                Color::WHITE.alpha(if self.dark { 0.31 } else { 0.85 }),
                 if self.dark {
                     Color::WHITE.alpha(0.15)
                 } else {
@@ -302,14 +272,57 @@ impl Theme {
             )
     }
 
-    pub(crate) fn liquid_glass(self) -> bool {
-        cfg!(target_os = "macos") && self.glass
+    /// Small controls take the same directional light without another backdrop pass.
+    pub(crate) fn control(self, surface: El, fill: Color, border: Color) -> El {
+        let surface = surface.fill(fill);
+        if self.glass {
+            surface
+                .gradient(
+                    Color::WHITE.alpha(if self.dark { 0.08 } else { 0.31 }),
+                    Color::WHITE.alpha(0.0),
+                )
+                .border_gradient(
+                    1.0,
+                    Color::WHITE.alpha(if self.dark { 0.23 } else { 0.76 }),
+                    border,
+                )
+        } else {
+            surface.border(1.0, border)
+        }
+    }
+
+    /// The window's glass edge and reflection sit above the native material
+    /// and below the content, including when a compositor cannot blur.
+    pub(crate) fn window_sheen(self, surface: El) -> El {
+        let strength = if self.dark { 0.23 } else { 0.54 };
+        surface
+            .border_gradient(
+                1.0,
+                self.glass_rim,
+                if self.dark {
+                    Color::WHITE.alpha(0.10)
+                } else {
+                    Color::BLACK.alpha(0.16)
+                },
+            )
+            .child(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radial_gradient(
+                        [0.13, 0.0],
+                        465.0,
+                        [
+                            (0.0, Color::WHITE.alpha(strength)),
+                            (0.48, Color::WHITE.alpha(strength * 0.39)),
+                            (1.0, Color::WHITE.alpha(0.0)),
+                        ],
+                    ),
+            )
     }
 
     /// Use AppKit's live material with a small tint above it to keep the
     /// foreground readable over bright or highly saturated backdrops.
     pub(crate) fn macos_window_glass(self, surface: El) -> El {
-        use rune::{SystemMaterial, el};
+        use rune::SystemMaterial;
 
         let tint = if self.dark {
             rgb(0x10131a)
@@ -320,11 +333,6 @@ impl Theme {
         surface
             .fill(tint.alpha(0.78))
             .system_material(SystemMaterial::Glass)
-            .border_gradient(
-                1.0,
-                Color::WHITE.alpha(if self.dark { 0.31 } else { 0.72 }),
-                Color::WHITE.alpha(if self.dark { 0.08 } else { 0.24 }),
-            )
             .child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                     .fill(tint.alpha(opacity)),

@@ -47,26 +47,28 @@ pub(crate) fn button<F>(key: impl Into<String>, label: &str, primary: bool, t: &
 where
     F: Fn(&mut Launcher, &mut rune::Tx) + 'static,
 {
-    row()
-        .key(key.into())
-        .role("button")
-        .label(label.to_owned())
-        .focusable(true)
-        .hit()
-        .h(30.0)
-        .px(10.0)
-        .center()
-        .radius(CONTROL_RADIUS)
-        .fill(if primary { t.accent_fill() } else { t.tile })
-        .border(1.0, if primary { CLEAR } else { t.border })
-        .hover(if primary { t.accent_strong } else { t.hover })
-        .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut Launcher, tx: &mut rune::Tx| f(s, tx))
-        .child(
-            text(label.to_owned())
-                .font(sans(12.0, 600.0))
-                .color(if primary { t.on_accent } else { t.text }),
-        )
+    t.control(
+        row(),
+        if primary { t.accent_fill() } else { t.tile },
+        if primary { CLEAR } else { t.border },
+    )
+    .key(key.into())
+    .role("button")
+    .label(label.to_owned())
+    .focusable(true)
+    .hit()
+    .h(30.0)
+    .px(10.0)
+    .center()
+    .radius(CONTROL_RADIUS)
+    .hover(if primary { t.accent_strong } else { t.hover })
+    .cursor(Cursor::Pointer)
+    .on_press(move |s: &mut Launcher, tx: &mut rune::Tx| f(s, tx))
+    .child(
+        text(label.to_owned())
+            .font(sans(12.0, 600.0))
+            .color(if primary { t.on_accent } else { t.text }),
+    )
 }
 
 fn paragraph_el(inlines: Vec<Inline>, t: &Theme, base_size: f32) -> El {
